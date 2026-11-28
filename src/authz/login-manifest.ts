@@ -18,6 +18,7 @@ export const LOGIN_AUTHZ: ServiceAuthz = {
     'login:access.assign': 'Give and take roles in 2earl’s apps, up to what you hold yourself',
     'login:roles.manage': 'Create, change and delete the organization’s own roles',
     'login:support.grant': 'Let 2earl staff into the organization for a while to help',
+    'login:access.review': 'Start and finish reviews of the roles given in the organization',
     // Across 2earl (staff).
     'login:staff.view': 'Open the admin area: people, organizations, the security log',
     'login:users.sign_out': 'Sign a person out everywhere',
@@ -45,6 +46,7 @@ export const LOGIN_AUTHZ: ServiceAuthz = {
         'login:access.assign',
         'login:roles.manage',
         'login:support.grant',
+        'login:access.review',
       ],
     },
     'login:admin': {

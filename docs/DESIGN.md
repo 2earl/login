@@ -1411,6 +1411,14 @@ it's open, staff (and nobody else) hold the app's `supportRole` there (`emanet:v
 change). Each look is `admin.support_access_used` in the organization's activity as "2earl
 staff", at most hourly per person and app.
 
+**Access reviews and "why"** (phase 13e, migration 0033, `src/authz/reviews.ts`,
+`/orgs/:id/access/review`). An owner (`login:access.review`) starts a review: every role given in
+the organization at that moment, one open at a time. Owners and admins mark each keep or remove;
+finishing takes back what was marked remove and leaves the rest (unanswered are kept, and shown
+as such in the CSV download). "Why can they?" shows, for one member and one app, each source of
+their permissions: their base role's default, roles given to them, roles through a group, with
+conditions and end dates. Owners, admins and auditors see both.
+
 **An organization on a person's token** (`organization=org_…` on `/authorize`, also through
 PAR): an app asks to act for one of the person's organizations. Only an active member of an active
 organization gets past `/authorize` (`access_denied` otherwise); the consent page says "On behalf

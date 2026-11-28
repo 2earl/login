@@ -2218,5 +2218,19 @@ export const tr: Catalog = {
     '2earl staff can now look, and change nothing, until the time runs out.':
       '2earl personeli artık süre dolana kadar bakabilir, hiçbir şeyi değiştiremez.',
     '2earl staff can’t look any more.': '2earl personeli artık bakamaz.',
+    'Start and finish reviews of the roles given in the organization':
+      'Kurumda verilen rollerin incelemelerini başlatma ve bitirme',
+    'Access review': 'Erişim incelemesi',
+    'Check every role given in 2earl’s apps: keep it or remove it. Finishing takes back what was marked remove and leaves the rest as it is.':
+      '2earl uygulamalarında verilen her rolü kontrol edin: tutun ya da kaldırın. Bitirmek, kaldır olarak işaretlenenleri geri alır, gerisini olduğu gibi bırakır.',
+    'No review yet.': 'Henüz inceleme yok.',
+    'Finish the review': 'İncelemeyi bitir',
+    'Start a review': 'İnceleme başlat',
+    'Why can they?': 'Neden yapabiliyorlar?',
+    Keep: 'Tut',
+    'Not answered': 'Yanıtlanmadı',
+    'Nothing: they may do nothing in this app.': 'Hiçbir şey: bu uygulamada hiçbir şey yapamazlar.',
+    'Access review and why someone may do something':
+      'Erişim incelemesi ve birinin neden bir şeyi yapabildiği',
   },
 };

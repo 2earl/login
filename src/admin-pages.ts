@@ -855,6 +855,8 @@ const EVENT_LABEL: Record<AuditEvent, string> = {
   'org.support_access_ended': 'Help access ended',
   'admin.support_access_used': 'Staff helped in an organization',
   'admin.authzen_changed': 'Authorization API over HTTP switched',
+  'authz.review_started': 'Access review started',
+  'authz.review_finished': 'Access review finished',
   'account.exported': 'Data downloaded',
   'account.deletion_started': 'Account deletion started',
   'account.deletion_stopped': 'Account deletion stopped',
