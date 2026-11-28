@@ -4142,3 +4142,26 @@ fieldset.field .confirm input {
     margin-bottom: 0.375rem;
   }
 }
+
+/* Service account credentials (DESIGN §4.33): only the chosen kind's fields, where :has() works. */
+.cred-form .cred-group {
+  display: grid;
+  gap: 0.75rem;
+}
+.cred-form:has(input[name='credential_kind'][value='secret']:checked) .cred-group,
+.cred-form:has(input[name='credential_kind'][value='public_key']:checked)
+  .cred-group:not(.cred-public_key),
+.cred-form:has(input[name='credential_kind'][value='jwks_uri']:checked)
+  .cred-group:not(.cred-jwks_uri),
+.cred-form:has(input[name='credential_kind'][value='federated']:checked)
+  .cred-group:not(.cred-federated) {
+  display: none;
+}
+.cred-kind .confirm {
+  align-items: flex-start;
+}
+.field-row {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+}

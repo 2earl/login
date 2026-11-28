@@ -104,9 +104,17 @@ describe('creating service accounts', () => {
     expect(secret).toMatch(/^2earl_sa_/);
     const row = await env.DB.prepare('SELECT * FROM service_accounts WHERE id = ?')
       .bind(id)
-      .first<{ scopes: string; secret_hash: string; created_by: string }>();
+      .first<{ scopes: string; created_by: string }>();
     expect(row?.scopes).toBe('kyc:sessions.read kyc:sessions.write');
-    expect(row?.secret_hash).not.toContain(secret);
+    // The secret is a credential of the account; only its hash and last four characters stay.
+    const cred = await env.DB.prepare(
+      "SELECT secret_hash, secret_hint FROM service_account_credentials WHERE account_id = ? AND kind = 'secret'",
+    )
+      .bind(id)
+      .first<{ secret_hash: string; secret_hint: string }>();
+    expect(cred?.secret_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(cred?.secret_hash).not.toContain(secret);
+    expect(cred?.secret_hint).toBe(secret.slice(-4));
     expect(row?.created_by).toBe(userId);
     expect(await count('audit_events', "event = 'org.service_account_created'")).toBe(1);
     const again = await (
@@ -205,7 +213,10 @@ describe('the client credentials grant', () => {
       name: 'Signed',
       resource: env.KYC_RESOURCE,
       scopes: ['kyc:usage.read'],
-      jwks: JSON.stringify({ keys: [await exportJWK(publicKey)] }),
+      credential: {
+        kind: 'public_key',
+        key: JSON.stringify({ keys: [await exportJWK(publicKey)] }),
+      },
       createdBy: userId,
     });
     if (!created.ok) throw new Error(created.reason);

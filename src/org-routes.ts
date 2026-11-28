@@ -6,6 +6,8 @@ import {
   reviewCsv,
   startReview,
 } from './authz/reviews';
+import type { CredentialInput } from './machine-credentials';
+import { serviceAccountPage } from './service-account-pages';
 import { effective } from './authz/engine';
 import {
   closeRequest,
@@ -37,7 +39,12 @@ import {
 import { serviceForResource, systemRole } from './services';
 import { activeServicesOf, teamOf } from './customers';
 import {
+  addCredential,
   createServiceAccount,
+  removeCredential,
+  serviceAccount,
+  serviceAccountView,
+  updateServiceAccount,
   deleteServiceAccount,
   listServiceAccounts,
   serviceAccountResources,
@@ -1402,13 +1409,13 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
       });
     }
     const nameRaw = ctx.form.get('name');
-    const jwksRaw = ctx.form.get('jwks');
     // Each ticked box is "<resource> <scope>"; all must be for one resource.
     const ticked = ctx.form
       .getAll('scope')
       .filter((v): v is string => typeof v === 'string')
       .map((v) => v.split(' '));
     const resources = [...new Set(ticked.map(([r]) => r ?? ''))];
+    const networksRaw = ctx.form.get('networks');
     const result =
       resources.length === 1
         ? await createServiceAccount(c.env, now, {
@@ -1416,24 +1423,17 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
             name: typeof nameRaw === 'string' ? nameRaw : '',
             resource: resources[0] ?? '',
             scopes: ticked.map(([, scope]) => scope ?? ''),
-            jwks: typeof jwksRaw === 'string' && jwksRaw.trim() ? jwksRaw.trim() : null,
+            credential: credentialFromForm(ctx.form),
+            networks: typeof networksRaw === 'string' ? [networksRaw] : [],
             createdBy: ctx.session.user.id,
           })
         : ({ ok: false, reason: 'invalid_scopes' } as const);
     if (!result.ok) {
-      const error = {
-        invalid_name: 'Give the service account a name.',
-        invalid_resource: 'Choose a service.',
-        invalid_scopes: 'Tick at least one permission, all for one service.',
-        invalid_keys:
-          'The keys must be a JWK set of 1 to 5 public signing keys (ES256, EdDSA or RS256).',
-        too_many: 'An organization can have up to 20 service accounts. Delete one first.',
-      }[result.reason];
       return showSettings(
         c,
         ctx.session,
         ctx.orgId,
-        { error },
+        { error: SA_ERRORS[result.reason] ?? 'That didn’t work.' },
         result.reason === 'too_many' ? 409 : 400,
       );
     }
@@ -1442,7 +1442,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
       service_account: result.account.id,
       resource: result.account.resource,
       scope: result.account.scopes.join(' '),
-      auth: result.account.auth,
+      auth: result.account.credentials.map((x) => x.kind).join(' '),
     });
     return showSettings(
       c,
@@ -1452,6 +1452,133 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         ? { newSecret: { id: result.account.id, secret: result.secret } }
         : { notice: `Service account created. Its client ID is ${result.account.id}.` },
     );
+  });
+
+  // One service account: owners (DESIGN §4.33, phase 14).
+  async function showServiceAccount(
+    c: AppContext,
+    session: Session,
+    orgId: string,
+    accountId: string,
+    flash: { notice?: string; error?: string; newSecret?: string } = {},
+    status: 200 | 400 | 409 = 200,
+  ) {
+    const found = await membership(c.env.DB, orgId, session.user.id);
+    const account = await serviceAccountView(c.env.DB, accountId);
+    if (!found || found.role !== 'owner' || account?.orgId !== orgId) {
+      return c.html(notFoundPage(), 404);
+    }
+    return c.html(
+      serviceAccountPage({
+        org: found.org,
+        role: found.role,
+        account,
+        scopes: serviceAccountScopes(c.env, account.resource),
+        serviceName: serviceForResource(c.env, account.resource)?.name ?? account.resource,
+        issuer: c.env.ISSUER,
+        ...flash,
+      }),
+      status,
+    );
+  }
+
+  app.get('/orgs/:org/service-accounts/:id', async (c) => {
+    const session = c.get('session');
+    if (!session) return signIn(c);
+    return showServiceAccount(c, session, c.req.param('org'), c.req.param('id'));
+  });
+
+  app.post('/orgs/:org/service-accounts/:id', async (c) => {
+    const ctx = await ownerChange(c);
+    if (ctx instanceof Response) return ctx;
+    const now = deps.now();
+    const id = c.req.param('id');
+    const here = `/orgs/${ctx.orgId}/service-accounts/${id}`;
+    const redirect = changeCheck(ctx.session, now, here);
+    if (redirect) return c.redirect(redirect, 303);
+    const account = await serviceAccount(c.env.DB, id);
+    if (account?.orgId !== ctx.orgId) return c.html(notFoundPage(), 404);
+    const show = (
+      flash: { notice?: string; error?: string; newSecret?: string },
+      status: 200 | 400 | 409 = 200,
+    ) => showServiceAccount(c, ctx.session, ctx.orgId, id, flash, status);
+    const what = ctx.form.get('action');
+    if (what === 'add_credential') {
+      const added = await addCredential(
+        c.env,
+        now,
+        id,
+        credentialFromForm(ctx.form),
+        ctx.session.user.id,
+      );
+      if (!added.ok) return show({ error: SA_ERRORS[added.reason] ?? 'That didn’t work.' }, 400);
+      await record(c, ctx.session, 'org.service_account_credential_added', {
+        org: ctx.orgId,
+        service_account: id,
+        kind: added.credentials.map((x) => x.kind).join(' '),
+        credential: added.credentials.map((x) => x.id).join(' '),
+      });
+      return show(
+        added.secret
+          ? { newSecret: added.secret }
+          : { notice: 'Credential added. Switch your server to it, then remove the old one.' },
+      );
+    }
+    if (what === 'remove_credential') {
+      const credential = ctx.form.get('credential');
+      const removed =
+        typeof credential === 'string' ? await removeCredential(c.env.DB, id, credential) : null;
+      if (!removed?.ok) {
+        return show(
+          {
+            error:
+              removed?.reason === 'last_credential'
+                ? (SA_ERRORS.last_credential ?? '')
+                : 'No such credential.',
+          },
+          409,
+        );
+      }
+      await record(c, ctx.session, 'org.service_account_credential_removed', {
+        org: ctx.orgId,
+        service_account: id,
+        credential: removed.credential.id,
+        kind: removed.credential.kind,
+      });
+      return show({ notice: 'Credential removed. It can’t get tokens any more.' });
+    }
+    if (what === 'update' || what === 'disable' || what === 'enable') {
+      const name = ctx.form.get('name');
+      const networks = ctx.form.get('networks');
+      const change =
+        what === 'update'
+          ? {
+              ...(typeof name === 'string' ? { name } : {}),
+              scopes: ctx.form.getAll('scope').filter((v): v is string => typeof v === 'string'),
+              networks: typeof networks === 'string' ? networks : '',
+            }
+          : { status: what === 'disable' ? ('disabled' as const) : ('active' as const) };
+      const updated = await updateServiceAccount(c.env, id, change);
+      if (!updated.ok)
+        return show({ error: SA_ERRORS[updated.reason] ?? 'That didn’t work.' }, 400);
+      await record(c, ctx.session, 'org.service_account_updated', {
+        org: ctx.orgId,
+        service_account: id,
+        change: what,
+        scope: updated.account.scopes.join(' '),
+        networks: updated.account.networks.join(' '),
+        status: updated.account.status,
+      });
+      return show({
+        notice:
+          what === 'disable'
+            ? 'Disabled. Its tokens stopped working.'
+            : what === 'enable'
+              ? 'Enabled again.'
+              : 'Saved.',
+      });
+    }
+    return show({ error: 'Unknown action.' }, 400);
   });
 
   // Streaming to the organization's own security monitoring: owners (DESIGN §4.23).
@@ -2659,4 +2786,56 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     await record(c, session, 'org.joined', { org: result.orgId, role: result.role });
     return c.redirect(back(result.orgId, 'joined'), 303);
   });
+}
+
+const SA_ERRORS: Record<string, string> = {
+  invalid_name: 'Give the service account a name.',
+  invalid_resource: 'Choose a service.',
+  invalid_scopes: 'Tick at least one permission, all for one service.',
+  invalid_networks: 'Networks must be CIDR ranges (203.0.113.0/24) or addresses, at most 20.',
+  invalid_keys:
+    'The key must be a public signing key (ES256, EdDSA or RS256) as PEM, a certificate, a JWK or a JWK set of up to 5 keys. Never paste a private key.',
+  invalid_uri: 'The JWK set URL must be https.',
+  invalid_issuer: 'The issuer must be an https URL, as it appears in its tokens.',
+  invalid_subject: 'Give the subject exactly as the token has it, without spaces or wildcards.',
+  invalid_audience: 'The audience can’t contain spaces.',
+  invalid_expiry: 'The expiry must be in the future and within two years.',
+  invalid_kind: 'Choose how the server proves who it is.',
+  too_many: 'That is the most there can be. Remove one first.',
+  too_many_secrets: 'An account has at most two secrets. Remove the old one first.',
+  last_credential:
+    'This is the account’s last credential. Add another first, or disable the account.',
+  not_found: 'No such service account.',
+};
+
+/** The credential the form describes (`credentialFields`). */
+function credentialFromForm(form: FormData): CredentialInput {
+  const get = (k: string) => {
+    const v = form.get(k);
+    return typeof v === 'string' ? v.trim() : '';
+  };
+  const expires = get('expires');
+  const expiresAt = /^\d{4}-\d{2}-\d{2}$/.test(expires)
+    ? Math.floor(Date.parse(`${expires}T23:59:59Z`) / 1000)
+    : null;
+  const common = { label: get('label'), expiresAt };
+  switch (get('credential_kind')) {
+    case 'secret':
+      return { ...common, kind: 'secret' };
+    case 'jwks_uri':
+      return { ...common, kind: 'jwks_uri', uri: get('jwks_uri') };
+    case 'federated':
+      return {
+        ...common,
+        kind: 'federated',
+        issuer: get('issuer'),
+        subject: get('subject'),
+        audience: get('audience'),
+      };
+    default:
+      // Older forms sent a JWK set as `jwks`; without any key, a secret.
+      if (get('public_key') || get('jwks'))
+        return { ...common, kind: 'public_key', key: get('public_key') || get('jwks') };
+      return { ...common, kind: 'secret' };
+  }
 }

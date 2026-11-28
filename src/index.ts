@@ -25,6 +25,7 @@ export { OrganizationDirectory } from './org-directory';
 export { StaffDirectory } from './staff-directory';
 export { OrganizationProvisioning } from './org-provisioning';
 export { Authorization } from './authz/entrypoint';
+export { ServiceAccounts } from './service-accounts-entrypoint';
 
 const app = createApp({
   fetch: (input, init) => fetch(input, init),

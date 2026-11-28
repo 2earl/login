@@ -1,5 +1,25 @@
-import { createLocalJWKSet, decodeJwt, importJWK, jwtVerify, type JWK } from 'jose';
+import { decodeJwt, decodeProtectedHeader, importJWK, jwtVerify, type JWK } from 'jose';
 import { audit } from './audit';
+import {
+  type Credential,
+  type CredentialInput,
+  type CredentialProblem,
+  type CredentialRow,
+  FEDERATION_ALGS,
+  MAX_CREDENTIALS,
+  MAX_FEDERATED_LIFETIME,
+  MAX_SECRETS,
+  credentialRows,
+  credentialsOf,
+  insertCredentials,
+  issuerKeysUrl,
+  issuerOf,
+  markUsed,
+  prepareCredential,
+  remoteKeys,
+  toCredential,
+} from './machine-credentials';
+import { inRange, parseRanges } from './org-policy';
 import { pkceChallenge, randomToken, sha256Hex, timingSafeEqual } from './crypto';
 import { workerCtx, type AppContext } from './http';
 import { ACCESS_TOKEN_TTL_SECONDS, authorizationServer, type GrantProps } from './oauth';
@@ -9,7 +29,10 @@ import { IDENTITY, allResources, scopesFor, serviceForResource } from './service
  * Service accounts (DESIGN §4.33): an organization's backends, which act for the organization and
  * never for a person. A backend gets an access token with the client credentials grant
  * (RFC 6749 §4.4), authenticated with a secret (HTTP Basic or form fields) or with a JWT signed by
- * its own key (RFC 7523, `private_key_jwt`).
+ * its own key (RFC 7523, `private_key_jwt`), or exchanges a token another OIDC issuer gave its
+ * workload (RFC 8693, workload identity federation). An account holds any number of credentials
+ * (`src/machine-credentials.ts`), so they rotate without a new client ID, and may be limited to
+ * networks.
  *
  * The OAuth library has no client credentials grant, so, as for the device grant, login builds it
  * on the library's code flow and never mints tokens itself: each service account has a client of
@@ -20,6 +43,11 @@ import { IDENTITY, allResources, scopesFor, serviceForResource } from './service
  */
 
 export const CLIENT_CREDENTIALS = 'client_credentials';
+export const TOKEN_EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
+const JWT_TOKEN_TYPES = [
+  'urn:ietf:params:oauth:token-type:jwt',
+  'urn:ietf:params:oauth:token-type:id_token',
+];
 export const JWT_BEARER_ASSERTION = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
 export const ASSERTION_ALGS = ['ES256', 'EdDSA', 'RS256'] as const;
 export const MAX_SERVICE_ACCOUNTS = 20;
@@ -39,9 +67,15 @@ export interface ServiceAccount {
   clientId: string;
   resource: string;
   scopes: string[];
-  auth: 'secret' | 'private_key_jwt';
+  /** CIDR ranges tokens may be asked from; empty: anywhere. */
+  networks: string[];
   createdAt: number;
   lastUsedAt: number | null;
+}
+
+/** An account with its credentials (never a secret: only its last four characters). */
+export interface ServiceAccountView extends ServiceAccount {
+  credentials: Credential[];
 }
 
 interface Row {
@@ -52,8 +86,7 @@ interface Row {
   client_id: string;
   resource: string;
   scopes: string;
-  secret_hash: string | null;
-  jwks: string | null;
+  networks: string | null;
   created_at: number;
   last_used_at: number | null;
 }
@@ -66,7 +99,7 @@ const toAccount = (row: Row): ServiceAccount => ({
   clientId: row.client_id,
   resource: row.resource,
   scopes: row.scopes.split(' ').filter(Boolean),
-  auth: row.jwks ? 'private_key_jwt' : 'secret',
+  networks: row.networks ? (JSON.parse(row.networks) as string[]) : [],
   createdAt: row.created_at,
   lastUsedAt: row.last_used_at,
 });
@@ -86,45 +119,25 @@ export function serviceAccountResources(env: Env): string[] {
   return allResources(env).filter((r) => serviceAccountScopes(env, r).length > 0);
 }
 
-/** A public JWK set: 1 to 5 signing keys of the allowed kinds, no private parts. */
-export async function parsePublicJwks(text: string): Promise<{ keys: JWK[] } | null> {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  const keys = (parsed as { keys?: unknown } | null)?.keys;
-  if (!Array.isArray(keys) || keys.length === 0 || keys.length > 5) return null;
-  const clean: JWK[] = [];
-  for (const raw of keys as JWK[]) {
-    if (typeof raw !== 'object' || 'd' in raw || 'p' in raw || 'k' in raw) return null;
-    const alg = raw.alg ?? (raw.kty === 'EC' ? 'ES256' : raw.kty === 'OKP' ? 'EdDSA' : 'RS256');
-    if (!(ASSERTION_ALGS as readonly string[]).includes(alg)) return null;
-    if (raw.use !== undefined && raw.use !== 'sig') return null;
-    try {
-      await importJWK({ ...raw, alg }, alg);
-    } catch {
-      return null;
-    }
-    const { kty, crv, x, y, n, e, kid } = raw;
-    clean.push(
-      Object.fromEntries(
-        Object.entries({ kty, crv, x, y, n, e, kid, alg, use: 'sig' }).filter(
-          ([, v]) => v !== undefined,
-        ),
-      ),
-    );
-  }
-  return { keys: clean };
-}
-
 export type CreateResult =
-  | { ok: true; account: ServiceAccount; secret: string | null }
+  | { ok: true; account: ServiceAccountView; secret: string | null }
   | {
       ok: false;
-      reason: 'invalid_name' | 'invalid_resource' | 'invalid_scopes' | 'invalid_keys' | 'too_many';
+      reason:
+        | 'invalid_name'
+        | 'invalid_resource'
+        | 'invalid_scopes'
+        | 'invalid_networks'
+        | 'too_many'
+        | CredentialProblem;
     };
+
+/** CIDR ranges as stored (JSON) from what people type; null when one isn't a range. */
+export function networksOf(input: readonly string[] | string | null | undefined): string[] | null {
+  const text = Array.isArray(input) ? input.join('\n') : typeof input === 'string' ? input : '';
+  const { ranges, invalid } = parseRanges(text);
+  return invalid.length > 0 || ranges.length > 20 ? null : ranges;
+}
 
 export async function createServiceAccount(
   env: Env,
@@ -134,8 +147,9 @@ export async function createServiceAccount(
     name: string;
     resource: string;
     scopes: readonly string[];
-    /** A public JWK set as JSON for private_key_jwt; null for a secret. */
-    jwks: string | null;
+    /** Its first credential. */
+    credential: CredentialInput;
+    networks?: readonly string[];
     createdBy: string;
   },
 ): Promise<CreateResult> {
@@ -147,12 +161,10 @@ export async function createServiceAccount(
   if (scopes.length === 0 || !scopes.every((s) => allowed.includes(s))) {
     return { ok: false, reason: 'invalid_scopes' };
   }
-  let jwks: string | null = null;
-  if (input.jwks !== null) {
-    const parsed = await parsePublicJwks(input.jwks);
-    if (!parsed) return { ok: false, reason: 'invalid_keys' };
-    jwks = JSON.stringify(parsed);
-  }
+  const networks = networksOf(input.networks ?? []);
+  if (!networks) return { ok: false, reason: 'invalid_networks' };
+  const made = await prepareCredential(env.ISSUER, now, input.credential);
+  if (!made.ok) return made;
   const existing = await env.DB.prepare(
     'SELECT COUNT(*) AS n FROM service_accounts WHERE org_id = ?',
   )
@@ -161,7 +173,6 @@ export async function createServiceAccount(
   if ((existing?.n ?? 0) >= MAX_SERVICE_ACCOUNTS) return { ok: false, reason: 'too_many' };
 
   const id = `sa_${randomToken(12)}`;
-  const secret = jwks === null ? `2earl_sa_${randomToken(32)}` : null;
   const client = await authorizationServer(env)
     .getOAuthApi(env)
     .createClient({
@@ -173,8 +184,8 @@ export async function createServiceAccount(
     });
   await env.DB.prepare(
     `INSERT INTO service_accounts
-       (id, org_id, name, client_id, resource, scopes, secret_hash, jwks, created_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, org_id, name, client_id, resource, scopes, networks, created_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       id,
@@ -183,34 +194,156 @@ export async function createServiceAccount(
       client.clientId,
       input.resource,
       scopes.join(' '),
-      secret === null ? null : await sha256Hex(secret),
-      jwks,
+      networks.length ? JSON.stringify(networks) : null,
       input.createdBy,
       now,
     )
     .run();
-  const row = await env.DB.prepare('SELECT * FROM service_accounts WHERE id = ?')
-    .bind(id)
-    .first<Row>();
-  if (!row) throw new Error('service account not stored');
-  return { ok: true, account: toAccount(row), secret };
+  await insertCredentials(env.DB, id, made.rows, input.createdBy, now);
+  const account = await serviceAccountView(env.DB, id);
+  if (!account) throw new Error('service account not stored');
+  return { ok: true, account, secret: made.secret };
+}
+
+/** Adds a credential: a rotation. At most ten per account, two of them secrets. */
+export async function addCredential(
+  env: Env,
+  now: number,
+  accountId: string,
+  input: CredentialInput,
+  createdBy: string,
+): Promise<
+  | { ok: true; credentials: Credential[]; secret: string | null }
+  | { ok: false; reason: CredentialProblem | 'not_found' | 'too_many' | 'too_many_secrets' }
+> {
+  const account = await serviceAccount(env.DB, accountId);
+  if (!account) return { ok: false, reason: 'not_found' };
+  const made = await prepareCredential(env.ISSUER, now, input);
+  if (!made.ok) return made;
+  const current = await credentialRows(env.DB, accountId);
+  if (current.length + made.rows.length > MAX_CREDENTIALS) return { ok: false, reason: 'too_many' };
+  if (input.kind === 'secret' && current.filter((c) => c.kind === 'secret').length >= MAX_SECRETS) {
+    return { ok: false, reason: 'too_many_secrets' };
+  }
+  await insertCredentials(env.DB, accountId, made.rows, createdBy, now);
+  const ids = new Set(made.rows.map((r) => r.id));
+  return {
+    ok: true,
+    credentials: (await credentialsOf(env.DB, accountId)).filter((c) => ids.has(c.id)),
+    secret: made.secret,
+  };
+}
+
+/** Removes a credential at once. The last one stays: delete or disable the account instead. */
+export async function removeCredential(
+  db: D1Database,
+  accountId: string,
+  credentialId: string,
+): Promise<
+  { ok: true; credential: Credential } | { ok: false; reason: 'not_found' | 'last_credential' }
+> {
+  const rows = await credentialRows(db, accountId);
+  const row = rows.find((r) => r.id === credentialId);
+  if (!row) return { ok: false, reason: 'not_found' };
+  if (rows.length === 1) return { ok: false, reason: 'last_credential' };
+  await db
+    .prepare('DELETE FROM service_account_credentials WHERE id = ? AND account_id = ?')
+    .bind(credentialId, accountId)
+    .run();
+  return { ok: true, credential: toCredential(row) };
+}
+
+/**
+ * Changes an account: name, scopes (of its resource), networks, or status. Disabling ends its
+ * tokens at once.
+ */
+export async function updateServiceAccount(
+  env: Env,
+  accountId: string,
+  change: {
+    name?: string;
+    scopes?: readonly string[];
+    networks?: readonly string[] | string;
+    status?: 'active' | 'disabled';
+  },
+): Promise<
+  | { ok: true; account: ServiceAccount }
+  | { ok: false; reason: 'not_found' | 'invalid_name' | 'invalid_scopes' | 'invalid_networks' }
+> {
+  const account = await serviceAccount(env.DB, accountId);
+  if (!account) return { ok: false, reason: 'not_found' };
+  const sets: string[] = [];
+  const binds: (string | null)[] = [];
+  if (change.name !== undefined) {
+    const name = change.name.replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!name) return { ok: false, reason: 'invalid_name' };
+    sets.push('name = ?');
+    binds.push(name);
+  }
+  if (change.scopes !== undefined) {
+    const allowed = serviceAccountScopes(env, account.resource);
+    const scopes = [...new Set(change.scopes)].sort();
+    if (scopes.length === 0 || !scopes.every((s) => allowed.includes(s))) {
+      return { ok: false, reason: 'invalid_scopes' };
+    }
+    sets.push('scopes = ?');
+    binds.push(scopes.join(' '));
+  }
+  if (change.networks !== undefined) {
+    const networks = networksOf(change.networks);
+    if (!networks) return { ok: false, reason: 'invalid_networks' };
+    sets.push('networks = ?');
+    binds.push(networks.length ? JSON.stringify(networks) : null);
+  }
+  if (change.status !== undefined) {
+    sets.push('status = ?');
+    binds.push(change.status);
+  }
+  if (sets.length > 0) {
+    await env.DB.prepare(`UPDATE service_accounts SET ${sets.join(', ')} WHERE id = ?`)
+      .bind(...binds, accountId)
+      .run();
+  }
+  // Fewer scopes or a disabled account: tokens already out end now, not in 15 minutes.
+  if (change.status === 'disabled' || change.scopes !== undefined) await revokeAll(env, accountId);
+  const after = await serviceAccount(env.DB, accountId);
+  if (!after) return { ok: false, reason: 'not_found' };
+  return { ok: true, account: after };
 }
 
 export async function listServiceAccounts(
   db: D1Database,
   orgId: string,
-): Promise<ServiceAccount[]> {
+): Promise<ServiceAccountView[]> {
   const { results } = await db
     .prepare('SELECT * FROM service_accounts WHERE org_id = ? ORDER BY created_at, id')
     .bind(orgId)
     .all<Row>();
-  return results.map(toAccount);
+  const { results: creds } = await db
+    .prepare(
+      `SELECT c.* FROM service_account_credentials c JOIN service_accounts a ON a.id = c.account_id
+       WHERE a.org_id = ? ORDER BY c.created_at, c.id`,
+    )
+    .bind(orgId)
+    .all<CredentialRow>();
+  return results.map((r) => ({
+    ...toAccount(r),
+    credentials: creds.filter((c) => c.account_id === r.id).map(toCredential),
+  }));
 }
 
 export async function serviceAccount(db: D1Database, id: string): Promise<ServiceAccount | null> {
   if (!ID.test(id)) return null;
   const row = await db.prepare('SELECT * FROM service_accounts WHERE id = ?').bind(id).first<Row>();
   return row ? toAccount(row) : null;
+}
+
+export async function serviceAccountView(
+  db: D1Database,
+  id: string,
+): Promise<ServiceAccountView | null> {
+  const account = await serviceAccount(db, id);
+  return account ? { ...account, credentials: await credentialsOf(db, id) } : null;
 }
 
 /** Ends every token the account holds (within a minute everywhere: KV). */
@@ -289,15 +422,26 @@ function basicCredentials(header: string | undefined): { id: string; secret: str
   }
 }
 
+const active = (r: CredentialRow, now: number) => r.expires_at === null || r.expires_at > now;
+
+type Method = 'client_secret_basic' | 'client_secret_post' | 'private_key_jwt' | 'token_exchange';
+
+/** Verifies a JWT against one key; null when it doesn't verify with it. */
+async function verifyWith(token: string, key: JWK, options: Parameters<typeof jwtVerify>[2]) {
+  try {
+    const alg = key.alg ?? (key.kty === 'EC' ? 'ES256' : key.kty === 'OKP' ? 'EdDSA' : 'RS256');
+    return await jwtVerify(token, await importJWK({ ...key, alg }, alg), options);
+  } catch {
+    return null;
+  }
+}
+
 /** Authenticates the calling backend. Null for any failure: the caller learns nothing more. */
 async function authenticate(
   c: AppContext,
   now: number,
   form: FormData,
-): Promise<{
-  row: Row;
-  method: 'client_secret_basic' | 'client_secret_post' | 'private_key_jwt';
-} | null> {
+): Promise<{ row: Row; credential: CredentialRow; method: Method } | null> {
   const field = (name: string) => {
     const v = form.get(name);
     return typeof v === 'string' ? v : null;
@@ -306,8 +450,10 @@ async function authenticate(
   if (assertion !== null) {
     if (field('client_assertion_type') !== JWT_BEARER_ASSERTION) return null;
     let claimed: string | undefined;
+    let kid: string | undefined;
     try {
       claimed = decodeJwt(assertion).iss;
+      kid = decodeProtectedHeader(assertion).kid;
     } catch {
       return null;
     }
@@ -317,39 +463,65 @@ async function authenticate(
     const row = await c.env.DB.prepare('SELECT * FROM service_accounts WHERE id = ?')
       .bind(claimed)
       .first<Row>();
-    if (!row?.jwks) return null;
-    try {
-      const { payload } = await jwtVerify(
-        assertion,
-        createLocalJWKSet(JSON.parse(row.jwks) as { keys: JWK[] }),
-        {
-          issuer: row.id,
-          subject: row.id,
-          audience: [c.env.ISSUER, `${c.env.ISSUER}/oauth/token`],
-          algorithms: [...ASSERTION_ALGS],
-          currentDate: new Date(now * 1000),
-          clockTolerance: 30,
-        },
-      );
-      if (typeof payload.exp !== 'number' || typeof payload.jti !== 'string') return null;
-      if (payload.jti.length === 0 || payload.jti.length > 200) return null;
-      const issuedAt = typeof payload.iat === 'number' ? payload.iat : now;
-      if (
-        payload.exp - issuedAt > MAX_ASSERTION_LIFETIME ||
-        payload.exp > now + MAX_ASSERTION_LIFETIME
-      )
-        return null;
-      // Used once (RFC 7523 §3): the ID is remembered until the assertion has expired.
-      const used = await c.env.DB.prepare(
-        'INSERT INTO client_assertion_jti (id_hash, expires_at) VALUES (?, ?) ON CONFLICT DO NOTHING',
-      )
-        .bind(await sha256Hex(`${row.id}\n${payload.jti}`), payload.exp + 60)
-        .run();
-      if (used.meta.changes === 0) return null;
-    } catch {
-      return null;
+    if (!row) return null;
+    const creds = (await credentialRows(c.env.DB, row.id)).filter(
+      (r) => (r.kind === 'public_key' || r.kind === 'jwks_uri') && active(r, now),
+    );
+    const options = {
+      issuer: row.id,
+      subject: row.id,
+      audience: [c.env.ISSUER, `${c.env.ISSUER}/oauth/token`],
+      algorithms: [...ASSERTION_ALGS],
+      currentDate: new Date(now * 1000),
+      clockTolerance: 30,
+    };
+    let verified: { payload: { exp?: number; iat?: number; jti?: string } } | null = null;
+    let used: CredentialRow | null = null;
+    for (const cred of creds) {
+      let keys: JWK[] = [];
+      if (cred.kind === 'public_key' && cred.public_jwk)
+        keys = [JSON.parse(cred.public_jwk) as JWK];
+      else if (cred.jwks_uri) {
+        try {
+          keys = await remoteKeys(cred.jwks_uri, now);
+        } catch {
+          continue;
+        }
+      }
+      for (const key of keys) {
+        if (kid !== undefined && key.kid !== undefined && key.kid !== kid) continue;
+        if (
+          !(ASSERTION_ALGS as readonly string[]).includes(
+            key.alg ?? (key.kty === 'EC' ? 'ES256' : key.kty === 'OKP' ? 'EdDSA' : 'RS256'),
+          )
+        )
+          continue;
+        verified = await verifyWith(assertion, key, options);
+        if (verified) break;
+      }
+      if (verified) {
+        used = cred;
+        break;
+      }
     }
-    return { row, method: 'private_key_jwt' };
+    if (!verified || !used) return null;
+    const { payload } = verified;
+    if (typeof payload.exp !== 'number' || typeof payload.jti !== 'string') return null;
+    if (payload.jti.length === 0 || payload.jti.length > 200) return null;
+    const issuedAt = typeof payload.iat === 'number' ? payload.iat : now;
+    if (
+      payload.exp - issuedAt > MAX_ASSERTION_LIFETIME ||
+      payload.exp > now + MAX_ASSERTION_LIFETIME
+    )
+      return null;
+    // Used once (RFC 7523 §3): the ID is remembered until the assertion has expired.
+    const once = await c.env.DB.prepare(
+      'INSERT INTO client_assertion_jti (id_hash, expires_at) VALUES (?, ?) ON CONFLICT DO NOTHING',
+    )
+      .bind(await sha256Hex(`${row.id}\n${payload.jti}`), payload.exp + 60)
+      .run();
+    if (once.meta.changes === 0) return null;
+    return { row, credential: used, method: 'private_key_jwt' };
   }
 
   const basic = basicCredentials(c.req.header('Authorization'));
@@ -360,12 +532,27 @@ async function authenticate(
     await sha256Hex(secret ?? '');
     return null;
   }
+  const presented = await sha256Hex(secret);
   const row = await c.env.DB.prepare('SELECT * FROM service_accounts WHERE id = ?')
     .bind(id)
     .first<Row>();
-  const presented = await sha256Hex(secret);
-  if (!row?.secret_hash || !timingSafeEqual(presented, row.secret_hash)) return null;
-  return { row, method: basic ? 'client_secret_basic' : 'client_secret_post' };
+  if (!row) return null;
+  const match = (await credentialRows(c.env.DB, row.id)).find(
+    (r) =>
+      r.kind === 'secret' &&
+      r.secret_hash !== null &&
+      active(r, now) &&
+      timingSafeEqual(presented, r.secret_hash),
+  );
+  if (!match) return null;
+  return { row, credential: match, method: basic ? 'client_secret_basic' : 'client_secret_post' };
+}
+
+/** Whether the request comes from a network the account allows (all, when none are set). */
+function fromAllowedNetwork(c: AppContext, account: ServiceAccount): boolean {
+  if (account.networks.length === 0) return true;
+  const ip = c.req.header('CF-Connecting-IP') ?? '';
+  return ip !== '' && account.networks.some((range) => inRange(ip, range));
 }
 
 /**
@@ -380,9 +567,102 @@ export async function clientCredentialsResponse(
 ): Promise<Response> {
   const auth = await authenticate(c, now, form);
   if (!auth) return tokenError(c, 'invalid_client', 'Client authentication failed', 401);
-  const account = toAccount(auth.row);
+  return issueToken(c, now, form, exchangeEnv, auth.row, auth.credential, auth.method);
+}
+
+/**
+ * Workload identity federation (RFC 8693): `grant_type=…:token-exchange`, `client_id` the
+ * service account, `subject_token` a JWT its workload got from another OIDC issuer. Accepted when
+ * one of the account's federated credentials names that issuer, the token's subject and an
+ * audience it carries, exactly; the issuer's keys come from its discovery document.
+ */
+export async function tokenExchangeResponse(
+  c: AppContext,
+  now: number,
+  form: FormData,
+  exchangeEnv: Env = c.env,
+): Promise<Response> {
+  const field = (name: string) => {
+    const v = form.get(name);
+    return typeof v === 'string' ? v : null;
+  };
+  const refused = () => tokenError(c, 'invalid_grant', 'The subject token was not accepted');
+  const type = field('subject_token_type');
+  if (!type || !JWT_TOKEN_TYPES.includes(type)) {
+    return tokenError(c, 'invalid_request', 'subject_token_type must be a JWT type');
+  }
+  if (field('actor_token') !== null) {
+    return tokenError(c, 'invalid_request', 'actor_token is not supported');
+  }
+  const token = field('subject_token');
+  const clientId = field('client_id');
+  if (!token || !clientId || !ID.test(clientId)) {
+    return tokenError(c, 'invalid_request', 'client_id and subject_token are required');
+  }
+  const row = await c.env.DB.prepare('SELECT * FROM service_accounts WHERE id = ?')
+    .bind(clientId)
+    .first<Row>();
+  if (!row) return tokenError(c, 'invalid_client', 'Client authentication failed', 401);
+  let claimedIssuer: string | null;
+  try {
+    claimedIssuer = issuerOf(decodeJwt(token).iss);
+  } catch {
+    return refused();
+  }
+  if (!claimedIssuer) return refused();
+  const creds = (await credentialRows(c.env.DB, row.id)).filter(
+    (r) => r.kind === 'federated' && r.issuer === claimedIssuer && active(r, now),
+  );
+  if (creds.length === 0) return refused();
+  let payload: { sub?: string; aud?: string | string[]; exp?: number; iat?: number } | null = null;
+  try {
+    const keys = await remoteKeys(await issuerKeysUrl(claimedIssuer, now), now);
+    const { kid, alg } = decodeProtectedHeader(token);
+    for (const key of keys) {
+      if (kid !== undefined && key.kid !== undefined && key.kid !== kid) continue;
+      if (!alg || !FEDERATION_ALGS.includes(alg)) break;
+      try {
+        const verified = await jwtVerify(token, await importJWK({ ...key, alg }, alg), {
+          issuer: [claimedIssuer, `${claimedIssuer}/`],
+          algorithms: FEDERATION_ALGS,
+          currentDate: new Date(now * 1000),
+          clockTolerance: 60,
+        });
+        payload = verified.payload;
+        break;
+      } catch {
+        /* the next key */
+      }
+    }
+  } catch {
+    return refused();
+  }
+  if (!payload || typeof payload.exp !== 'number') return refused();
+  if (payload.exp - (typeof payload.iat === 'number' ? payload.iat : now) > MAX_FEDERATED_LIFETIME)
+    return refused();
+  const audiences = Array.isArray(payload.aud) ? payload.aud : payload.aud ? [payload.aud] : [];
+  const match = creds.find(
+    (r) => r.subject === payload.sub && audiences.includes(r.audience ?? ''),
+  );
+  if (!match) return refused();
+  return issueToken(c, now, form, exchangeEnv, row, match, 'token_exchange');
+}
+
+async function issueToken(
+  c: AppContext,
+  now: number,
+  form: FormData,
+  exchangeEnv: Env,
+  row: Row,
+  credential: CredentialRow,
+  method: Method,
+): Promise<Response> {
+  const account = toAccount(row);
   if (account.status !== 'active') {
     return tokenError(c, 'invalid_client', 'Client authentication failed', 401);
+  }
+  if (!fromAllowedNetwork(c, account)) {
+    return tokenError(c, 'unauthorized_client', 'Not allowed from this network');
   }
   const resourceField = form.get('resource');
   const resource = typeof resourceField === 'string' ? resourceField : account.resource;
@@ -461,15 +741,19 @@ export async function clientCredentialsResponse(
       .run();
     await audit(c.env.DB, now, 'service_account.used', {
       clientId: account.clientId,
-      detail: { org: account.orgId, service_account: account.id, method: auth.method },
+      detail: { org: account.orgId, service_account: account.id, method },
     });
   }
+  await markUsed(c.env.DB, credential, now);
   return c.json(
     {
       access_token: body.access_token,
       token_type: body.token_type,
       expires_in: body.expires_in,
       scope: body.scope,
+      ...(method === 'token_exchange'
+        ? { issued_token_type: 'urn:ietf:params:oauth:token-type:access_token' }
+        : {}),
     },
     200,
     NO_STORE,
