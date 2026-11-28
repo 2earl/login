@@ -409,9 +409,10 @@ export const SERVICES: readonly Service[] = [
     ],
   },
   {
-    // 2earl KYC (2earl/kyc): identity verification sold to companies. Its customers are its own
-    // tenants, not login organizations. People being verified never hold a login account; these
-    // scopes are for the KYC console (staff and customer members) and for customers' API clients.
+    // 2earl KYC (2earl/kyc): identity verification sold to companies. Its customers are login
+    // organizations (since 2026-11-28). People being verified never hold a login account; these
+    // scopes are for the KYC console (staff and customer members) and for customers' service
+    // accounts.
     id: 'kyc',
     name: '2earl KYC',
     resource: (env) => env.KYC_RESOURCE,
@@ -426,6 +427,9 @@ export const SERVICES: readonly Service[] = [
       'kyc:usage.read': 'See your organization’s KYC usage, plan and statements',
     },
     deletionBinding: 'KYC_EVENTS',
+    // Deleting an organization stops its KYC customer and erases its people's data (2earl/kyc
+    // src/account-events.ts deleteOrganization, KYC_ON_LOGIN K5).
+    organizationEvents: true,
     // Only KYC's console may ask for its sign-in scope (DESIGN §4.32).
     firstPartyClients: {
       'kyc:console': (env) => [`${env.KYC_RESOURCE}/console/client.json`],
