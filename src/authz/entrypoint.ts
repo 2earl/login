@@ -1,5 +1,5 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import { AUTHZ_SERVICES } from '../services';
+import { AUTHZ_SERVICES, authzOf } from '../services';
 import {
   check,
   effective,
@@ -9,7 +9,8 @@ import {
   type Subject,
 } from './engine';
 import { serviceOf } from './types';
-import { customersOf } from '../customers';
+import { customersOf, enrol } from '../customers';
+import { audit } from '../audit';
 
 /**
  * The authorization API for 2earl's apps (DESIGN §4.34): what a person may do, read live. A named
@@ -242,6 +243,43 @@ export class Authorization extends WorkerEntrypoint<Env, AuthorizationProps> {
       name: row.name,
       since: row.enrolled_at,
     };
+  }
+
+  /**
+   * Turns the calling app on for an organization from the app's own back office (DESIGN §4.35):
+   * when Merkez approves a company, say. `by` must hold the app's `enrolPermission` across 2earl,
+   * read live. An organization already enrolled keeps its state: a suspension isn't lifted here.
+   */
+  async enrol(query: {
+    orgId: string;
+    by: string;
+  }): Promise<{ status: 'active' | 'suspended'; enrolled: boolean }> {
+    const service = this.caller();
+    const orgId = orgOf(query.orgId);
+    if (orgId === null) throw new BadQuery('orgId is required');
+    if (typeof query.by !== 'string' || query.by.length === 0 || query.by.length > 100) {
+      throw new BadQuery('by must be the user who decided');
+    }
+    const permission = authzOf(service)?.enrolPermission;
+    if (!permission) throw new BadQuery(`${service} is enrolled on /admin only`);
+    const held = await effective(this.env, {
+      subject: { type: 'user', id: query.by },
+      service,
+      orgId: null,
+    });
+    if (!held.permissions.has(permission)) throw new BadQuery(`by doesn’t hold ${permission}`);
+    const now = Math.floor(Date.now() / 1000);
+    const result = await enrol(this.env.DB, now, orgId, service, query.by);
+    if (result.ok) {
+      await audit(this.env.DB, now, 'admin.org_app_enrolled', {
+        actorUserId: query.by,
+        detail: { org: orgId, service, via: 'app' },
+      });
+      return { status: 'active', enrolled: true };
+    }
+    if (result.reason !== 'enrolled') throw new BadQuery('not a customer organization');
+    const current = await this.customer({ orgId });
+    return { status: current?.status ?? 'suspended', enrolled: false };
   }
 
   /** The calling app's customer organizations, by name; up to 1,000. */

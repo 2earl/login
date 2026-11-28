@@ -222,3 +222,34 @@ describe('app teams', () => {
     expect([...other.permissions]).toEqual([]);
   });
 });
+
+describe('Authorization.enrol, from an app’s back office', () => {
+  it('turns the app on when the person deciding holds its enrol permission, and only then', async () => {
+    const emanet = exports.Authorization({ props: { service: 'emanet' } });
+    await user('boss');
+    await user('nobody');
+    await staff('boss', 'admin');
+    await env.DB.prepare(
+      "INSERT INTO organizations (id, name, status, created_at, updated_at) VALUES ('org_newbank', 'New Bank', 'active', 0, 0)",
+    ).run();
+    const refused = await emanet.enrol({ orgId: 'org_newbank', by: 'nobody' }).then(
+      () => 'resolved',
+      (e: unknown) => String(e),
+    );
+    expect(refused).toMatch(/doesn’t hold/);
+    expect(await emanet.customer({ orgId: 'org_newbank' })).toBeNull();
+    expect(await emanet.enrol({ orgId: 'org_newbank', by: 'boss' })).toEqual({
+      status: 'active',
+      enrolled: true,
+    });
+    expect((await emanet.customer({ orgId: 'org_newbank' }))?.status).toBe('active');
+    // Already enrolled: no change, and a suspension isn't lifted.
+    await env.DB.prepare(
+      "UPDATE org_services SET status = 'suspended' WHERE org_id = 'org_newbank'",
+    ).run();
+    expect(await emanet.enrol({ orgId: 'org_newbank', by: 'boss' })).toEqual({
+      status: 'suspended',
+      enrolled: false,
+    });
+  });
+});

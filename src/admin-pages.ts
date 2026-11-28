@@ -4,6 +4,7 @@ import type { ResourceServer } from './introspection';
 import type { SetupInvitation } from './org-setup';
 import { escapeHtml, formatDate, page } from './pages';
 import { authzOf } from './services';
+import { icon, type IconName } from './icons';
 import { CUSTOMER_SERVICES, TEAM_SERVICES, serviceName, type Team } from './customers';
 import { STAFF_LABEL, staffCan, type StaffMember, type StaffRole } from './staff';
 
@@ -12,7 +13,7 @@ import { STAFF_LABEL, staffCan, type StaffMember, type StaffRole } from './staff
  * shows only what the viewer's role may do (`staffCan`). Every value is escaped.
  */
 
-export type AdminTab = 'users' | 'invitations' | 'orgs' | 'apps' | 'log' | 'team';
+export type AdminTab = 'users' | 'invitations' | 'signin' | 'orgs' | 'apps' | 'log' | 'team';
 
 /** Who is looking, and the flash message. */
 export interface AdminView {
@@ -354,6 +355,119 @@ function pendingSection(pending: PendingNotices[]): string {
     '<h2 id="notices-heading">Deletion notices waiting</h2>' +
     '<p class="section-text">Deleted accounts whose data a service hasn’t confirmed deleting yet. Delivery retries every 15 minutes.</p>' +
     `<ul class="admin-list">${rows}</ul></section>`
+  );
+}
+
+// ---- Sign-in methods ---------------------------------------------------------------------------
+
+/** One sign-in method as the admin page shows it (DESIGN §4.36). */
+export interface AdminSignInMethod {
+  id: string;
+  name: string;
+  what: string;
+  state: 'on' | 'off' | 'not_set_up' | 'planned';
+  /** Accounts with no other way in. */
+  onlyWay: number;
+  /** Why it can't be turned off now, if it can't. */
+  locked: string | null;
+  planned?: string;
+  facts: { label: string; value: string; code?: boolean }[];
+}
+
+const METHOD_ICON: Record<string, IconName> = {
+  google: 'globe',
+  email: 'mail',
+  passkey: 'passkey',
+  microsoft: 'apps',
+  apple: 'user',
+};
+
+const LOCK_REASON: Record<string, string> = {
+  last_method: 'It’s the last way to sign in that is on.',
+  owner_locked_out:
+    'You, the owner, would have no way left to sign in. Add another way to your account first.',
+};
+
+/** The ways people sign in (DESIGN §4.36): on, off, and what the next ones need. */
+export function adminSignInPage(
+  params: AdminView & { methods: AdminSignInMethod[]; sso: number },
+): string {
+  const canChange = staffCan.manageSignUp(params.role);
+  const row = (m: AdminSignInMethod) => {
+    const state =
+      m.state === 'on'
+        ? chip('On', 'good')
+        : m.state === 'off'
+          ? chip('Off', 'alert')
+          : m.state === 'not_set_up'
+            ? chip('Not set up', 'wait')
+            : chip('Coming', 'muted');
+    const action =
+      !canChange || m.state === 'planned' || m.state === 'not_set_up'
+        ? ''
+        : m.state === 'off'
+          ? actionForm('/admin/sign-in', { action: 'on', method: m.id }, 'Turn on')
+          : m.locked
+            ? `<p class="hint">${escapeHtml(LOCK_REASON[m.locked] ?? '')}</p>`
+            : '<details class="confirm-delete"><summary>Turn off…</summary>' +
+              ('<form method="post" action="/admin/sign-in" class="stack-form">' +
+                `<input type="hidden" name="action" value="off"><input type="hidden" name="method" value="${escapeHtml(m.id)}">` +
+                '<p class="section-text">Its button disappears from the sign-in page and new sign-ins this way stop at once. People already signed in stay signed in.' +
+                (m.onlyWay > 0
+                  ? ` <strong>${String(m.onlyWay)} ${m.onlyWay === 1 ? 'account signs' : 'accounts sign'} in only this way</strong> and can’t sign in until it’s back on.`
+                  : '') +
+                '</p>' +
+                '<button class="button danger small" type="submit">Turn off</button></form>') +
+              '</details>';
+    return (
+      '<li class="admin-row method-row">' +
+      `<span class="row-icon">${icon(METHOD_ICON[m.id] ?? 'key')}</span>` +
+      '<div class="app-main">' +
+      `<p class="app-name">${escapeHtml(m.name)}${state}</p>` +
+      `<p class="app-sub">${escapeHtml(m.what)}</p>` +
+      (m.facts.length
+        ? `<dl class="method-facts">${m.facts
+            .map(
+              (f) =>
+                `<div><dt>${escapeHtml(f.label)}</dt><dd>${f.code ? `<code>${escapeHtml(f.value)}</code>` : escapeHtml(f.value)}</dd></div>`,
+            )
+            .join('')}</dl>`
+        : '') +
+      (m.planned ? `<p class="hint">${escapeHtml(m.planned)}</p>` : '') +
+      '</div>' +
+      (action ? `<div class="row-actions">${action}</div>` : '') +
+      '</li>'
+    );
+  };
+  const live = params.methods.filter((m) => m.state !== 'planned');
+  const planned = params.methods.filter((m) => m.state === 'planned');
+  return adminPage(
+    'signin',
+    'Sign-in methods',
+    '<section class="section" aria-labelledby="methods-heading">' +
+      '<h2 id="methods-heading">Ways to sign in</h2>' +
+      '<p class="section-text">What the sign-in page offers everyone. A provider’s client ID is set in wrangler.jsonc and its secret as a Worker secret; this page shows whether they’re there and never holds them.</p>' +
+      `<ul class="admin-list">${live.map(row).join('')}</ul>` +
+      '</section>' +
+      '<section class="section" aria-labelledby="sso-heading">' +
+      '<h2 id="sso-heading">Organizations’ own sign-in</h2>' +
+      '<p class="section-text">Okta, Microsoft Entra ID and other company sign-ins are connected by each organization on its Domains &amp; SSO page, not here. Whoever types an address at one of its verified domains on the sign-in page is sent straight to it; everyone else gets a code by email.</p>' +
+      facts([
+        params.sso === 1
+          ? '1 organization signs in with its own provider'
+          : `${String(params.sso)} organizations sign in with their own provider`,
+      ]) +
+      '</section>' +
+      (planned.length
+        ? '<section class="section" aria-labelledby="planned-heading">' +
+          '<h2 id="planned-heading">Coming next</h2>' +
+          `<ul class="admin-list">${planned.map(row).join('')}</ul>` +
+          '</section>'
+        : ''),
+    params,
+    {
+      lead: 'The ways people can sign in to 2earl. Turning one off takes effect at once, without a deploy.',
+    },
   );
 }
 
@@ -1198,6 +1312,7 @@ const EVENT_LABEL: Record<AuditEvent, string> = {
   'admin.resource_server_created': 'Resource server credentials created',
   'admin.resource_server_deleted': 'Resource server credentials revoked',
   'admin.signup_changed': 'Sign-up switched',
+  'admin.sign_in_method_changed': 'Sign-in method switched',
   'admin.org_suspended': 'Organization suspended',
   'admin.org_reactivated': 'Organization reactivated',
   'admin.org_deleted': 'Organization deleted by admin',

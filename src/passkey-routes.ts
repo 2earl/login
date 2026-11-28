@@ -23,6 +23,7 @@ import { MESSAGES, sessionsPage } from './pages';
 import { safeReturnTo } from './return-to';
 import { endOtherSessions, endSession, listSessions } from './sessions';
 import { openSession, signInRefusal } from './sign-in';
+import { isMethodOn } from './sign-in-methods';
 
 /**
  * Phase 8a (DESIGN §4.10, §7): signing in with a passkey as the first and only step, and the
@@ -60,6 +61,9 @@ export function registerPasskeyRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!isSameOrigin(c)) return c.json({ message: 'Forbidden.' }, 403);
     if (!(await underRateLimit(c, 'passkey'))) {
       return c.json({ message: 'Too many attempts from this network. Wait a minute.' }, 429);
+    }
+    if (!(await isMethodOn(c.env, 'passkey'))) {
+      return c.json({ message: 'Signing in with a passkey is turned off for now.' }, 403);
     }
     const body: { reauth?: unknown } = await c.req.json<{ reauth?: unknown }>().catch(() => ({}));
     const session = c.get('session');

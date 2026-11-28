@@ -208,6 +208,10 @@ test('screens', async ({ page }) => {
     ['admin-signup', '/admin/invitations'],
     ['admin-apps', '/admin/apps'],
     ['admin-log', '/admin/log'],
+    ['admin-sign-in', '/admin/sign-in'],
+    ['admin-guide', '/admin/guide'],
+    ['account-guide', '/account/guide'],
+    ['sso', '/login/sso'],
     ['docs-api', '/docs/api'],
     ['not-found', '/nothing-here'],
   ] as const) {
