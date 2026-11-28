@@ -363,8 +363,10 @@ describe('deleting', () => {
     expect(await count('org_invitations')).toBe(0);
     // Emanet keeps data for organizations (its creditors): a notice is recorded in the same step,
     // and the scheduled delivery tells it.
+    // Services that keep data for organizations hear of it: Emanet and KYC (organizationEvents).
     expect(await count('org_deletion_notices', "service = 'emanet' AND org_id = ?", orgId)).toBe(1);
-    expect(await count('org_deletion_notices', "service != 'emanet'")).toBe(0);
+    expect(await count('org_deletion_notices', "service = 'kyc' AND org_id = ?", orgId)).toBe(1);
+    expect(await count('org_deletion_notices', "service NOT IN ('emanet', 'kyc')")).toBe(0);
   });
 
   it('an account passes its organizations on: to the longest-standing admin, else deleted', async () => {
