@@ -1,3 +1,13 @@
+import { effective } from './authz/engine';
+import {
+  closeRequest,
+  createRequest,
+  endSupport,
+  grantSupport,
+  openRequest,
+  openRequests,
+  openSupport,
+} from './authz/requests';
 import { describeCondition, parseCondition, type Condition } from './authz/conditions';
 import {
   addToGroup,
@@ -97,6 +107,7 @@ import {
   newOrgPage,
   orgCreationClosedPage,
   orgSetupPage,
+  orgAccessMinePage,
   orgAccessPage,
   orgActivityPage,
   orgPage,
@@ -613,20 +624,67 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     status: 200 | 400 | 403 | 409 = 200,
   ) {
     const found = await membership(c.env.DB, orgId, session.user.id);
-    if (!found || !orgRoleCan(found.role, 'login:access.read')) return c.html(notFoundPage(), 404);
+    if (!found) return c.html(notFoundPage(), 404);
     const now = deps.now();
-    const [members, custom, assignments, groups, accounts, localGroups] = await Promise.all([
-      listMembers(c.env.DB, orgId),
-      listCustomRoles(c.env.DB, orgId),
-      listAssignments(c.env.DB, orgId, now),
-      c.env.DB.prepare(
-        'SELECT id, display_name FROM scim_groups WHERE org_id = ? ORDER BY display_name COLLATE NOCASE',
-      )
-        .bind(orgId)
-        .all<{ id: string; display_name: string }>(),
-      listServiceAccounts(c.env.DB, orgId),
-      listOrgGroups(c.env.DB, orgId),
-    ]);
+    if (!orgRoleCan(found.role, 'login:access.read')) {
+      // Members see what they may do, and ask for more (phase 13e).
+      const [custom, mine] = await Promise.all([
+        listCustomRoles(c.env.DB, orgId),
+        openRequests(c.env.DB, orgId, now, session.user.id),
+      ]);
+      const names = (id: string) =>
+        systemRole(id)?.name ?? custom.find((r) => r.id === id)?.name ?? id;
+      return c.html(
+        orgAccessMinePage({
+          org: found.org,
+          role: found.role,
+          mine: await Promise.all(
+            ASSIGNABLE_SERVICES.map(async (service) => {
+              const held = await effective(c.env, {
+                subject: { type: 'user', id: session.user.id },
+                service: service.id,
+                orgId,
+              });
+              return {
+                service: service.name,
+                permissions: [...held.permissions].map((p) => service.authz.permissions[p] ?? p),
+              };
+            }),
+          ),
+          askable: ASSIGNABLE_SERVICES.flatMap((service) => [
+            ...Object.entries(service.authz.roles)
+              .filter(([, r]) => r.assignable === 'org' && !r.privileged)
+              .map(([id, r]) => ({ id, label: `${service.name}: ${r.name}` })),
+            ...custom
+              .filter((r) => r.service === service.id)
+              .map((r) => ({ id: r.id, label: `${service.name}: ${r.name}` })),
+          ]),
+          requests: mine.map((r) => ({
+            id: r.id,
+            roleName: names(r.role),
+            hours: r.hours,
+            createdAt: r.createdAt,
+          })),
+          ...flash,
+        }),
+        status,
+      );
+    }
+    const [members, custom, assignments, groups, accounts, localGroups, requests, support] =
+      await Promise.all([
+        listMembers(c.env.DB, orgId),
+        listCustomRoles(c.env.DB, orgId),
+        listAssignments(c.env.DB, orgId, now),
+        c.env.DB.prepare(
+          'SELECT id, display_name FROM scim_groups WHERE org_id = ? ORDER BY display_name COLLATE NOCASE',
+        )
+          .bind(orgId)
+          .all<{ id: string; display_name: string }>(),
+        listServiceAccounts(c.env.DB, orgId),
+        listOrgGroups(c.env.DB, orgId),
+        openRequests(c.env.DB, orgId, now),
+        openSupport(c.env.DB, orgId, now),
+      ]);
     const memberLabel = new Map(
       members.map((m) => [
         m.userId,
@@ -693,6 +751,25 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         serviceAccounts: accounts.map((a) => ({ id: a.id, label: a.name })),
         canAssign: orgRoleCan(found.role, 'login:access.assign'),
         canManageRoles: orgRoleCan(found.role, 'login:roles.manage'),
+        requests: requests.map((r) => ({
+          id: r.id,
+          who: memberLabel.get(r.requester) ?? r.requester,
+          roleName: roleName(r.role),
+          hours: r.hours,
+          reason: r.reason,
+          createdAt: r.createdAt,
+        })),
+        support: support.map((g) => ({
+          id: g.id,
+          service: ASSIGNABLE_SERVICES.find((sv) => sv.id === g.service)?.name ?? g.service,
+          reason: g.reason,
+          expiresAt: g.expiresAt,
+        })),
+        supportServices: ASSIGNABLE_SERVICES.filter((sv) => sv.authz.supportRole).map((sv) => ({
+          id: sv.id,
+          name: sv.name,
+        })),
+        canGrantSupport: orgRoleCan(found.role, 'login:support.grant'),
         ...flash,
       }),
       status,
@@ -762,6 +839,12 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     group_created: 'Group created. Add people, then give it roles.',
     group_deleted: 'Group deleted, and its roles taken back.',
     group_changed: 'Group changed. It applies from their next request.',
+    asked: 'Asked. The organization’s owners and admins decide.',
+    withdrawn_request: 'Request withdrawn.',
+    approved: 'Approved. They have the role until the hours run out.',
+    denied: 'Denied.',
+    support_granted: '2earl staff can now look, and change nothing, until the time runs out.',
+    support_ended: '2earl staff can’t look any more.',
   };
 
   app.post('/orgs/:org/access/assign', async (c) => {
@@ -835,6 +918,145 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
       days,
     });
     return c.redirect(`/orgs/${encodeURIComponent(ctx.orgId)}/access?done=assigned`, 303);
+  });
+
+  // Asking for a role, and deciding (phase 13e).
+  app.post('/orgs/:org/access/requests', async (c) => {
+    const ctx = await forChange(c);
+    if (ctx instanceof Response) return ctx;
+    const now = deps.now();
+    const action = text(ctx.form, 'action');
+    const back = (done: string) =>
+      c.redirect(`/orgs/${encodeURIComponent(ctx.orgId)}/access?done=${done}`, 303);
+    const fail = (error: string, status: 400 | 403 = 400) =>
+      showAccess(c, ctx.session, ctx.orgId, { error }, status);
+    if (action === 'ask') {
+      const result = await createRequest(c.env.DB, now, {
+        orgId: ctx.orgId,
+        requester: ctx.session.user.id,
+        role: text(ctx.form, 'role'),
+        hours: Number(text(ctx.form, 'hours')),
+        reason: text(ctx.form, 'reason'),
+      });
+      if (!result.ok) {
+        return fail(
+          {
+            unknown_role: 'That role can’t be asked for.',
+            invalid_hours: 'Enter 1 to 720 hours.',
+            invalid_reason: 'Say why you need it.',
+            too_many: 'You have 5 requests waiting. Wait for a decision first.',
+            duplicate: 'You asked for this role already.',
+          }[result.reason],
+        );
+      }
+      await record(c, ctx.session, 'authz.access_requested', {
+        org: ctx.orgId,
+        request: result.request.id,
+        role: result.request.role,
+        hours: result.request.hours,
+      });
+      return back('asked');
+    }
+    const request = await openRequest(c.env.DB, ctx.orgId, text(ctx.form, 'id'), now);
+    if (!request) return fail('That request isn’t waiting any more.');
+    if (action === 'withdraw') {
+      if (request.requester !== ctx.session.user.id) return c.html(notFoundPage(), 404);
+      await closeRequest(c.env.DB, now, {
+        id: request.id,
+        orgId: ctx.orgId,
+        status: 'withdrawn',
+        decidedBy: ctx.session.user.id,
+      });
+      return back('withdrawn_request');
+    }
+    if (action !== 'approve' && action !== 'deny') return fail('Nothing changed.');
+    if (!orgRoleCan(ctx.role, 'login:access.assign')) return c.html(notFoundPage(), 404);
+    const redirect = changeCheck(ctx.session, now, `/orgs/${ctx.orgId}/access`);
+    if (redirect) return c.redirect(redirect, 303);
+    const allowed = await mayGrant(
+      c.env,
+      { userId: ctx.session.user.id, role: ctx.role },
+      ctx.orgId,
+      { role: request.role, principal: { kind: 'user', id: request.requester } },
+    );
+    if (!allowed.ok) return fail(REFUSED[allowed.reason] ?? 'Nothing changed.', 403);
+    let assignment: string | undefined;
+    if (action === 'approve') {
+      const given = await assignRole(c.env, now, {
+        orgId: ctx.orgId,
+        principal: { kind: 'user', id: request.requester },
+        role: request.role,
+        expiresAt: now + request.hours * 3600,
+        grantedBy: ctx.session.user.id,
+        reason: request.reason,
+      });
+      if (!given.ok) return fail(REFUSED[given.reason] ?? 'Nothing changed.');
+      assignment = given.assignment.id;
+    }
+    const closed = await closeRequest(c.env.DB, now, {
+      id: request.id,
+      orgId: ctx.orgId,
+      status: action === 'approve' ? 'approved' : 'denied',
+      decidedBy: ctx.session.user.id,
+      ...(assignment ? { assignment } : {}),
+    });
+    if (!closed && assignment) await revokeAssignment(c.env.DB, ctx.orgId, assignment);
+    await record(c, ctx.session, 'authz.access_request_decided', {
+      org: ctx.orgId,
+      request: request.id,
+      role: request.role,
+      target: request.requester,
+      approved: action === 'approve',
+    });
+    return back(action === 'approve' ? 'approved' : 'denied');
+  });
+
+  // Letting 2earl staff in to help (phase 13e): owners.
+  app.post('/orgs/:org/access/support', async (c) => {
+    const ctx = await forChange(c);
+    if (ctx instanceof Response) return ctx;
+    if (!orgRoleCan(ctx.role, 'login:support.grant')) return c.html(notFoundPage(), 404);
+    const now = deps.now();
+    const redirect = changeCheck(ctx.session, now, `/orgs/${ctx.orgId}/access`);
+    if (redirect) return c.redirect(redirect, 303);
+    const back = (done: string) =>
+      c.redirect(`/orgs/${encodeURIComponent(ctx.orgId)}/access?done=${done}`, 303);
+    if (text(ctx.form, 'action') === 'end') {
+      if (await endSupport(c.env.DB, now, ctx.orgId, text(ctx.form, 'id'))) {
+        await record(c, ctx.session, 'org.support_access_ended', { org: ctx.orgId });
+      }
+      return back('support_ended');
+    }
+    const hours = Number(text(ctx.form, 'hours'));
+    const service = text(ctx.form, 'service');
+    const result = await grantSupport(c.env.DB, now, {
+      orgId: ctx.orgId,
+      service,
+      hours,
+      reason: text(ctx.form, 'reason'),
+      grantedBy: ctx.session.user.id,
+    });
+    if (!result.ok) {
+      return showAccess(
+        c,
+        ctx.session,
+        ctx.orgId,
+        {
+          error: {
+            unknown_service: 'Choose an app.',
+            invalid_hours: 'Enter 1 to 72 hours.',
+            invalid_reason: 'Say what 2earl should help with.',
+          }[result.reason],
+        },
+        400,
+      );
+    }
+    await record(c, ctx.session, 'org.support_access_granted', {
+      org: ctx.orgId,
+      service,
+      hours,
+    });
+    return back('support_granted');
   });
 
   app.post('/orgs/:org/access/groups', async (c) => {

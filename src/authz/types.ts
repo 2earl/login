@@ -43,6 +43,11 @@ export interface ServiceAuthz {
   scopeGrants: Readonly<Record<string, readonly string[] | '*'>>;
   /** Kinds of the service's own objects a role can be given for one of (`case`, `branch`). */
   resourceTypes?: readonly string[];
+  /**
+   * The organization role 2earl staff hold while an owner lets them help (support access,
+   * phase 13e). None: staff can't be let in to this service.
+   */
+  supportRole?: string;
 }
 
 export const PERMISSION_PATTERN = /^[a-z][a-z0-9-]*:[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;

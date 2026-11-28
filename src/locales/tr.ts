@@ -2190,5 +2190,33 @@ export const tr: Catalog = {
     'Time zone': 'Saat dilimi',
     'Check the conditions: networks as CIDR ranges, at least one day, and a “from” before “to”.':
       'Koşulları kontrol edin: ağlar CIDR aralığı olarak, en az bir gün ve “başlangıç” “bitiş”ten önce olmalı.',
+    'Let 2earl staff into the organization for a while to help':
+      '2earl personelinin yardım için bir süreliğine kuruma girmesine izin verme',
+    'Asked for': 'İstenenler',
+    Approve: 'Onayla',
+    'Help from 2earl': '2earl’den yardım',
+    '2earl staff can’t see your organization’s data in an app unless an owner lets them in, for a few hours, to help. They can then read and change nothing. Each time they look is in the activity.':
+      '2earl personeli, bir sahip yardım için birkaç saatliğine izin vermedikçe kurumunuzun bir uygulamadaki verilerini göremez. İzin verildiğinde yalnızca okuyabilir, hiçbir şeyi değiştiremez. Her bakış etkinlikte görünür.',
+    'Nobody from 2earl can see your data now.': 'Şu anda 2earl’den kimse verilerinizi göremez.',
+    'End now': 'Şimdi bitir',
+    'For how many hours (1 to 72)': 'Kaç saat için (1 ile 72 arası)',
+    'What they should help with': 'Neye yardım etmeliler',
+    'Let 2earl in': '2earl’e izin ver',
+    'What you may do in 2earl’s apps': '2earl uygulamalarında neler yapabileceğiniz',
+    'Ask for a role': 'Rol iste',
+    'For a while, with a reason. The organization’s owners and admins decide.':
+      'Bir süreliğine ve bir gerekçeyle. Kararı kurumun sahipleri ve yöneticileri verir.',
+    'For how many hours (1 to 720)': 'Kaç saat için (1 ile 720 arası)',
+    Why: 'Neden',
+    Ask: 'İste',
+    'Asked. The organization’s owners and admins decide.':
+      'İstendi. Kararı kurumun sahipleri ve yöneticileri verir.',
+    'Request withdrawn.': 'İstek geri çekildi.',
+    'Approved. They have the role until the hours run out.':
+      'Onaylandı. Süre dolana kadar role sahipler.',
+    'Denied.': 'Reddedildi.',
+    '2earl staff can now look, and change nothing, until the time runs out.':
+      '2earl personeli artık süre dolana kadar bakabilir, hiçbir şeyi değiştiremez.',
+    '2earl staff can’t look any more.': '2earl personeli artık bakamaz.',
   },
 };

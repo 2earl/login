@@ -126,7 +126,12 @@ export type AuditEvent =
   | 'authz.group_created'
   | 'authz.group_deleted'
   | 'authz.group_member_added'
-  | 'authz.group_member_removed';
+  | 'authz.group_member_removed'
+  | 'authz.access_requested'
+  | 'authz.access_request_decided'
+  | 'org.support_access_granted'
+  | 'org.support_access_ended'
+  | 'admin.support_access_used';
 
 export async function audit(
   db: D1Database,

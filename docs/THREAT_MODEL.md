@@ -356,6 +356,8 @@ boundary → mitigations → residual risks. Re-review whenever a phase changes 
 | Z12 | A service account's library client is used to sign a person in | `/authorize` refuses its redirect URI; its grants are refused at any exchange but the first code exchange (tested) |
 | Z13 | A service account acts across organizations or as a person | It holds roles only in its own organization; no `openid` or first-party scopes; `props.kind` tells resources it isn't a person (tested) |
 | Z11 | Any app asks for a 2earl app's own sign-in scope and a person approves it | `firstPartyClients`: refused for any other client at `/authorize` and every exchange once enforced; reported until then (tested) |
+| Z14 | 2earl staff see an organization's data in an app without it knowing | Only with an owner's support grant, for at most 72 hours, read-only role, each look in the organization's activity (tested) |
+| Z15 | A member gets a role by asking | Only an owner or admin who could give the role decides; never privileged or login roles; time-limited (tested) |
 | Z10 | Login is unavailable | Every permission check fails closed (the app answers 503). Wider blast radius than sign-in alone; accepted |
 
 ### D — DPoP and pushed authorization requests (DESIGN §4.15, phase 9d)

@@ -97,9 +97,11 @@ beforeEach(async () => {
 });
 
 describe('the roles-in-apps page', () => {
-  it('is for owners, admins and auditors; members don’t see it', async () => {
+  it('shows owners, admins and auditors everything; members only their own', async () => {
     for (const who of [ada, bob, dee]) expect((await page(who)).status).toBe(200);
-    expect((await page(cy)).status).toBe(404);
+    const mine = await (await page(cy)).text();
+    expect(mine).toContain('What you may do in 2earl’s apps');
+    expect(mine).not.toContain('Given roles');
     const html = await (await page(dee)).text();
     expect(html).toContain('Emanet Kurumsal');
     expect(html).toContain('Partner admin');
@@ -333,5 +335,112 @@ describe('conditions on a role', () => {
       cond_to: '08:00',
     });
     expect(bad.status).toBe(400);
+  });
+});
+
+describe('asking for a role (phase 13e)', () => {
+  it('a member asks, an admin approves, and the role lasts the hours asked for', async () => {
+    const mine = await (await page(cy)).text();
+    expect(mine).toContain('Ask for a role');
+    expect(mine).not.toContain('Given roles');
+    const asked = await post(cy, `/orgs/${orgId}/access/requests`, {
+      action: 'ask',
+      role: 'emanet:partner_admin',
+      hours: '4',
+      reason: 'Set up the webhook for the pilot',
+    });
+    expect(asked.headers.get('Location')).toBe(`/orgs/${orgId}/access?done=asked`);
+    const id =
+      (await env.DB.prepare('SELECT id FROM access_requests').first<{ id: string }>())?.id ?? '';
+    expect(await (await page(bob)).text()).toContain('Set up the webhook for the pilot');
+    // Not by the member, nor by an auditor.
+    expect(
+      (await post(cy, `/orgs/${orgId}/access/requests`, { action: 'approve', id })).status,
+    ).toBe(404);
+    expect(
+      (await post(dee, `/orgs/${orgId}/access/requests`, { action: 'approve', id })).status,
+    ).toBe(404);
+
+    const approved = await post(bob, `/orgs/${orgId}/access/requests`, { action: 'approve', id });
+    expect(approved.headers.get('Location')).toBe(`/orgs/${orgId}/access?done=approved`);
+    expect(await can(cy, 'emanet:integrations.manage')).toBe(true);
+    const row = await env.DB.prepare('SELECT expires_at FROM authz_assignments').first<{
+      expires_at: number;
+    }>();
+    expect(row?.expires_at).toBe(NOW + 4 * 3600);
+    // Decided once.
+    expect((await post(bob, `/orgs/${orgId}/access/requests`, { action: 'deny', id })).status).toBe(
+      400,
+    );
+  });
+
+  it('can be denied or withdrawn, and never asks for privileged or login roles', async () => {
+    await post(cy, `/orgs/${orgId}/access/requests`, {
+      action: 'ask',
+      role: 'emanet:viewer',
+      hours: '1',
+      reason: 'Look at a case',
+    });
+    const id =
+      (await env.DB.prepare('SELECT id FROM access_requests').first<{ id: string }>())?.id ?? '';
+    await post(cy, `/orgs/${orgId}/access/requests`, { action: 'withdraw', id });
+    expect(
+      (await env.DB.prepare('SELECT status FROM access_requests').first<{ status: string }>())
+        ?.status,
+    ).toBe('withdrawn');
+    for (const role of ['login:admin', 'emanet:staff_admin']) {
+      const r = await post(cy, `/orgs/${orgId}/access/requests`, {
+        action: 'ask',
+        role,
+        hours: '1',
+        reason: 'Please',
+      });
+      expect(r.status).toBe(400);
+    }
+  });
+});
+
+describe('help from 2earl (phase 13e)', () => {
+  it('lets staff read, for the hours an owner chose, and records each look', async () => {
+    const sam = await person('sam');
+    await makeStaff(sam.session, 'support');
+    const staffCan = (action: string) =>
+      check(env, { subject: { type: 'user', id: sam.id }, action, orgId, context: { now: NOW } });
+    expect(await staffCan('emanet:cases.read')).toBe(false);
+    // Admins can't let 2earl in; owners can.
+    expect(
+      (
+        await post(bob, `/orgs/${orgId}/access/support`, {
+          action: 'grant',
+          service: 'emanet',
+          hours: '24',
+          reason: 'Import help',
+        })
+      ).status,
+    ).toBe(404);
+    const granted = await post(ada, `/orgs/${orgId}/access/support`, {
+      action: 'grant',
+      service: 'emanet',
+      hours: '24',
+      reason: 'Import help',
+    });
+    expect(granted.headers.get('Location')).toBe(`/orgs/${orgId}/access?done=support_granted`);
+    expect(await staffCan('emanet:cases.read')).toBe(true);
+    expect(await staffCan('emanet:cases.write')).toBe(false);
+    expect(await staffCan('emanet:cases.read')).toBe(true);
+    expect(await count('audit_events', "event = 'admin.support_access_used'")).toBe(1);
+    // Someone who isn't staff gets nothing from it.
+    expect(
+      await check(env, {
+        subject: { type: 'user', id: (await person('zed')).id },
+        action: 'emanet:cases.read',
+        orgId,
+        context: { now: NOW },
+      }),
+    ).toBe(false);
+    const grant =
+      (await env.DB.prepare('SELECT id FROM support_access').first<{ id: string }>())?.id ?? '';
+    await post(ada, `/orgs/${orgId}/access/support`, { action: 'end', id: grant });
+    expect(await staffCan('emanet:cases.read')).toBe(false);
   });
 });
