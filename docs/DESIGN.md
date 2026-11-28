@@ -1427,6 +1427,18 @@ accounts, so whoever sends payouts can't redirect them. `emanet:staff_admin` hol
 the 2earl owner and admins keep it by default (`staffDefaults`). `emanet:control.change` stays in
 `staff_admin` until Emanet Merkez checks the six, then goes.
 
+**KYC on login's roles** (owner, 2026-11-28). KYC's customers (tenants) become login
+organizations, and KYC's roles move here from its own `tenant_members` and `staff_members`.
+Organization roles: `kyc:owner` and `kyc:admin` (sessions, reviews, workflows, usage, deletion),
+`kyc:developer`, `kyc:reviewer`, `kyc:auditor`, and `kyc:integration` for service accounts (the
+API: starting verifications, identities and photos). Base roles give owner, admin and auditor;
+a member gets nothing until given a role, as in KYC. Platform roles mirror KYC ADMIN §4
+(`kyc:platform_admin`, `finance`, `compliance`, `backoffice_reviewer`, `sensitive_reviewer`,
+`backoffice_lead`, `support`); the 2earl owner holds `kyc:operator`, all of them together, as the
+only operator today. KYC's rule that `platform_admin` can't also hold finance or reviewer roles
+once there are two staff is not expressible here and stays out (owner, 2026-11-28). Until KYC asks
+login (2earl/kyc), these roles change nothing in KYC.
+
 **Asking for a role, and help from 2earl** (phase 13e, migration 0032, `src/authz/requests.ts`).
 Every member sees "Roles in apps": members only what they may do, and a form to ask for an app
 role (not privileged, not login's) for 1–720 hours with a reason; up to 5 waiting, lapsing after

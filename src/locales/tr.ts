@@ -2122,6 +2122,58 @@ export const tr: Catalog = {
     'Answer privacy requests, erase data, place legal holds and open the sealed archive':
       'Gizlilik taleplerini yanıtlama, verileri silme, yasal saklama koyma ve mühürlü arşivi açma',
     'Merkez finance': 'Merkez finans',
+    'See the organization’s identity verifications and their status':
+      'Kurumun kimlik doğrulamalarını ve durumlarını görme',
+    'Start identity verifications for the organization': 'Kurum için kimlik doğrulaması başlatma',
+    'See the identity details of people the organization verified':
+      'Kurumun doğruladığı kişilerin kimlik bilgilerini görme',
+    'See the photos taken during the organization’s verifications':
+      'Kurumun doğrulamalarında çekilen fotoğrafları görme',
+    'Approve or reject verifications that wait for the organization’s review':
+      'Kurumun incelemesini bekleyen doğrulamaları onaylama ya da reddetme',
+    'Change the organization’s KYC workflows and webhooks':
+      'Kurumun KYC iş akışlarını ve webhook’larını değiştirme',
+    'See the organization’s KYC usage, plan and statements':
+      'Kurumun KYC kullanımını, planını ve hesap dökümlerini görme',
+    'Delete verification data the organization holds in 2earl KYC':
+      'Kurumun 2earl KYC’de tuttuğu doğrulama verilerini silme',
+    'Open 2earl KYC’s back office': '2earl KYC arka ofisini açma',
+    'Change 2earl KYC’s operator settings and document catalogue':
+      '2earl KYC’nin işletmeci ayarlarını ve belge kataloğunu değiştirme',
+    'Look up 2earl accounts by address in 2earl KYC':
+      '2earl KYC’de 2earl hesaplarını adrese göre arama',
+    'See KYC customers, their members and delivery logs':
+      'KYC müşterilerini, üyelerini ve gönderim kayıtlarını görme',
+    'Create, activate and suspend KYC customers and connect their apps':
+      'KYC müşterisi oluşturma, etkinleştirme, askıya alma ve uygulamalarını bağlama',
+    'Change a KYC customer’s plan': 'Bir KYC müşterisinin planını değiştirme',
+    'See KYC plans and prices': 'KYC planlarını ve fiyatlarını görme',
+    'Create and retire KYC plans and prices': 'KYC planları ve fiyatları oluşturma ve kaldırma',
+    'Prepare, finalise and export KYC statements':
+      'KYC hesap dökümlerini hazırlama, kesinleştirme ve dışa aktarma',
+    'Approve a KYC customer for sensitive documents':
+      'Bir KYC müşterisini hassas belgeler için onaylama',
+    'Read KYC’s audit log and erasure requests': 'KYC denetim kaydını ve silme taleplerini okuma',
+    'Claim and decide back-office review tasks':
+      'Arka ofis inceleme görevlerini üstlenme ve sonuçlandırma',
+    'Decide back-office tasks for sensitive documents':
+      'Hassas belgeler için arka ofis görevlerini sonuçlandırma',
+    'Assign and release back-office tasks, see queue metrics, give second approval':
+      'Arka ofis görevlerini atama ve bırakma, kuyruk ölçümlerini görme, ikinci onay verme',
+    'KYC owner': 'KYC sahibi',
+    'KYC admin': 'KYC yöneticisi',
+    'KYC developer': 'KYC geliştiricisi',
+    'KYC reviewer': 'KYC inceleyicisi',
+    'KYC auditor': 'KYC denetçisi',
+    'KYC integration': 'KYC entegrasyonu',
+    'KYC operator': 'KYC işletmecisi',
+    'KYC platform admin': 'KYC platform yöneticisi',
+    'KYC finance': 'KYC finans',
+    'KYC compliance': 'KYC uyum',
+    'KYC back-office reviewer': 'KYC arka ofis inceleyicisi',
+    'KYC sensitive-documents reviewer': 'KYC hassas belge inceleyicisi',
+    'KYC back-office lead': 'KYC arka ofis sorumlusu',
+    'KYC support': 'KYC destek',
     'Partner admin': 'İş ortağı yöneticisi',
     'Case manager': 'Dosya sorumlusu',
     Viewer: 'Görüntüleyen',
