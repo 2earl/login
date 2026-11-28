@@ -1547,6 +1547,41 @@ the organization, never for a person. `service_accounts` (migration 0030), `src/
 Not yet: 2earl's own platform-wide service accounts, `jwks_uri` (keys fetched from a URL),
 rotating a secret in place (create a second account, switch, delete the first).
 
+
+**Phase 14: machine identity (2026-11-28).** Owner: "think big": login as the 2earl platform's
+security token service for machines.
+
+- **Credentials, many per account** (`service_account_credentials`, migration 0036, which also
+  rebuilds `service_accounts` without its one-credential columns and moves existing secrets and
+  keys over). Kinds: `secret` (SHA-256 and last four characters kept, at most two at once),
+  `public_key` (PEM `PUBLIC KEY`, a certificate, a JWK or each key of a JWK set; RFC 7638
+  thumbprint; a key without `kid` gets its thumbprint as `kid`), `jwks_uri` (the customer's
+  https JWK set, read when a JWT arrives, cached five minutes, no redirects, 100 kB), and
+  `federated` (below). Each has a label, an optional expiry (at most two years) and its own last
+  use. Any active one gets a token; adding the new one before removing the old one rotates without
+  a new client ID. The last credential can't be removed (disable or delete the account instead).
+  `src/machine-credentials.ts`.
+- **Workload identity federation** (RFC 8693 token exchange): `grant_type=urn:ietf:params:oauth:
+  grant-type:token-exchange`, `subject_token_type` `…:token-type:jwt` (or `id_token`),
+  `subject_token` a JWT the workload got from its platform, `client_id` the account. Accepted
+  when a `federated` credential names the token's issuer, its `sub` exactly (no wildcards) and an
+  `aud` it carries (default: login's issuer). The issuer's keys come from its OIDC discovery
+  document, which must name the same issuer; tokens claiming to live more than a day are refused;
+  `actor_token` isn't supported. Presets: GitHub Actions, GitLab CI/CD, Google Cloud, Kubernetes.
+  The answer adds `issued_token_type: …:token-type:access_token`. No secret exists anywhere.
+- **Networks:** an account may be limited to up to 20 CIDR ranges; a token request from elsewhere
+  is `400 unauthorized_client` after authentication.
+- **Changes:** name, scopes and networks change in place; fewer scopes or disabling end its
+  tokens at once. Audit: `org.service_account_credential_added|removed`, `…_updated`.
+- **Pages:** Settings lists accounts with their kinds of credential; each has a page
+  (`/orgs/:org/service-accounts/:id`, owners) for credentials, permissions, networks, disabling,
+  and the commands that get a token with its client ID filled in.
+- **Apps manage their customers' accounts** through the `ServiceAccounts` entrypoint, bound with
+  `props: { service }`: `list`, `create`, `addCredential`, `removeCredential`, `update`, `remove`,
+  only for the app's own resource. Each names the person acting (`{ userId, aal2At }`): an active
+  owner or admin of the organization, and for a change a second factor within 15 minutes, checked
+  live. Recorded in the organization's activity with `via: <app>`. KYC's developer area uses it.
+
 ### 4.34 The authorization API (phase 13a)
 
 A named entrypoint, `Authorization`, for Service Bindings only, shaped like the OpenID AuthZEN

@@ -139,8 +139,9 @@ async function serverMetadata(c: AppContext): Promise<Record<string, unknown>> {
         ? (meta.grant_types_supported as string[])
         : ['authorization_code', 'refresh_token']),
       DEVICE_GRANT,
-      // Service accounts (DESIGN §4.33).
+      // Service accounts (DESIGN §4.33): a key or secret, or another issuer's token (RFC 8693).
       'client_credentials',
+      'urn:ietf:params:oauth:grant-type:token-exchange',
     ],
     token_endpoint_auth_methods_supported: [
       ...new Set([
