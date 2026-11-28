@@ -52,6 +52,7 @@ export type AuditEvent =
   | 'admin.org_reactivated'
   | 'admin.org_deleted'
   | 'admin.org_viewed'
+  | 'admin.user_viewed'
   | 'admin.org_setup_invited'
   | 'admin.org_setup_resent'
   | 'admin.org_setup_withdrawn'

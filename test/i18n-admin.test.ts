@@ -50,6 +50,8 @@ describe('account, admin and organization pages in Turkish', () => {
         }>()
       )?.id ?? '';
 
+    const ownerId =
+      (await env.DB.prepare('SELECT id FROM users LIMIT 1').first<{ id: string }>())?.id ?? '';
     const missing = collectMissing();
     for (const path of [
       '/account',
@@ -64,6 +66,7 @@ describe('account, admin and organization pages in Turkish', () => {
       '/login/sso',
       '/admin',
       '/admin/users',
+      `/admin/users/${ownerId}`,
       '/admin/orgs',
       `/admin/orgs/${orgId}`,
       `/admin/orgs/${team}`,
