@@ -1,5 +1,6 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { audit } from './audit';
+import { enrol } from './customers';
 import { accountHasAddress, createOrganization, orgName } from './orgs';
 import { staffRoleOf, isOwnerUser } from './staff';
 
@@ -27,6 +28,11 @@ export type ProvisionResult =
         | 'not_self_service'
         | 'too_many';
     };
+
+/** The answer to `enrolSelfService`. */
+export type SelfServiceEnrolment =
+  | { ok: true; status: 'active' | 'suspended'; enrolled: boolean }
+  | { ok: false; reason: 'not_self_service' | 'no_account' | 'not_admin' | 'not_customer' };
 
 /**
  * Services whose customers may make their own organization by signing up there (owner,
@@ -74,7 +80,59 @@ export class OrganizationProvisioning extends WorkerEntrypoint<Env> {
       actorUserId: request.ownerId,
       detail: { org: orgId, via: `${request.service.slice(0, 40)}:self_service` },
     });
+    // It was made to use this app: the app is on for it from the start (DESIGN §4.35). Without
+    // this its owner held nothing in the app they had just signed up for.
+    if ((await enrol(db, now, orgId, request.service, request.ownerId)).ok) {
+      await audit(db, now, 'admin.org_app_enrolled', {
+        actorUserId: request.ownerId,
+        detail: { org: orgId, service: request.service, via: 'self_service' },
+      });
+    }
     return { ok: true, orgId };
+  }
+
+  /**
+   * An owner or admin turns a self-service app (`SELF_SERVICE`) on for an organization they
+   * already have, instead of signing up with a second one; the app also calls it to repair an
+   * organization that signed up before sign-up enrolled. An existing enrolment keeps its state:
+   * a suspension by 2earl is never lifted here. Teams can't be enrolled.
+   */
+  async enrolSelfService(request: {
+    userId: string;
+    orgId: string;
+    service: string;
+  }): Promise<SelfServiceEnrolment> {
+    const db = this.env.DB;
+    const now = Math.floor(Date.now() / 1000);
+    if (!(SELF_SERVICE as readonly string[]).includes(request.service)) {
+      return { ok: false, reason: 'not_self_service' };
+    }
+    const active = await db
+      .prepare("SELECT 1 AS ok FROM users WHERE id = ? AND status = 'active'")
+      .bind(request.userId)
+      .first<{ ok: number }>();
+    if (!active) return { ok: false, reason: 'no_account' };
+    const member = await db
+      .prepare('SELECT role FROM org_members WHERE org_id = ? AND user_id = ?')
+      .bind(request.orgId, request.userId)
+      .first<{ role: string }>();
+    if (member?.role !== 'owner' && member?.role !== 'admin') {
+      return { ok: false, reason: 'not_admin' };
+    }
+    const result = await enrol(db, now, request.orgId, request.service, request.userId);
+    if (result.ok) {
+      await audit(db, now, 'admin.org_app_enrolled', {
+        actorUserId: request.userId,
+        detail: { org: request.orgId, service: request.service, via: 'self_service' },
+      });
+      return { ok: true, status: 'active', enrolled: true };
+    }
+    if (result.reason !== 'enrolled') return { ok: false, reason: 'not_customer' };
+    const row = await db
+      .prepare('SELECT status FROM org_services WHERE org_id = ? AND service = ?')
+      .bind(request.orgId, request.service)
+      .first<{ status: 'active' | 'suspended' }>();
+    return { ok: true, status: row?.status ?? 'suspended', enrolled: false };
   }
 
   /** Whether the account signs in with this address: to tell the invited person early. */
