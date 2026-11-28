@@ -1589,6 +1589,11 @@ customer (a trigger refuses it), has no support access, and gives nothing at org
 Only the 2earl owner makes a team (`/admin/orgs`, one per app); they become its first owner.
 `/admin/team`'s platform roles for staff stay, for 2earl's own staff.
 
+- **From the app's back office.** `Authorization.enrol({ orgId, by })` turns the app on when the
+  app's own staff approve a customer, so nobody has to repeat it on /admin. `by` must hold the
+  manifest's `enrolPermission` across 2earl (read live); an existing enrolment, suspended or not,
+  is left as it is.
+
 ### 4.36 Sign-in methods and routing by email domain (phase 15)
 
 - **Switches.** `/admin/sign-in` (staff who manage sign-up) turns each way of signing in on or off

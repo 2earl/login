@@ -54,6 +54,11 @@ export interface ServiceAuthz {
    */
   customers?: true;
   /**
+   * Who may turn the app on for an organization from the app's own back office (DESIGN §4.35):
+   * someone holding this permission across 2earl. Unset: only on /admin.
+   */
+  enrolPermission?: string;
+  /**
    * The app's team (an internal organization, DESIGN §4.35): the platform role each of its base
    * roles implies across 2earl. Unlisted: none, until a role is given in the team.
    */
