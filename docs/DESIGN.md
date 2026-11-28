@@ -1567,7 +1567,7 @@ rotating a secret in place (create a second account, switch, delete the first).
 **Phase 14: machine identity (2026-11-28).** Owner: "think big": login as the 2earl platform's
 security token service for machines.
 
-- **Credentials, many per account** (`service_account_credentials`, migration 0036, which also
+- **Credentials, many per account** (`service_account_credentials`, migration 0037, which also
   rebuilds `service_accounts` without its one-credential columns and moves existing secrets and
   keys over). Kinds: `secret` (SHA-256 and last four characters kept, at most two at once),
   `public_key` (PEM `PUBLIC KEY`, a certificate, a JWK or each key of a JWK set; RFC 7638
