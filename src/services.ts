@@ -57,7 +57,7 @@ export interface Service {
   firstPartyClients?: Readonly<Record<string, (env: Env) => readonly string[]>>;
 }
 
-/** What Emanet Merkez's staff may change, one permission per area (split from control.change). */
+/** What Emanet Merkez's staff may change, one permission per area . */
 const MERKEZ_CHANGES = [
   'emanet:control.partners',
   'emanet:control.agents',
@@ -315,9 +315,6 @@ export const SERVICES: readonly Service[] = [
         'emanet:integrations.manage':
           'Manage API keys and webhooks, which act for the organization',
         'emanet:control.review': 'Open Emanet Merkez and settle identity reviews',
-        // Kept until Emanet Merkez checks the six below (emanet-merkez, DESIGN §4.32); then removed.
-        'emanet:control.change':
-          'Change partners, agents and settings, confirm deliveries and move money in Emanet Merkez',
         'emanet:control.partners': 'Onboard partners and change their terms, prices and fields',
         'emanet:control.agents':
           'Activate, suspend and vet field agents, and change their bank account for payouts',
@@ -347,7 +344,7 @@ export const SERVICES: readonly Service[] = [
           name: 'Merkez admin',
           assignable: 'platform',
           privileged: true,
-          permissions: ['emanet:control.review', 'emanet:control.change', ...MERKEZ_CHANGES],
+          permissions: ['emanet:control.review', ...MERKEZ_CHANGES],
         },
         // Money and deliveries, nothing else: not partners, agents' bank accounts or settings.
         'emanet:staff_finance': {
@@ -381,7 +378,7 @@ export const SERVICES: readonly Service[] = [
       supportRole: 'emanet:viewer',
       scopeGrants: {
         'emanet:partner': ['emanet:cases.read', 'emanet:cases.write', 'emanet:integrations.manage'],
-        'emanet:control': ['emanet:control.review', 'emanet:control.change', ...MERKEZ_CHANGES],
+        'emanet:control': ['emanet:control.review', ...MERKEZ_CHANGES],
         // Field agents' rights are their status in emanet-core, not roles.
         'emanet:field': [],
       },

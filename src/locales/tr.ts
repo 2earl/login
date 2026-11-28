@@ -2107,8 +2107,6 @@ export const tr: Catalog = {
       'Kurum adına çalışan API anahtarlarını ve webhook’ları yönetme',
     'Open Emanet Merkez and settle identity reviews':
       'Emanet Merkez’i açma ve kimlik incelemelerini sonuçlandırma',
-    'Change partners, agents and settings, confirm deliveries and move money in Emanet Merkez':
-      'Emanet Merkez’de iş ortaklarını, görevlileri ve ayarları değiştirme, teslimleri onaylama ve para hareketi yapma',
     'Onboard partners and change their terms, prices and fields':
       'İş ortaklarını kaydetme; koşullarını, fiyatlarını ve alanlarını değiştirme',
     'Activate, suspend and vet field agents, and change their bank account for payouts':
