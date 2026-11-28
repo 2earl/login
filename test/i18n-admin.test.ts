@@ -15,7 +15,7 @@ const FORM = {
   'Sec-Fetch-Site': 'same-origin',
 };
 
-describe('admin and organization pages in Turkish', () => {
+describe('account, admin and organization pages in Turkish', () => {
   it('have every sentence', async () => {
     setOAuthClock(() => NOW);
     await resetDatabase();
@@ -52,6 +52,12 @@ describe('admin and organization pages in Turkish', () => {
 
     const missing = collectMissing();
     for (const path of [
+      '/account',
+      '/account/security',
+      '/account/sessions',
+      '/account/apps',
+      '/account/data',
+      '/account/orgs',
       '/admin',
       '/admin/users',
       '/admin/orgs',

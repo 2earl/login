@@ -527,8 +527,30 @@ function translateRun(run: Token[], c: Compiled, locale: Locale): string {
     wrappers.push(Number(m[1]));
     core = m[2].trim();
   }
+  // Decorative icons (an svg hidden from screen readers) at either end stay outside the sentence.
+  const decorative = (n: number) =>
+    /^<svg\b[^>]*\saria-hidden="true"/.test((markers[n] ?? []).join(''));
+  const before: number[] = [];
+  const after: number[] = [];
+  for (;;) {
+    const m = /^<(\d+)\/>\s*/.exec(core);
+    if (!m || !decorative(Number(m[1]))) break;
+    before.push(Number(m[1]));
+    core = core.slice(m[0].length);
+  }
+  for (;;) {
+    const m = /\s*<(\d+)\/>$/.exec(core);
+    if (!m || !decorative(Number(m[1])) || m.index === 0) break;
+    after.unshift(Number(m[1]));
+    core = core.slice(0, m.index);
+  }
   const found = lookup(c, core);
-  if (found === null && !keep(core) && wrappers.length === 0) {
+  if (
+    found === null &&
+    !keep(core) &&
+    wrappers.length === 0 &&
+    before.length + after.length === 0
+  ) {
     // Not a sentence of the catalog, but elements in it may be: "Ada <0>Owner</0>" is a name
     // and a role. The text between them stays as it is (names), unless the catalog has it.
     const parts = topLevel(run, true);
@@ -556,7 +578,8 @@ function translateRun(run: Token[], c: Compiled, locale: Locale): string {
     .replace(/<(\d+)\/>/g, (_, n: string) => (markers[Number(n)] ?? []).join(''))
     .replace(/<(\d+)>/g, (_, n: string) => markers[Number(n)]?.[0] ?? '')
     .replace(/<\/(\d+)>/g, (_, n: string) => markers[Number(n)]?.[1] ?? '');
-  let wrapped = rebuilt;
+  const icons = (list: number[]) => list.map((n) => (markers[n] ?? []).join('')).join('');
+  let wrapped = icons(before) + rebuilt + icons(after);
   for (const n of wrappers.reverse()) {
     wrapped = `${markers[n]?.[0] ?? ''}${wrapped}${markers[n]?.[1] ?? ''}`;
   }

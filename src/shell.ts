@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { IconName } from './icons';
 
 /**
  * The signed-in app shell (DESIGN §4.5): who is signed in and where they are, for the request
@@ -42,14 +43,20 @@ export function isShellPath(path: string): boolean {
 
 export type NavKey = 'overview' | 'security' | 'devices' | 'apps' | 'orgs' | 'data' | 'admin';
 
-export const NAV: { key: NavKey; label: string; href: string; staffOnly?: boolean }[] = [
-  { key: 'overview', label: 'Overview', href: '/account' },
-  { key: 'security', label: 'Sign-in & security', href: '/account/security' },
-  { key: 'devices', label: 'Devices', href: '/account/sessions' },
-  { key: 'apps', label: 'Connected apps', href: '/account/apps' },
-  { key: 'orgs', label: 'Organizations', href: '/account/orgs' },
-  { key: 'data', label: 'Your data', href: '/account/data' },
-  { key: 'admin', label: 'Admin', href: '/admin', staffOnly: true },
+export const NAV: {
+  key: NavKey;
+  label: string;
+  href: string;
+  icon: IconName;
+  staffOnly?: boolean;
+}[] = [
+  { key: 'overview', label: 'Overview', href: '/account', icon: 'overview' },
+  { key: 'security', label: 'Sign-in & security', href: '/account/security', icon: 'shield' },
+  { key: 'devices', label: 'Devices', href: '/account/sessions', icon: 'monitor' },
+  { key: 'apps', label: 'Connected apps', href: '/account/apps', icon: 'apps' },
+  { key: 'orgs', label: 'Organizations', href: '/account/orgs', icon: 'building' },
+  { key: 'data', label: 'Your data', href: '/account/data', icon: 'data' },
+  { key: 'admin', label: 'Admin', href: '/admin', icon: 'admin', staffOnly: true },
 ];
 
 /** Which navigation entry a path belongs to. */
@@ -72,14 +79,32 @@ export function navFor(path: string): NavKey {
 /** The admin area's own navigation (DESIGN §4.6): who may see each entry is `staffCan`'s. */
 export type AdminNavKey = 'overview' | 'users' | 'orgs' | 'invitations' | 'apps' | 'log' | 'team';
 
-export const ADMIN_NAV: { key: AdminNavKey; label: string; href: string; group: string }[] = [
-  { key: 'overview', label: 'Overview', href: '/admin', group: '' },
-  { key: 'users', label: 'Users', href: '/admin/users', group: 'People' },
-  { key: 'team', label: 'Staff', href: '/admin/team', group: 'People' },
-  { key: 'orgs', label: 'Organizations', href: '/admin/orgs', group: 'Customers' },
-  { key: 'invitations', label: 'Sign-up', href: '/admin/invitations', group: 'Platform' },
-  { key: 'apps', label: 'Apps', href: '/admin/apps', group: 'Platform' },
-  { key: 'log', label: 'Security log', href: '/admin/log', group: 'Platform' },
+export const ADMIN_NAV: {
+  key: AdminNavKey;
+  label: string;
+  href: string;
+  group: string;
+  icon: IconName;
+}[] = [
+  { key: 'overview', label: 'Overview', href: '/admin', group: '', icon: 'overview' },
+  { key: 'users', label: 'Users', href: '/admin/users', group: 'People', icon: 'users' },
+  { key: 'team', label: 'Staff', href: '/admin/team', group: 'People', icon: 'user' },
+  {
+    key: 'orgs',
+    label: 'Organizations',
+    href: '/admin/orgs',
+    group: 'Customers',
+    icon: 'building',
+  },
+  {
+    key: 'invitations',
+    label: 'Sign-up',
+    href: '/admin/invitations',
+    group: 'Platform',
+    icon: 'mail',
+  },
+  { key: 'apps', label: 'Apps', href: '/admin/apps', group: 'Platform', icon: 'apps' },
+  { key: 'log', label: 'Security log', href: '/admin/log', group: 'Platform', icon: 'log' },
 ];
 
 /** Which admin entry a path belongs to. */

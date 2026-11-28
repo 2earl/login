@@ -20,8 +20,9 @@ import {
 } from './shell';
 import { STAFF_LABEL, staffCan, type StaffRole } from './staff';
 import { languageSwitcher } from './i18n';
+import { icon, type IconName } from './icons';
 import { organizationsSection, type SetupOffer } from './org-pages';
-import type { OrgSummary, OwnershipPlan } from './orgs';
+import { ROLE_LABEL as ORG_ROLE_LABEL, type OrgSummary, type OwnershipPlan } from './orgs';
 
 export function escapeHtml(value: string): string {
   return value
@@ -117,43 +118,62 @@ export function page(
   );
 }
 
-/** The signed-in app: top bar with the account menu, navigation, and the page. */
+/**
+ * The signed-in app (2EARL_THEME "Dashboard layout"): a rail with the brand and the sections, and
+ * beside it a sticky top bar (where you are, the account menu), the page and the footer. Below
+ * 64rem the rail folds into one menu under the top bar (a `details`, no script).
+ */
 function appShell(shell: ShellContext, main: string): string {
   const { viewer, path } = shell;
   const active = navFor(path);
-  const links =
-    active === 'admin' && viewer.staff !== null
-      ? adminLinks(path, viewer.staff)
-      : NAV.filter((item) => !item.staffOnly || viewer.staff !== null)
-          .map(
-            (item) =>
-              `<a class="nav-link${item.staffOnly ? ' nav-admin' : ''}" href="${item.href}"${item.key === active ? ' aria-current="page"' : ''}>${escapeHtml(item.label)}</a>`,
-          )
-          .join('');
-  const label =
-    active === 'admin'
-      ? (ADMIN_NAV.find((item) => item.key === adminNavFor(path))?.label ?? 'Admin')
-      : (NAV.find((item) => item.key === active)?.label ?? 'Menu');
+  const inAdmin = active === 'admin' && viewer.staff !== null;
+  const links = inAdmin
+    ? adminLinks(path, viewer.staff ?? 'support')
+    : NAV.filter((item) => !item.staffOnly)
+        .map(
+          (item) =>
+            `<a class="nav-link" href="${item.href}"${item.key === active ? ' aria-current="page"' : ''}>${icon(item.icon)}<span>${escapeHtml(item.label)}</span></a>`,
+        )
+        .join('');
+  const here = inAdmin
+    ? (ADMIN_NAV.find((item) => item.key === adminNavFor(path))?.label ?? 'Overview')
+    : (NAV.find((item) => item.key === active)?.label ?? 'Overview');
+  const area = inAdmin ? 'Admin' : 'Account';
+  const home = inAdmin ? '/admin' : '/account';
+  // The other side of the app: staff move between their account and the admin area.
+  const other = inAdmin
+    ? `<a class="rail-switch" href="/account">${icon('arrowLeft')}<span>Your account</span></a>`
+    : viewer.staff !== null
+      ? `<a class="rail-switch" href="/admin">${icon('admin')}<span>Admin</span></a>`
+      : '';
   const who = viewer.name ?? viewer.email ?? 'Your account';
+  const named = (viewer.name ?? viewer.email) ? ' translate="no"' : '';
+  const brand = `<a class="brand" href="${home}">${MARK}<span class="brand-name">2earl</span><span class="brand-sub">${area}</span></a>`;
   return (
-    '<body class="app-body"><div class="shell">' +
+    '<body class="app-body"><a class="skip-link" href="#main">Skip to content</a><div class="dash">' +
+    `<aside class="rail">${brand}` +
+    `<nav class="side-nav" aria-label="${area}">${links}</nav>` +
+    `<div class="rail-foot">${other}${inAdmin && viewer.staff ? `<p class="nav-role">You are <strong>${escapeHtml(STAFF_LABEL[viewer.staff])}</strong></p>` : ''}</div>` +
+    '</aside>' +
+    '<div class="dash-main">' +
     '<header class="topbar">' +
-    `<a class="brand" href="${active === 'admin' ? '/admin' : '/account'}">${MARK}<span class="brand-name">2earl</span><span class="brand-sub">${active === 'admin' ? 'Admin' : 'Account'}</span></a>` +
+    `<div class="topbar-brand">${brand}</div>` +
+    `<nav class="crumbs" aria-label="Breadcrumb"><a href="${home}">${area}</a>${active === 'overview' && !inAdmin ? '' : `<span class="crumb-sep" aria-hidden="true">/</span><span aria-current="page">${escapeHtml(here)}</span>`}</nav>` +
     '<details class="account-menu">' +
-    `<summary><span class="avatar" aria-hidden="true">${escapeHtml(initial(viewer.name, viewer.email))}</span><span class="account-menu-name"${(viewer.name ?? viewer.email) ? ' translate="no"' : ''}>${escapeHtml(who)}</span></summary>` +
+    `<summary aria-label="Account menu"><span class="avatar" aria-hidden="true">${escapeHtml(initial(viewer.name, viewer.email))}</span><span class="account-menu-name"${named}>${escapeHtml(who)}</span></summary>` +
     '<div class="account-menu-panel">' +
-    `<p class="account-menu-who"><strong${(viewer.name ?? viewer.email) ? ' translate="no"' : ''}>${escapeHtml(who)}</strong>${viewer.email && viewer.name ? `<span translate="no">${escapeHtml(viewer.email)}</span>` : ''}</p>` +
-    '<form method="post" action="/logout"><button type="submit">Sign out</button></form>' +
+    `<p class="account-menu-who"><strong${named}>${escapeHtml(who)}</strong>${viewer.email && viewer.name ? `<span translate="no">${escapeHtml(viewer.email)}</span>` : ''}</p>` +
+    `<a href="/account">${icon('user')}<span>Your account</span></a>` +
+    `<a href="/account/security">${icon('shield')}<span>Sign-in &amp; security</span></a>` +
+    (viewer.staff !== null ? `<a href="/admin">${icon('admin')}<span>Admin</span></a>` : '') +
+    `<form method="post" action="/logout"><button type="submit">${icon('signOut')}<span>Sign out</span></button></form>` +
     '</div></details>' +
     '</header>' +
-    `<div class="app-frame${active === 'admin' ? ' app-frame-wide' : ''}">` +
-    `<nav class="side-nav" aria-label="${active === 'admin' ? 'Admin' : 'Account'}">${links}</nav>` +
-    `<details class="nav-mobile"><summary>${escapeHtml(label)}</summary>` +
-    `<nav class="nav-mobile-links" aria-label="${active === 'admin' ? 'Admin' : 'Account'}">${links}</nav></details>` +
-    `<main class="app-main" id="main">${main}</main>` +
-    '</div>' +
+    `<details class="nav-mobile"><summary>${escapeHtml(here)}</summary>` +
+    `<nav class="nav-mobile-links" aria-label="${area}">${links}${other}</nav></details>` +
+    `<main class="app-main${inAdmin ? ' app-main-wide' : ''}" id="main">${main}</main>` +
     legalLinks() +
-    '</div></body>'
+    '</div></div></body>'
   );
 }
 
@@ -170,16 +190,16 @@ function adminLinks(path: string, role: StaffRole): string {
     log: staffCan.view,
   };
   let group = '';
-  let html = '<a class="nav-link nav-back" href="/account">Your account</a>';
+  let html = '';
   for (const item of ADMIN_NAV) {
     if (!allowed[item.key](role)) continue;
     if (item.group !== group) {
       group = item.group;
       if (group) html += `<p class="nav-group">${escapeHtml(group)}</p>`;
     }
-    html += `<a class="nav-link" href="${item.href}"${item.key === current ? ' aria-current="page"' : ''}>${escapeHtml(item.label)}</a>`;
+    html += `<a class="nav-link" href="${item.href}"${item.key === current ? ' aria-current="page"' : ''}>${icon(item.icon)}<span>${escapeHtml(item.label)}</span></a>`;
   }
-  return html + `<p class="nav-role">You are <strong>${escapeHtml(STAFF_LABEL[role])}</strong></p>`;
+  return html;
 }
 
 /** Hidden return_to, so each way of signing in comes back to where the user was going. */
@@ -389,6 +409,7 @@ function methodsList(methods: Identity[]): string {
       .map(
         (m) =>
           '<li>' +
+          `<span class="method-icon">${m.provider === 'google' ? GOOGLE_G : icon('mail')}</span>` +
           `<span class="method-name">${m.provider === 'google' ? 'Google' : 'Email code'}</span>` +
           `<span class="method-what">${escapeHtml(m.email ?? '')}</span>` +
           (m.locked
@@ -428,7 +449,11 @@ export interface ConnectedApp {
 
 function connectedApps(apps: ConnectedApp[]): string {
   if (apps.length === 0) {
-    return '<p class="empty">No apps are connected. When you allow an app to act for you, it appears here and you can disconnect it at any time.</p>';
+    return emptyState(
+      'apps',
+      'No apps are connected',
+      'When you allow an app to act for you, it appears here and you can disconnect it at any time.',
+    );
   }
   return (
     '<ul class="apps">' +
@@ -436,6 +461,7 @@ function connectedApps(apps: ConnectedApp[]): string {
       .map(
         (app) =>
           '<li class="app">' +
+          `<span class="avatar avatar-sm avatar-square" aria-hidden="true">${escapeHtml(initial(app.name, null))}</span>` +
           '<div class="app-main">' +
           `<p class="app-name">${escapeHtml(app.name)}</p>` +
           `<p class="app-meta">${app.domain ? `${escapeHtml(app.domain)} · ` : ''}Allowed on ${formatDate(app.allowedAt)}</p>` +
@@ -454,6 +480,14 @@ function connectedApps(apps: ConnectedApp[]): string {
   );
 }
 
+/** Nothing here yet: what would be here, and how it gets here. */
+export function emptyState(iconName: IconName, title: string, text: string, action = ''): string {
+  return (
+    `<div class="empty-state"><span class="empty-icon">${icon(iconName)}</span>` +
+    `<p class="empty-title">${escapeHtml(title)}</p><p class="empty-text">${escapeHtml(text)}</p>${action}</div>`
+  );
+}
+
 /** A page heading with its one-line explanation. */
 function pageHead(title: string, lede?: string): string {
   return (
@@ -467,8 +501,9 @@ function noticeHtml(notice?: string | null): string {
   return notice ? `<p class="notice" role="status">${escapeHtml(notice)}</p>` : '';
 }
 
-/** One row of the overview: what it is, how it stands, where to change it. */
-function glanceRow(
+/** One tile of the overview: what it is, how it stands; the whole tile leads to where it's changed. */
+function glanceTile(
+  iconName: IconName,
   label: string,
   value: string,
   href: string,
@@ -476,15 +511,70 @@ function glanceRow(
   alert = false,
 ): string {
   return (
-    '<li class="glance-row">' +
-    `<span class="glance-label">${escapeHtml(label)}</span>` +
-    `<span class="glance-value${alert ? ' glance-alert' : ''}">${value}</span>` +
-    `<a class="glance-action" href="${href}">${escapeHtml(action)}</a>` +
-    '</li>'
+    '<li class="tile glance-row">' +
+    `<a class="tile-link" href="${href}">` +
+    `<span class="tile-icon">${icon(iconName)}</span>` +
+    `<span class="tile-label">${escapeHtml(label)}</span>` +
+    `<span class="tile-value${alert ? ' glance-alert' : ''}">${value}</span>` +
+    `<span class="tile-action">${escapeHtml(action)}${icon('chevron')}</span>` +
+    '</a></li>'
   );
 }
 
-/** The account overview: who you are, how the account stands, and where things live. */
+/** One recommendation of the security checkup: what to do, why, and where. */
+interface Advice {
+  tone: 'alert' | 'wait' | 'info';
+  title: string;
+  why: string;
+  href: string;
+  action: string;
+}
+
+/**
+ * The security checkup (after Google's): the account's state in one word and the things worth
+ * doing, most important first. When there is nothing to do it says so and shows what is in place.
+ */
+function securityCheckup(advice: Advice[], done: string[]): string {
+  const worst = advice.some((a) => a.tone === 'alert')
+    ? 'alert'
+    : advice.some((a) => a.tone === 'wait')
+      ? 'wait'
+      : 'good';
+  const title =
+    worst === 'alert'
+      ? 'Your account needs a second factor'
+      : advice.length === 0
+        ? 'Your account is well protected'
+        : advice.length === 1
+          ? 'One thing would make your account safer'
+          : `${String(advice.length)} things would make your account safer`;
+  return (
+    `<section class="card checkup checkup-${worst}" aria-labelledby="checkup-heading">` +
+    '<div class="checkup-head">' +
+    `<span class="checkup-mark">${icon(worst === 'good' ? 'shieldCheck' : 'shieldAlert')}</span>` +
+    `<div><h2 id="checkup-heading">${escapeHtml(title)}</h2>` +
+    '<p class="section-text">Security checkup: what protects your 2earl account, and what’s left to do.</p></div>' +
+    '</div>' +
+    (advice.length
+      ? `<ul class="advice">${advice
+          .map(
+            (a) =>
+              `<li class="advice-row advice-${a.tone}">` +
+              `<span class="advice-icon">${icon(a.tone === 'info' ? 'alertCircle' : 'shieldAlert')}</span>` +
+              `<span class="advice-text"><strong>${escapeHtml(a.title)}</strong><span>${escapeHtml(a.why)}</span></span>` +
+              `<a class="button ${a.tone === 'alert' ? 'primary' : 'secondary'} small" href="${a.href}">${escapeHtml(a.action)}</a>` +
+              '</li>',
+          )
+          .join('')}</ul>`
+      : '') +
+    (done.length
+      ? `<ul class="done-list">${done.map((d) => `<li>${icon('checkCircle')}<span>${escapeHtml(d)}</span></li>`).join('')}</ul>`
+      : '') +
+    '</section>'
+  );
+}
+
+/** The account overview: who you are, how safe the account is, and where things live. */
 export function accountPage(params: {
   email: string | null;
   name: string | null;
@@ -498,68 +588,155 @@ export function accountPage(params: {
   orgs?: OrgSummary[];
   /** The organization that manages the account (DESIGN §4.18). */
   managedBy?: string | null;
+  /** Browsers signed in, this one included. */
+  devices?: number;
+  /** Unused recovery codes. */
+  recoveryRemaining?: number;
 }): string {
   const heading = params.name ?? 'Your account';
   const methods = params.methods ?? [];
   const orgs = params.orgs ?? [];
+  const devices = params.devices ?? 1;
   const passkeys = params.factors.filter((f) => f.kind === 'webauthn').length;
-  const secondFactor =
-    params.factors.length === 0
-      ? 'Off'
-      : [
-          passkeys > 0 ? `${String(passkeys)} ${passkeys === 1 ? 'passkey' : 'passkeys'}` : null,
-          params.factors.some((f) => f.kind === 'totp') ? 'authenticator app' : null,
-        ]
-          .filter(Boolean)
-          .join(' and ');
+  const hasFactor = params.factors.length > 0;
+  const secondFactor = !hasFactor
+    ? 'Off'
+    : [
+        passkeys > 0 ? `${String(passkeys)} ${passkeys === 1 ? 'passkey' : 'passkeys'}` : null,
+        params.factors.some((f) => f.kind === 'totp') ? 'authenticator app' : null,
+      ]
+        .filter(Boolean)
+        .join(' and ');
   const methodNames = methods.map((m) => (m.provider === 'google' ? 'Google' : 'email code'));
+
+  const advice: Advice[] = [];
+  const done: string[] = [];
+  if (!hasFactor) {
+    advice.push({
+      tone: 'alert',
+      title: 'Add a second factor',
+      why: 'Someone who gets into your Google account or email could get into 2earl. A passkey stops them.',
+      href: '/account/security',
+      action: 'Turn on',
+    });
+  } else {
+    done.push('Second factor on');
+    if (passkeys === 0) {
+      advice.push({
+        tone: 'wait',
+        title: 'Add a passkey',
+        why: 'It can’t be phished, and it signs you in in one step.',
+        href: '/account/security',
+        action: 'Add a passkey',
+      });
+    } else {
+      done.push('Passkey added');
+    }
+    const left = params.recoveryRemaining;
+    if (left !== undefined && left <= 3) {
+      advice.push({
+        tone: 'wait',
+        title: left === 0 ? 'No recovery codes left' : 'Few recovery codes left',
+        why: 'They get you in if you lose your passkey or phone. Create a new set and keep it safe.',
+        href: '/account/security#recovery-heading',
+        action: 'Create new codes',
+      });
+    } else if (left !== undefined) {
+      done.push('Recovery codes ready');
+    }
+  }
+  if (devices > 1) {
+    advice.push({
+      tone: 'info',
+      title:
+        devices === 2
+          ? 'Signed in on another device'
+          : `Signed in on ${String(devices - 1)} other devices`,
+      why: 'Check that you know each one, and sign out the ones you don’t use.',
+      href: '/account/sessions',
+      action: 'Review',
+    });
+  }
+  if (methods.length === 1 && !methods[0]?.locked) {
+    advice.push({
+      tone: 'info',
+      title: 'Add a second way to sign in',
+      why: 'If you lose access to it, another way keeps your account reachable.',
+      href: '/account/security',
+      action: 'Add one',
+    });
+  }
+
+  const orgList = orgs.length
+    ? '<section class="card" aria-labelledby="orgs-heading">' +
+      '<header class="card-head"><h2 id="orgs-heading">Your organizations <span class="count">' +
+      String(orgs.length) +
+      '</span></h2><a class="card-link" href="/account/orgs">All organizations</a></header>' +
+      `<ul class="people card-list">${orgs
+        .slice(0, 5)
+        .map(
+          (o) =>
+            `<li><a class="org-row" href="/orgs/${escapeHtml(o.id)}">` +
+            `<span class="avatar avatar-sm avatar-square" aria-hidden="true">${escapeHtml(initial(o.name, null))}</span>` +
+            `<span class="org-row-main"><span class="person-name">${escapeHtml(o.name)}</span>` +
+            `<span class="person-meta">${String(o.members)} ${o.members === 1 ? 'member' : 'members'}</span></span>` +
+            `<span class="role-badge role-${o.role}">${escapeHtml(ORG_ROLE_LABEL[o.role])}</span>` +
+            '</a></li>',
+        )
+        .join('')}</ul></section>`
+    : '';
+
   return page(
     'Your account',
     noticeHtml(params.notice) +
       '<header class="identity">' +
       `<div class="badge" aria-hidden="true">${escapeHtml(initial(params.name, params.email))}</div>` +
-      `<div><h1>${escapeHtml(heading)}</h1><p>${escapeHtml(params.email ?? '')}</p>` +
-      `<p class="identity-meta">Member since ${formatDate(params.memberSince)} · <a href="/account/name">${params.name ? 'Change name' : 'Add your name'}</a></p>` +
+      `<div class="identity-main"><h1>${escapeHtml(heading)}</h1><p class="identity-email" translate="no">${escapeHtml(params.email ?? '')}</p>` +
+      `<p class="identity-meta">Member since ${formatDate(params.memberSince)}` +
+      (methodNames.length ? ` · Signs in with ${escapeHtml(methodNames.join(' and '))}` : '') +
+      '</p>' +
       (params.managedBy
         ? `<p class="identity-meta">Managed by “${escapeHtml(params.managedBy)}”: it can require its single sign-on, and deactivate or delete this account.</p>`
         : '') +
       '</div>' +
+      `<a class="button secondary small" href="/account/name">${params.name ? 'Change name' : 'Add your name'}</a>` +
       '</header>' +
-      '<section class="section" aria-labelledby="glance-heading">' +
-      '<h2 id="glance-heading">At a glance</h2>' +
-      '<ul class="glance">' +
-      glanceRow(
+      securityCheckup(advice, done) +
+      '<section aria-labelledby="glance-heading">' +
+      '<h2 id="glance-heading" class="visually-hidden">At a glance</h2>' +
+      '<ul class="tiles">' +
+      glanceTile(
+        'shield',
         'Second factor',
         escapeHtml(secondFactor),
         '/account/security',
-        params.factors.length === 0 ? 'Turn on' : 'Manage',
-        params.factors.length === 0,
+        hasFactor ? 'Manage' : 'Turn on',
+        !hasFactor,
       ) +
-      glanceRow(
-        'Sign in with',
-        escapeHtml(methodNames.length ? methodNames.join(', ') : 'Not set'),
-        '/account/security',
-        'Manage',
+      glanceTile(
+        'monitor',
+        'Devices',
+        `${String(devices)} signed in`,
+        '/account/sessions',
+        'Review',
       ) +
-      glanceRow(
+      glanceTile(
+        'apps',
         'Connected apps',
         params.apps.length === 0 ? 'None' : String(params.apps.length),
         '/account/apps',
         'Review',
       ) +
-      glanceRow(
+      glanceTile(
+        'building',
         'Organizations',
-        orgs.length === 0
-          ? 'None'
-          : orgs
-              .slice(0, 3)
-              .map((o) => escapeHtml(o.name))
-              .join(', ') + (orgs.length > 3 ? ` and ${String(orgs.length - 3)} more` : ''),
+        orgs.length === 0 ? 'None' : String(orgs.length),
         '/account/orgs',
         orgs.length === 0 ? 'Create one' : 'Manage',
       ) +
       '</ul>' +
-      '</section>',
+      '</section>' +
+      orgList,
   );
 }
 
@@ -572,9 +749,7 @@ export function appsPage(params: { apps: ConnectedApp[]; notice?: string | null 
         'Connected apps',
         'Apps you allowed to act for you. Disconnecting one ends its access within about a minute.',
       ) +
-      '<section class="section section-first">' +
-      connectedApps(params.apps) +
-      '</section>',
+      `<section class="card"><div class="card-body">${connectedApps(params.apps)}</div></section>`,
   );
 }
 
@@ -604,15 +779,15 @@ export function dataPage(): string {
   return page(
     'Your data',
     pageHead('Your data', 'Everything your account holds is yours to take with you or to delete.') +
-      '<section class="section section-first" aria-labelledby="export-heading">' +
-      '<h2 id="export-heading">Download a copy</h2>' +
-      '<p class="section-text">One JSON file with your profile, sign-in methods, devices, connected apps, organizations and security events, and what 2earl services hold about you.</p>' +
-      '<div class="data-actions"><a class="button secondary" href="/account/export" download>Download your data</a></div>' +
+      '<section class="card" aria-labelledby="export-heading">' +
+      `<header class="card-head"><span class="card-icon">${icon('download')}</span><div><h2 id="export-heading">Download a copy</h2>` +
+      '<p class="section-text">One JSON file with your profile, sign-in methods, devices, connected apps, organizations and security events, and what 2earl services hold about you.</p></div></header>' +
+      '<footer class="card-foot"><a class="button secondary" href="/account/export" download>Download your data</a></footer>' +
       '</section>' +
-      '<section class="section" aria-labelledby="delete-heading">' +
-      '<h2 id="delete-heading">Delete your account</h2>' +
-      '<p class="section-text">Your account and everything it holds are deleted, here and in every 2earl service. You’ll confirm it on the next page.</p>' +
-      '<div class="data-actions"><a class="button danger-outline" href="/account/delete">Delete account…</a></div>' +
+      '<section class="card danger-zone" aria-labelledby="delete-heading">' +
+      `<header class="card-head"><span class="card-icon">${icon('trash')}</span><div><h2 id="delete-heading">Delete your account</h2>` +
+      '<p class="section-text">Your account and everything it holds are deleted, here and in every 2earl service. You’ll confirm it on the next page.</p></div></header>' +
+      '<footer class="card-foot"><a class="button danger-outline" href="/account/delete">Delete account…</a></footer>' +
       '</section>',
   );
 }
@@ -643,33 +818,44 @@ export function sessionsPage(params: {
   notice?: string | null;
 }): string {
   const others = params.sessions.filter((s) => !s.current);
+  const mobile = (device: string | null) => /iPhone|iPad|Android|Mobile/i.test(device ?? '');
   const items = params.sessions
     .map(
       (s) =>
-        '<li class="app">' +
+        '<li class="app device-row">' +
+        `<span class="row-icon">${icon(mobile(s.device) ? 'phone' : 'monitor')}</span>` +
         '<div class="app-main">' +
-        `<p class="app-name">${escapeHtml(s.device ?? 'Unknown device')}${s.current ? ' <span class="tag">This device</span>' : ''}</p>` +
+        `<p class="app-name">${escapeHtml(s.device ?? 'Unknown device')}${s.current ? ' <span class="chip chip-good">This device</span>' : ''}</p>` +
         `<p class="app-meta">${escapeHtml(ago(params.now, s.lastSeenAt))} · Signed in ${formatDate(s.createdAt)}${s.method ? ` with ${escapeHtml(METHOD_LABEL[s.method] ?? s.method)}` : ''}</p>` +
         '</div>' +
         (s.current
           ? ''
           : '<form method="post" action="/account/sessions/end">' +
             `<input type="hidden" name="session" value="${escapeHtml(s.ref)}">` +
-            '<button class="button secondary" type="submit">Sign out</button></form>') +
+            '<button class="button secondary small" type="submit">Sign out</button></form>') +
         '</li>',
     )
     .join('');
   return page(
     'Signed-in devices',
-    '<h1>Signed-in devices</h1>' +
-      '<p class="lede">Every browser where your 2earl account is signed in. If you don’t recognise one, sign it out, then check how you sign in and add a second factor.</p>' +
-      (params.notice ? `<p class="notice" role="status">${escapeHtml(params.notice)}</p>` : '') +
-      `<ul class="apps">${items}</ul>` +
+    (params.notice ? `<p class="notice" role="status">${escapeHtml(params.notice)}</p>` : '') +
+      pageHead(
+        'Signed-in devices',
+        'Every browser where your 2earl account is signed in. If you don’t recognise one, sign it out, then check how you sign in and add a second factor.',
+      ) +
+      '<section class="card" aria-labelledby="devices-heading">' +
+      `<header class="card-head"><span class="card-icon">${icon('monitor')}</span><div><h2 id="devices-heading">Devices <span class="count">${String(params.sessions.length)}</span></h2></div>` +
       (others.length > 0
-        ? '<form method="post" action="/account/sessions/end-others" class="actions">' +
-          '<button class="button danger" type="submit">Sign out all other devices</button></form>'
-        : '<p class="note">This is the only device signed in.</p>') +
-      '<p class="note">Signing out a device doesn’t disconnect apps: they keep their access until you disconnect them under <a href="/account/apps">Connected apps</a>.</p>',
+        ? '<form method="post" action="/account/sessions/end-others">' +
+          '<button class="button danger small" type="submit">Sign out all other devices</button></form>'
+        : '') +
+      '</header>' +
+      `<div class="card-body"><ul class="apps">${items}</ul></div>` +
+      (others.length === 0
+        ? '<footer class="card-foot"><p class="note">This is the only device signed in.</p></footer>'
+        : '') +
+      '</section>' +
+      '<p class="fine">Signing out a device doesn’t disconnect apps: they keep their access until you disconnect them under <a href="/account/apps">Connected apps</a>.</p>',
   );
 }
 
@@ -740,6 +926,8 @@ export interface ConsentView {
   /** The organization the app asks to act for, bound to the handle (app.ts orgMac). */
   organization?: { value: string; name: string; mac: string } | null;
   clientName: string;
+  /** The account that is allowing it (shown so someone signed in as the wrong person notices). */
+  account?: string | null;
   /** Verified domain of a CIMD client; absent for a pre-registered or self-registered client. */
   clientDomain: string | null;
   /** Owner-marked as trusted (trusted_clients table). */
@@ -787,8 +975,16 @@ export function consentPage(view: ConsentView): string {
 
   return page(
     `Allow ${view.clientName}?`,
-    `<h1>Allow <span class="client">${name}</span> to use your 2earl account?</h1>` +
+    '<div class="consent-pair" aria-hidden="true">' +
+      `<span class="avatar avatar-square consent-app">${escapeHtml(initial(view.clientName, null))}</span>` +
+      `<span class="consent-link">${icon('link')}</span>` +
+      `<span class="consent-mark">${MARK}</span>` +
+      '</div>' +
+      `<h1>Allow <span class="client">${name}</span> to use your 2earl account?</h1>` +
       origin +
+      (view.account
+        ? `<div class="consent-account">${icon('user')}<span>Signed in as <strong translate="no">${escapeHtml(view.account)}</strong></span><form method="post" action="/logout"><button class="link-button" type="submit">Not you? Sign out</button></form></div>`
+        : '') +
       '<dl class="details consent-facts">' +
       `<dt>Sends access to</dt><dd><strong>${escapeHtml(view.redirectHost)}</strong></dd>` +
       `<dt>For</dt><dd>${escapeHtml(view.resource)}</dd>` +
@@ -970,9 +1166,11 @@ function recentActivity(events: SecurityEvent[]): string {
     })
     .join('');
   return (
-    '<h2 class="group-title" id="activity-heading">Recent activity</h2>' +
-    '<p class="section-text">The last 30 days. If you see something you didn’t do, sign out the device under <a href="/account/sessions">Devices</a>, then add a second factor.</p>' +
-    (rows ? `<ol class="activity">${rows}</ol>` : '<p class="empty">Nothing yet.</p>')
+    '<section class="card" aria-labelledby="activity-heading">' +
+    `<header class="card-head"><span class="card-icon">${icon('activity')}</span><div><h2 id="activity-heading">Recent activity</h2>` +
+    '<p class="section-text">The last 30 days. If you see something you didn’t do, sign out the device under <a href="/account/sessions">Devices</a>, then add a second factor.</p></div></header>' +
+    `<div class="card-body">${rows ? `<ol class="activity">${rows}</ol>` : '<p class="empty">Nothing yet.</p>'}</div>` +
+    '</section>'
   );
 }
 
@@ -1009,10 +1207,14 @@ export function securityPage(params: {
   const hasFactor = params.factors.length > 0;
   const lastFactorLocked = params.mfaRequired && params.factors.length === 1;
 
-  const passkeyList =
-    passkeys.length > 0
-      ? `<ul class="apps">${passkeys.map(factorRow).join('')}</ul>`
-      : '<p class="empty">No passkeys yet.</p>';
+  const passkeyList = `<ul class="apps">${passkeys.map(factorRow).join('')}</ul>`;
+
+  const chip = (text: string, tone: 'good' | 'wait' | 'alert' | 'muted') =>
+    `<span class="chip chip-${tone}">${escapeHtml(text)}</span>`;
+  const head = (iconName: IconName, id: string, title: string, status: string, text?: string) =>
+    `<header class="card-head"><span class="card-icon">${icon(iconName)}</span><div><h2 id="${id}">${title}</h2>` +
+    (text ? `<p class="section-text">${text}</p>` : '') +
+    `</div>${status}</header>`;
 
   return page(
     'Security',
@@ -1022,47 +1224,86 @@ export function securityPage(params: {
       (params.notice ? `<p class="notice" role="status">${escapeHtml(params.notice)}</p>` : '') +
       (params.error ? `<p class="warning" role="alert">${escapeHtml(params.error)}</p>` : '') +
       (params.methods && !params.mustEnrol
-        ? pageHead('Sign-in & security') +
-          '<section class="section section-first" aria-labelledby="methods-heading">' +
-          '<h2 id="methods-heading">How you sign in</h2>' +
-          methodsList(params.methods) +
-          '<div class="data-actions">' +
+        ? pageHead(
+            'Sign-in & security',
+            'How you get into your account, and what stops anyone else from doing so.',
+          ) +
+          '<section class="card" aria-labelledby="methods-heading">' +
+          head(
+            'key',
+            'methods-heading',
+            'How you sign in',
+            chip(
+              `${String(params.methods.length)} ${params.methods.length === 1 ? 'way' : 'ways'}`,
+              'muted',
+            ),
+          ) +
+          `<div class="card-body">${methodsList(params.methods)}</div>` +
+          '<footer class="card-foot">' +
           (params.methods.some((m) => m.provider === 'google')
             ? ''
-            : '<form method="post" action="/account/methods/google"><button class="button secondary" type="submit">Add Google</button></form>') +
-          '<a class="button secondary" href="/account/methods/email">Add an email address</a>' +
-          '</div>' +
+            : '<form method="post" action="/account/methods/google"><button class="button secondary small" type="submit">Add Google</button></form>') +
+          '<a class="button secondary small" href="/account/methods/email">Add an email address</a>' +
+          '</footer>' +
           '</section>' +
-          '<h2 class="group-title">Second factor</h2>'
+          '<h2 class="group-title">Second factor ' +
+          (hasFactor ? chip('On', 'good') : chip('Off', 'alert')) +
+          '</h2>'
         : '<h1>Second factor</h1>') +
       '<p class="lede">After signing in with Google, you confirm it’s you with something only you have. ' +
       'Someone who gets into your Google account still can’t get into 2earl.</p>' +
-      '<section class="section" aria-labelledby="passkeys-heading">' +
-      '<h2 id="passkeys-heading">Passkeys <span class="tag">Recommended</span></h2>' +
-      '<p class="section-text">Your fingerprint, face, screen lock or a security key. Passkeys only work on login.2earl.com, so they can’t be phished. A passkey also signs you in on its own, in one step.</p>' +
-      passkeyList +
+      '<section class="card" aria-labelledby="passkeys-heading">' +
+      head(
+        'passkey',
+        'passkeys-heading',
+        'Passkeys <span class="tag">Recommended</span>',
+        passkeys.length
+          ? chip(`${String(passkeys.length)} added`, 'good')
+          : chip('None yet', 'muted'),
+        'Your fingerprint, face, screen lock or a security key. Passkeys only work on login.2earl.com, so they can’t be phished. A passkey also signs you in on its own, in one step.',
+      ) +
+      `<div class="card-body">${passkeys.length > 0 ? passkeyList : ''}` +
       '<div class="add-passkey">' +
       '<label class="field"><span>Name (optional)</span>' +
       '<input id="passkey-label" type="text" maxlength="60" autocomplete="off" placeholder="e.g. MacBook, YubiKey"></label>' +
       `<button class="button primary" type="button" data-passkey="register" data-status="passkey-status" data-label="passkey-label" data-next="${next}" hidden>Add a passkey</button>` +
       '<noscript><p class="note">Adding a passkey needs JavaScript.</p></noscript>' +
       '<p class="field-status" id="passkey-status" role="alert"></p>' +
-      '</div>' +
+      '</div></div>' +
       '</section>' +
-      '<section class="section" aria-labelledby="totp-heading">' +
-      '<h2 id="totp-heading">Authenticator app</h2>' +
+      '<section class="card" aria-labelledby="totp-heading">' +
+      head(
+        'phone',
+        'totp-heading',
+        'Authenticator app',
+        totp ? chip('On', 'good') : chip('Off', 'muted'),
+        totp
+          ? undefined
+          : 'Six-digit codes from an app such as Google Authenticator, Microsoft Authenticator, 1Password or Aegis.',
+      ) +
       (totp
-        ? `<ul class="apps">${factorRow(totp)}</ul>`
-        : '<p class="section-text">Six-digit codes from an app such as Google Authenticator, Microsoft Authenticator, 1Password or Aegis.</p>' +
-          `<a class="button secondary" href="/account/security/totp?return_to=${encodeURIComponent(params.next)}">Set up an authenticator app</a>`) +
+        ? `<div class="card-body"><ul class="apps">${factorRow(totp)}</ul></div>`
+        : `<footer class="card-foot"><a class="button secondary small" href="/account/security/totp?return_to=${encodeURIComponent(params.next)}">Set up an authenticator app</a></footer>`) +
       '</section>' +
-      '<section class="section" aria-labelledby="recovery-heading">' +
-      '<h2 id="recovery-heading">Recovery codes</h2>' +
+      '<section class="card" aria-labelledby="recovery-heading">' +
+      head(
+        'lifebuoy',
+        'recovery-heading',
+        'Recovery codes',
+        hasFactor
+          ? chip(
+              `${String(params.recoveryRemaining)} of 10 left`,
+              params.recoveryRemaining > 3 ? 'good' : 'wait',
+            )
+          : '',
+        hasFactor
+          ? `${String(params.recoveryRemaining)} of 10 unused. Use one if you can’t use your passkey or app. Creating new codes replaces the old ones.`
+          : 'Created when you add your first passkey or app.',
+      ) +
       (hasFactor
-        ? `<p class="section-text">${String(params.recoveryRemaining)} of 10 unused. Use one if you can’t use your passkey or app. Creating new codes replaces the old ones.</p>` +
-          '<form method="post" action="/account/security/recovery-codes">' +
-          '<button class="button secondary" type="submit">Create new codes</button></form>'
-        : '<p class="section-text">Created when you add your first passkey or app.</p>') +
+        ? '<footer class="card-foot"><form method="post" action="/account/security/recovery-codes">' +
+          '<button class="button secondary small" type="submit">Create new codes</button></form></footer>'
+        : '') +
       '</section>' +
       (lastFactorLocked
         ? '<p class="fine">2earl requires a second factor, so your only one can’t be removed. Add another first.</p>'
