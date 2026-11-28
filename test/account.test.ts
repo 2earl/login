@@ -165,7 +165,7 @@ describe('account page', () => {
     ]) {
       expect(overview).toContain(`class="nav-link" href="${href}"`);
     }
-    expect(overview).toContain('aria-current="page">Overview<');
+    expect(overview).toMatch(/aria-current="page">(<svg[^]*?<\/svg>)?<span>Overview</);
   });
 });
 

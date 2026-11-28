@@ -152,3 +152,19 @@ describe('coverage', () => {
     expect(ours).toEqual([]);
   });
 });
+
+describe('icons beside words', () => {
+  it('leaves a decorative icon outside the sentence it sits beside', () => {
+    const svg = '<svg class="icon" aria-hidden="true"><path d="M0 0"/></svg>';
+    const html = `<!doctype html><html lang="en"><body><nav><a href="/account">${svg}<span>Overview</span></a><a href="/account/sessions">${svg}<span>Devices</span></a></nav></body></html>`;
+    const tr = localizeHtml(html, 'tr');
+    expect(tr).toContain(`${svg}<span>Genel bakış</span>`);
+    expect(tr).toContain('<span>Cihazlar</span>');
+    // An icon and bare text in one element: the text is still the sentence.
+    const bare = localizeHtml(
+      `<!doctype html><html lang="en"><body><p>${svg} Second factor on</p></body></html>`,
+      'tr',
+    );
+    expect(bare).toContain(`${svg}İkinci doğrulama adımı açık`);
+  });
+});

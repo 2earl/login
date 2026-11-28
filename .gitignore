@@ -17,3 +17,4 @@ infra/crash.log
 # Playwright (e2e)
 test-results/
 playwright-report/
+screens/

@@ -526,12 +526,12 @@ describe('pages of an organization', () => {
     await join(bob, orgId);
     const owner = await (await get(ada, `/orgs/${orgId}`)).text();
     for (const tab of ['Members', 'Activity', 'Domains &amp; SSO', 'Settings'])
-      expect(owner).toContain(`>${tab}</a>`);
+      expect(owner).toContain(`<span>${tab}</span></a>`);
     const member = await (await get(bob, `/orgs/${orgId}`)).text();
-    expect(member).not.toContain('>Activity</a>');
-    expect(member).not.toContain('>Domains &amp; SSO</a>');
+    expect(member).not.toContain('<span>Activity</span></a>');
+    expect(member).not.toContain('<span>Domains &amp; SSO</span></a>');
     // The account navigation marks Organizations as the current place.
-    expect(member).toContain('aria-current="page">Organizations<');
+    expect(member).toMatch(/aria-current="page"><svg[^]*?<\/svg><span>Organizations</);
 
     const renamed = await post(ada, `/orgs/${orgId}/name`, { name: 'Acme Labs' });
     expect(renamed.headers.get('Location')).toBe(`/orgs/${orgId}/settings?done=renamed`);

@@ -20,7 +20,8 @@
     "test:watch": "vitest",
     "assets:version": "node scripts/asset-versions.mjs",
     "oidc:key": "node scripts/oidc-key.mjs",
-    "test:e2e": "playwright test -c e2e/playwright.config.ts"
+    "test:e2e": "playwright test -c e2e/playwright.config.ts",
+    "screens": "SCREENS=1 playwright test -c e2e/playwright.config.ts screens"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.3.0",

@@ -1,4 +1,5 @@
 import { serviceName } from './customers';
+import { icon, type IconName } from './icons';
 import { ZONES } from './authz/conditions';
 import { MAX_SERVICE_ACCOUNTS, type ServiceAccount } from './service-accounts';
 import type { CustomRole } from './authz/store';
@@ -26,7 +27,7 @@ import {
   type OrgPolicy,
   type PolicyMethod,
 } from './org-policy';
-import { escapeHtml, formatDate, formatDateTime, page } from './pages';
+import { emptyState, escapeHtml, formatDate, formatDateTime, page } from './pages';
 import type { ScimTokenInfo } from './scim';
 import type { GroupSummary } from './scim-groups';
 import type { AuditStream } from './org-audit';
@@ -73,17 +74,17 @@ export type OrgTab = 'members' | 'activity' | 'access' | 'directory' | 'settings
 /** The organization's name, your role, and its tabs: the same on each of its pages. */
 export function orgHeader(org: Organization, role: OrgRole, tab: OrgTab): string {
   const base = `/orgs/${escapeHtml(org.id)}`;
-  const tabs: [OrgTab, string, string, boolean][] = [
-    ['members', 'Members', base, true],
-    ['activity', 'Activity', `${base}/activity`, canSeeActivity(role)],
-    ['access', 'Roles in apps', `${base}/access`, true],
-    ['directory', 'Domains & SSO', `${base}/directory`, role === 'owner'],
-    ['settings', 'Settings', `${base}/settings`, true],
+  const tabs: [OrgTab, string, string, boolean, IconName][] = [
+    ['members', 'Members', base, true, 'users'],
+    ['activity', 'Activity', `${base}/activity`, canSeeActivity(role), 'activity'],
+    ['access', 'Roles in apps', `${base}/access`, true, 'lock'],
+    ['directory', 'Domains & SSO', `${base}/directory`, role === 'owner', 'globe'],
+    ['settings', 'Settings', `${base}/settings`, true, 'sliders'],
   ];
   return (
     '<header class="org-head">' +
     '<p class="crumb"><a href="/account/orgs">Organizations</a></p>' +
-    `<div class="org-title"><h1>${escapeHtml(org.name)}</h1><span class="role-badge role-${role}">${escapeHtml(ROLE_LABEL[role])}</span>` +
+    `<div class="org-title"><span class="avatar avatar-square org-avatar" aria-hidden="true">${escapeHtml(firstLetter(org.name))}</span><h1>${escapeHtml(org.name)}</h1><span class="role-badge role-${role}">${escapeHtml(ROLE_LABEL[role])}</span>` +
     (org.team ? `<span class="tag">${escapeHtml(serviceName(org.team))} team</span>` : '') +
     '</div>' +
     (org.status === 'active'
@@ -93,8 +94,8 @@ export function orgHeader(org: Organization, role: OrgRole, tab: OrgTab): string
     tabs
       .filter(([, , , shown]) => shown)
       .map(
-        ([key, label, href]) =>
-          `<a href="${href}"${key === tab ? ' aria-current="page"' : ''}>${escapeHtml(label)}</a>`,
+        ([key, label, href, , iconName]) =>
+          `<a href="${href}"${key === tab ? ' aria-current="page"' : ''}>${icon(iconName)}<span>${escapeHtml(label)}</span></a>`,
       )
       .join('') +
     '</nav></header>'
@@ -142,13 +143,24 @@ export function organizationsSection(
         '<h2 id="setup-heading">Waiting for you</h2>' +
         `<ul class="setup-offers">${setup}</ul></section>`
       : '') +
-    `<section class="section${setup ? '' : ' section-first'}" aria-label="Your organizations">` +
-    (orgs.length > 0
-      ? `<ul class="people">${items}</ul>`
-      : `<p class="empty">You’re not in an organization yet. ${options.canCreate ? 'Create one, or invite someone to set one up from the admin pages.' : 'Accept an invitation someone sends you. Organizations are set up by invitation from 2earl.'}</p>`) +
-    (options.canCreate
-      ? '<div class="data-actions"><a class="button primary" href="/orgs/new">Create an organization</a></div>'
+    '<section class="card" aria-labelledby="your-orgs-heading">' +
+    `<header class="card-head"><div><h2 id="your-orgs-heading">Your organizations <span class="count">${String(orgs.length)}</span></h2></div>` +
+    (options.canCreate && orgs.length > 0
+      ? '<a class="button primary small" href="/orgs/new">Create an organization</a>'
       : '') +
+    '</header>' +
+    (orgs.length > 0
+      ? `<ul class="people card-list">${items}</ul>`
+      : `<div class="card-body">${emptyState(
+          'building',
+          'You’re not in an organization yet',
+          options.canCreate
+            ? 'Create one, or invite someone to set one up from the admin pages.'
+            : 'Accept an invitation someone sends you. Organizations are set up by invitation from 2earl.',
+          options.canCreate
+            ? '<a class="button primary" href="/orgs/new">Create an organization</a>'
+            : '',
+        )}</div>`) +
     '</section>'
   );
 }
@@ -423,8 +435,8 @@ export function orgSettingsPage(params: {
             '<div class="consent-actions"><button class="button secondary" type="submit">Leave organization</button></div></form>') +
       '</section>' +
       (active && canManageOrganization(role)
-        ? '<section class="section" aria-labelledby="delete-heading">' +
-          '<h2 id="delete-heading">Delete</h2>' +
+        ? '<section class="section danger-zone" aria-labelledby="delete-heading">' +
+          '<h2 id="delete-heading">Delete the organization</h2>' +
           '<p class="section-text">Deletes the organization, its memberships and invitations, for everyone. Members keep their own accounts.</p>' +
           `<div class="data-actions"><a class="button danger-outline" href="${base}/delete">Delete organization…</a></div>` +
           '</section>'
@@ -1728,7 +1740,8 @@ function policySection(base: string, policy: OrgPolicy, managing: boolean): stri
     '<h2 id="rules-heading">Security rules</h2>' +
     '<p class="section-text">For the accounts you manage. Owners keep every way in and every network, so a broken identity provider or a new office network can’t lock you out; the second-factor rules and the session length apply to them too.</p>' +
     (!managing
-      ? '<p class="note">Available once you manage the accounts at a domain (step 2 above). This is what you’ll set:</p>'
+      ? '<p class="note">Available once you manage the accounts at a domain (step 2 above).</p>' +
+        '<details class="disclosure"><summary>What you’ll set</summary>'
       : '') +
     (`<form method="post" action="${base}/policy" class="stack-form">` +
       (managing ? '' : '<fieldset class="locked" disabled>') +
@@ -1766,7 +1779,8 @@ function policySection(base: string, policy: OrgPolicy, managing: boolean): stri
       `<span class="hint">One range per line (IPv4 or IPv6, CIDR), up to ${String(MAX_RANGES)}. Empty: anywhere. Apps that people connected keep working elsewhere.</span></label>` +
       '<div class="consent-actions"><button class="button secondary" type="submit">Save rules</button></div>' +
       (managing ? '' : '</fieldset>') +
-      '</form>') +
+      '</form>' +
+      (managing ? '' : '</details>')) +
     '</section>'
   );
 }
