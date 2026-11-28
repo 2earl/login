@@ -1375,6 +1375,12 @@ A permission the manifest doesn't declare throws: a misconfigured app fails loud
 `validateToken` does with an unknown resource. Assignments with a condition are skipped until
 conditions exist (phase 13e): a condition that can't be evaluated never grants.
 
+**Conditions** (phase 13e, `src/authz/conditions.ts`): an assignment can count only when all its
+parts hold: a second factor in the last N seconds (`aal2Within`, from the `aal2At` the app passes),
+managed accounts only, from given networks (the `ip` the app passes), on given weekdays and hours
+in a time zone. A part that needs something the app didn't pass doesn't hold: an app that passes
+nothing gets only unconditioned roles. `subjectsWith` lists only unconditioned holders.
+
 **Who may grant** (phase 13b, in one function, `mayGrant`): the actor holds `login:access.assign`
 and every permission in the role; roles marked `privileged` need an owner; nobody assigns to
 themselves; owners are made only as today (§4.14), never through an assignment. The last-owner

@@ -41,6 +41,10 @@ export interface CheckQuery {
 /** What an app may tell login about the request: the token's scopes. */
 export interface CallerContext {
   scopes?: readonly string[];
+  /** The token's `props.aal2At`, for roles that need a recent second factor. */
+  aal2At?: number | null;
+  /** The request's address (`CF-Connecting-IP`), for roles limited to networks. */
+  ip?: string | null;
 }
 
 const MAX_EVALUATIONS = 50;
@@ -80,15 +84,34 @@ function resourceOf(raw: unknown): Resource | undefined {
   return { type: r.type, id: r.id };
 }
 
-/** Only the token's scopes cross over; nothing else a caller sends reaches the engine. */
+/** Only the token's scopes, its second-factor time and the address cross over. */
 function contextOf(raw: unknown): Context | undefined {
   if (raw === undefined || raw === null) return undefined;
-  const scopes = (raw as CallerContext).scopes;
-  if (scopes === undefined) return {};
-  if (!Array.isArray(scopes) || scopes.length > 50 || !scopes.every((s) => SCOPE.test(String(s)))) {
-    throw new BadQuery('context.scopes must be a list of up to 50 scopes');
+  const { scopes, aal2At, ip } = raw as CallerContext;
+  const context: Context = {};
+  if (scopes !== undefined) {
+    if (
+      !Array.isArray(scopes) ||
+      scopes.length > 50 ||
+      !scopes.every((s) => SCOPE.test(String(s)))
+    ) {
+      throw new BadQuery('context.scopes must be a list of up to 50 scopes');
+    }
+    context.scopes = scopes.map(String);
   }
-  return { scopes: scopes.map(String) };
+  if (aal2At !== undefined && aal2At !== null) {
+    if (!Number.isInteger(aal2At) || aal2At < 0) {
+      throw new BadQuery('context.aal2At must be Unix seconds or null');
+    }
+    context.aal2At = aal2At;
+  }
+  if (ip !== undefined && ip !== null) {
+    if (typeof ip !== 'string' || !/^[0-9a-fA-F:.]{2,45}$/.test(ip)) {
+      throw new BadQuery('context.ip must be an IP address');
+    }
+    context.ip = ip;
+  }
+  return context;
 }
 
 export class Authorization extends WorkerEntrypoint<Env, AuthorizationProps> {

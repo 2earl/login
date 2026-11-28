@@ -1,3 +1,4 @@
+import { describeCondition, parseCondition, type Condition } from './authz/conditions';
 import {
   addToGroup,
   createGroup,
@@ -678,6 +679,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
           expiresAt: a.expiresAt,
           grantedAt: a.grantedAt,
           reason: a.reason,
+          condition: a.condition ? describeCondition(a.condition) : '',
         })),
         members: members
           .filter((m) => m.userId !== session.user.id)
@@ -720,7 +722,28 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     invalid_permissions: 'Tick at least one permission.',
     unknown_service: 'Choose an app.',
     not_found: 'That role doesn’t exist here.',
+    invalid_condition:
+      'Check the conditions: networks as CIDR ranges, at least one day, and a “from” before “to”.',
   };
+
+  /** The "Only when…" fields as a condition; null for none, false when they don't make one. */
+  function conditionFromForm(form: FormData): Condition | null | false {
+    const raw: Record<string, unknown> = {};
+    if (form.get('cond_aal2') === 'on') raw.aal2Within = 15 * 60;
+    if (form.get('cond_managed') === 'on') raw.managedOnly = true;
+    const networks = text(form, 'cond_networks')
+      .split(/[\s,]+/)
+      .filter(Boolean);
+    if (networks.length > 0) raw.networks = networks;
+    const days = form.getAll('cond_day').map((d) => Number(d));
+    const from = text(form, 'cond_from');
+    const to = text(form, 'cond_to');
+    if (days.length > 0 || from || to) {
+      raw.hours = { tz: text(form, 'cond_tz'), from, to, days };
+    }
+    if (Object.keys(raw).length === 0) return null;
+    return parseCondition(raw) ?? false;
+  }
 
   app.get('/orgs/:org/access', async (c) => {
     const session = c.get('session');
@@ -790,6 +813,8 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (days !== null && (!Number.isInteger(days) || days < 1 || days > 365)) {
       return fail('invalid_expiry');
     }
+    const condition = conditionFromForm(ctx.form);
+    if (condition === false) return fail('invalid_condition');
     const reason = ctx.form.get('reason');
     const result = await assignRole(c.env, now, {
       orgId: ctx.orgId,
@@ -798,9 +823,11 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
       expiresAt: days === null ? null : now + days * 24 * 60 * 60,
       grantedBy: actor.userId,
       reason: typeof reason === 'string' ? reason : '',
+      condition,
     });
     if (!result.ok) return fail(result.reason, result.reason === 'too_many' ? 409 : 400);
     await record(c, ctx.session, 'authz.assigned', {
+      ...(condition ? { condition: describeCondition(condition) } : {}),
       org: ctx.orgId,
       assignment: result.assignment.id,
       role,

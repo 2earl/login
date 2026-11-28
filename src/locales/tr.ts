@@ -2179,5 +2179,16 @@ export const tr: Catalog = {
     'Group deleted, and its roles taken back.': 'Grup silindi ve rolleri geri alındı.',
     'Group changed. It applies from their next request.':
       'Grup değiştirildi. Bir sonraki isteklerinden itibaren geçerli.',
+    'Only when… (optional)': 'Yalnızca şu durumda… (isteğe bağlı)',
+    'They verified a second factor in the last 15 minutes':
+      'Son 15 dakika içinde ikinci doğrulama adımını tamamladılarsa',
+    'Their account is one the organization manages': 'Hesapları kurumun yönettiği bir hesapsa',
+    'From these networks (CIDR, one per line)': 'Bu ağlardan (CIDR, her satıra bir tane)',
+    'On these days and hours': 'Bu günlerde ve saatlerde',
+    From: 'Başlangıç',
+    To: 'Bitiş',
+    'Time zone': 'Saat dilimi',
+    'Check the conditions: networks as CIDR ranges, at least one day, and a “from” before “to”.':
+      'Koşulları kontrol edin: ağlar CIDR aralığı olarak, en az bir gün ve “başlangıç” “bitiş”ten önce olmalı.',
   },
 };

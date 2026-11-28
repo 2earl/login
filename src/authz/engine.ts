@@ -1,5 +1,6 @@
 import { staffRoleOf } from '../staff';
 import { authzOf, systemRole } from '../services';
+import { conditionHolds, parseCondition } from './conditions';
 import { CUSTOM_ROLE_PATTERN, serviceOf, type BaseOrgRole, type BaseStaffRole } from './types';
 
 /**
@@ -34,6 +35,10 @@ export interface Context {
    * what they allow (`scopeGrants`): an app never does more than the person let it.
    */
   scopes?: readonly string[];
+  /** When the person last verified a second factor (the token's `aal2At`), for conditions. */
+  aal2At?: number | null;
+  /** The request's address, for conditions on networks. */
+  ip?: string | null;
   /** Unix seconds; tests only. */
   now?: number;
 }
@@ -129,8 +134,8 @@ export async function effective(
 
   const { results: assigned } = await db
     .prepare(
-      `SELECT a.role, a.resource FROM authz_assignments a
-       WHERE a.service = ?1 AND a.condition = ''
+      `SELECT a.role, a.resource, a.condition FROM authz_assignments a
+       WHERE a.service = ?1
          AND (a.expires_at IS NULL OR a.expires_at > ?2)
          AND ((?3 IS NULL AND a.scope_kind = 'platform')
               OR (a.scope_kind = 'org' AND a.org_id = ?3))
@@ -147,8 +152,37 @@ export async function effective(
        LIMIT 500`,
     )
     .bind(query.service, now, orgId, subject.id, subject.type)
-    .all<{ role: string; resource: string }>();
-  roleIds.push(...assigned);
+    .all<{ role: string; resource: string; condition: string }>();
+  // Conditions (src/authz/conditions.ts): a role with one counts only when it holds now.
+  let managed: boolean | undefined;
+  for (const row of assigned) {
+    if (row.condition !== '') {
+      let condition;
+      try {
+        condition = parseCondition(JSON.parse(row.condition));
+      } catch {
+        condition = null;
+      }
+      if (!condition) continue;
+      if (condition.managedOnly && managed === undefined) {
+        managed =
+          subject.type === 'user' &&
+          orgId !== null &&
+          (await db
+            .prepare('SELECT 1 AS ok FROM users WHERE id = ? AND managed_by = ?')
+            .bind(subject.id, orgId)
+            .first<{ ok: number }>()) !== null;
+      }
+      const holds = conditionHolds(condition, {
+        now,
+        aal2At: query.context?.aal2At ?? null,
+        ip: query.context?.ip ?? null,
+        ...(managed === undefined ? {} : { managed }),
+      });
+      if (!holds) continue;
+    }
+    roleIds.push({ role: row.role, resource: row.resource });
+  }
 
   // Custom roles: only the organization's own, of this service.
   const customIds = [

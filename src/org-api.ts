@@ -1,3 +1,4 @@
+import { parseCondition } from './authz/conditions';
 import { ASSIGNABLE_SERVICES } from './authz/grant';
 import {
   assignRole,
@@ -327,6 +328,7 @@ export function registerOrgApiRoutes(app: Hono<AppEnv>, deps: Deps): void {
     expires_at: a.expiresAt === null ? null : new Date(a.expiresAt * 1000).toISOString(),
     granted_at: new Date(a.grantedAt * 1000).toISOString(),
     reason: a.reason,
+    condition: a.condition,
   });
 
   app.get('/api/v1/assignments', async (c) => {
@@ -355,6 +357,7 @@ export function registerOrgApiRoutes(app: Hono<AppEnv>, deps: Deps): void {
       principal?: { type?: unknown; id?: unknown };
       days?: unknown;
       reason?: unknown;
+      condition?: unknown;
     } | null;
     const role = typeof body?.role === 'string' ? body.role : '';
     const type = body?.principal?.type;
@@ -376,8 +379,16 @@ export function registerOrgApiRoutes(app: Hono<AppEnv>, deps: Deps): void {
     ) {
       return problem(400, 'invalid_days', 'days must be a whole number from 1 to 365.');
     }
+    const condition =
+      body?.condition === undefined || body.condition === null
+        ? null
+        : parseCondition(body.condition);
+    if (body?.condition !== undefined && body.condition !== null && !condition) {
+      return problem(400, 'invalid_condition', 'condition has unknown or malformed fields.');
+    }
     const now = deps.now();
     const result = await assignRole(c.env, now, {
+      condition,
       orgId: auth.orgId,
       principal: { kind: type, id },
       role,

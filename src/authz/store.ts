@@ -2,6 +2,7 @@ import { randomToken } from '../crypto';
 import { orgName } from '../orgs';
 import { staffRoleOf } from '../staff';
 import { authzOf, systemRole } from '../services';
+import { parseCondition, type Condition } from './conditions';
 import { resourceKey } from './engine';
 import { NEVER_ASSIGNABLE } from './login-manifest';
 import { CUSTOM_ROLE_PATTERN, serviceOf } from './types';
@@ -275,6 +276,7 @@ export interface Assignment {
   grantedBy: string | null;
   grantedAt: number;
   reason: string;
+  condition: Condition | null;
 }
 
 export type AssignResult =
@@ -364,6 +366,8 @@ export async function assignRole(
     expiresAt?: number | null;
     grantedBy: string;
     reason?: string;
+    /** When the role counts (src/authz/conditions.ts); none: always. */
+    condition?: Condition | null;
   },
 ): Promise<AssignResult> {
   const db = env.DB;
@@ -436,8 +440,8 @@ export async function assignRole(
     .prepare(
       `INSERT INTO authz_assignments
          (id, scope_kind, org_id, resource, principal_kind, principal_id, role, service,
-          expires_at, granted_by, granted_at, reason)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12
+          expires_at, granted_by, granted_at, reason, condition)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?14
        WHERE ?3 IS NULL OR (SELECT COUNT(*) FROM authz_assignments WHERE org_id = ?3) < ?13
        ON CONFLICT DO NOTHING`,
     )
@@ -455,6 +459,7 @@ export async function assignRole(
       now,
       reason,
       MAX_ASSIGNMENTS,
+      input.condition ? JSON.stringify(input.condition) : '',
     )
     .run();
   if (result.meta.changes === 0) {
@@ -489,6 +494,7 @@ export async function assignRole(
       grantedBy: input.grantedBy,
       grantedAt: now,
       reason,
+      condition: input.condition ?? null,
     },
   };
 }
@@ -534,7 +540,7 @@ export function expiredAssignmentsStatement(db: D1Database, now: number): D1Prep
 }
 
 const ASSIGNMENT_COLUMNS = `id, scope_kind, org_id, resource, principal_kind, principal_id, role,
-  service, expires_at, granted_by, granted_at, reason`;
+  service, expires_at, granted_by, granted_at, reason, condition`;
 
 interface AssignmentRow {
   id: string;
@@ -549,6 +555,7 @@ interface AssignmentRow {
   granted_by: string | null;
   granted_at: number;
   reason: string;
+  condition: string;
 }
 
 function toAssignment(row: AssignmentRow): Assignment {
@@ -564,5 +571,15 @@ function toAssignment(row: AssignmentRow): Assignment {
     grantedBy: row.granted_by,
     grantedAt: row.granted_at,
     reason: row.reason,
+    condition: storedCondition(row.condition),
   };
+}
+
+function storedCondition(text: string): Condition | null {
+  if (!text) return null;
+  try {
+    return parseCondition(JSON.parse(text));
+  } catch {
+    return null;
+  }
 }
