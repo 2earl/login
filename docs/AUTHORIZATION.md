@@ -116,6 +116,13 @@ If your organizations are your customers, declare `customers: true` in your mani
 use this app yet" instead of an empty page, ask `customer({ orgId })`: `{ status, name, since }`
 or `null`. `customers()` lists every organization enrolled with you, for back-office pages.
 
+When your back office approves a customer (Merkez approving an onboarding, KYC activating a
+tenant), call `enrol({ orgId, by })` with the staff member who decided. Login checks, live, that
+`by` holds your app's enrol permission across 2earl (`emanet:control.partners`,
+`kyc:tenants.manage`) and turns the app on: `{ status, enrolled }`. An organization already enrolled
+keeps its state; a suspension is lifted only on /admin. Recorded as `admin.org_app_enrolled` with
+`via: "app"`.
+
 Your staff can be the members of your team (an internal organization the 2earl owner makes). Ask
 `permissionsOf` without `orgId` as you do for 2earl staff: the answer includes what they hold in
 your team. Don't require a 2earl staff role (`StaffDirectory.roleOf`) before asking.

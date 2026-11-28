@@ -238,6 +238,8 @@ const KYC_AUTHZ: ServiceAuthz = {
   supportRole: 'kyc:auditor',
   // KYC's customers are organizations 2earl enrolled (DESIGN §4.35).
   customers: true,
+  // KYC's back office turns KYC on for a customer it activates.
+  enrolPermission: 'kyc:tenants.manage',
   // The KYC team: its owner administers; admins and auditors get support's view until given more.
   teamDefaults: { owner: 'kyc:platform_admin', admin: 'kyc:support', auditor: 'kyc:support' },
   scopeGrants: {
@@ -382,6 +384,8 @@ export const SERVICES: readonly Service[] = [
       supportRole: 'emanet:viewer',
       // Banks and other creditors are enrolled by 2earl (DESIGN §4.35).
       customers: true,
+      // Merkez turns Emanet on when it approves a company's onboarding.
+      enrolPermission: 'emanet:control.partners',
       // The Emanet team: its owner runs Merkez; admins and auditors review until given more.
       teamDefaults: {
         owner: 'emanet:staff_admin',
