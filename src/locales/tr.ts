@@ -2166,5 +2166,18 @@ export const tr: Catalog = {
     'Role taken back.': 'Rol geri alındı.',
     'On behalf of': 'Adına',
     '<0>{0}</0>, your organization': '<0>{0}</0>, kurumunuz',
+    Groups: 'Gruplar',
+    'Give roles to several people at once. Your directory’s groups appear by themselves; these are groups you make here. Someone who leaves the organization leaves its groups.':
+      'Rolleri aynı anda birkaç kişiye verin. Dizininizin grupları kendiliğinden görünür; bunlar burada oluşturduğunuz gruplardır. Kurumdan ayrılan kişi gruplarından da ayrılır.',
+    'No groups made here.': 'Burada oluşturulmuş grup yok.',
+    'New group': 'Yeni grup',
+    'Create group': 'Grup oluştur',
+    Add: 'Ekle',
+    'Nobody yet.': 'Henüz kimse yok.',
+    'Group created. Add people, then give it roles.':
+      'Grup oluşturuldu. Kişi ekleyin, sonra ona rol verin.',
+    'Group deleted, and its roles taken back.': 'Grup silindi ve rolleri geri alındı.',
+    'Group changed. It applies from their next request.':
+      'Grup değiştirildi. Bir sonraki isteklerinden itibaren geçerli.',
   },
 };

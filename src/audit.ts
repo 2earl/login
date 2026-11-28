@@ -122,7 +122,11 @@ export type AuditEvent =
   | 'authz.role_created'
   | 'authz.role_deleted'
   | 'admin.platform_role_given'
-  | 'admin.platform_role_taken';
+  | 'admin.platform_role_taken'
+  | 'authz.group_created'
+  | 'authz.group_deleted'
+  | 'authz.group_member_added'
+  | 'authz.group_member_removed';
 
 export async function audit(
   db: D1Database,

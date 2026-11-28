@@ -138,7 +138,11 @@ export async function effective(
               OR (?5 = 'user' AND a.principal_kind = 'group' AND a.scope_kind = 'org' AND a.principal_id IN (
                 SELECT gm.group_id FROM scim_group_members gm
                 JOIN scim_users su ON su.id = gm.scim_user_id
-                WHERE su.user_id = ?4 AND su.active = 1 AND su.org_id = a.org_id)))
+                WHERE su.user_id = ?4 AND su.active = 1 AND su.org_id = a.org_id
+                UNION
+                SELECT ogm.group_id FROM org_group_members ogm
+                JOIN org_groups og ON og.id = ogm.group_id AND og.org_id = a.org_id
+                WHERE ogm.user_id = ?4)))
        ORDER BY a.role, a.resource
        LIMIT 500`,
     )
@@ -293,6 +297,11 @@ export async function subjectsWith(
        JOIN scim_users su ON su.user_id = m.user_id AND su.org_id = ?1 AND su.active = 1
        JOIN scim_group_members gm ON gm.scim_user_id = su.id
        JOIN granting g ON g.principal_kind = 'group' AND g.principal_id = gm.group_id
+     UNION
+     SELECT m.user_id FROM active_members m
+       JOIN org_group_members ogm ON ogm.user_id = m.user_id
+       JOIN org_groups og ON og.id = ogm.group_id AND og.org_id = ?1
+       JOIN granting g ON g.principal_kind = 'group' AND g.principal_id = ogm.group_id
      ORDER BY 1 LIMIT 1000`,
   )
     .bind(

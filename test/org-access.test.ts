@@ -104,7 +104,8 @@ describe('the roles-in-apps page', () => {
     expect(html).toContain('Emanet Kurumsal');
     expect(html).toContain('Partner admin');
     // Auditors read; they get no forms.
-    expect(html).not.toContain('Give role');
+    expect(html).not.toContain('>Give role</button>');
+    expect(html).not.toContain('>Create group</button>');
   });
 });
 
@@ -246,5 +247,55 @@ describe('the organization’s own roles', () => {
     });
     expect(response.status).toBe(403);
     expect(await count('authz_roles')).toBe(0);
+  });
+});
+
+describe('groups the organization makes', () => {
+  it('give roles to their members, while they are members', async () => {
+    const created = await post(ada, `/orgs/${orgId}/access/groups`, {
+      action: 'create',
+      name: 'Integrations team',
+    });
+    expect(created.headers.get('Location')).toBe(`/orgs/${orgId}/access?done=group_created`);
+    const group = await env.DB.prepare('SELECT id FROM org_groups').first<{ id: string }>();
+    const id = group?.id ?? '';
+    await post(bob, `/orgs/${orgId}/access/groups`, { action: 'add', id, user: dee.id });
+    await post(bob, `/orgs/${orgId}/access/assign`, {
+      action: 'assign',
+      principal: `group:${id}`,
+      role: 'emanet:partner_admin',
+    });
+    expect(await can(dee, 'emanet:integrations.manage')).toBe(true);
+    expect(await (await page(ada)).text()).toContain('Integrations team');
+
+    // Out of the group: the role is gone. Back in, then out of the organization: gone again.
+    await post(bob, `/orgs/${orgId}/access/groups`, { action: 'remove', id, user: dee.id });
+    expect(await can(dee, 'emanet:integrations.manage')).toBe(false);
+    await post(bob, `/orgs/${orgId}/access/groups`, { action: 'add', id, user: dee.id });
+    await env.DB.prepare('DELETE FROM org_members WHERE user_id = ?').bind(dee.id).run();
+    expect(await count('org_group_members')).toBe(0);
+
+    // Deleting the group takes its roles back.
+    await post(ada, `/orgs/${orgId}/access/groups`, { action: 'delete', id });
+    expect(await count('authz_assignments')).toBe(0);
+    expect(await count('audit_events', "event LIKE 'authz.group_%'")).toBe(5);
+  });
+
+  it('take only members, and only owners and admins change them', async () => {
+    await post(ada, `/orgs/${orgId}/access/groups`, { action: 'create', name: 'Ops' });
+    const id =
+      (await env.DB.prepare('SELECT id FROM org_groups').first<{ id: string }>())?.id ?? '';
+    const outsider = await person('eve');
+    expect(
+      (await post(ada, `/orgs/${orgId}/access/groups`, { action: 'add', id, user: outsider.id }))
+        .status,
+    ).toBe(400);
+    expect(
+      (await post(cy, `/orgs/${orgId}/access/groups`, { action: 'add', id, user: cy.id })).status,
+    ).toBe(404);
+    expect(
+      (await post(ada, `/orgs/${orgId}/access/groups`, { action: 'create', name: 'ops' })).status,
+    ).toBe(400);
+    expect(await count('org_group_members')).toBe(0);
   });
 });

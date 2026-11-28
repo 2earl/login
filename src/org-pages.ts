@@ -548,6 +548,8 @@ export function orgAccessPage(params: {
   assignments: AccessAssignment[];
   members: { id: string; label: string }[];
   groups: { id: string; label: string }[];
+  /** Groups the organization made itself (DESIGN §4.32), with their members' labels. */
+  localGroups?: { id: string; name: string; members: { id: string; label: string }[] }[];
   serviceAccounts: { id: string; label: string }[];
   canAssign: boolean;
   canManageRoles: boolean;
@@ -620,6 +622,7 @@ export function orgAccessPage(params: {
       const who = [
         ...params.members.map((m) => [`user:${m.id}`, m.label] as const),
         ...params.groups.map((g) => [`group:${g.id}`, `${g.label} (directory group)`] as const),
+        ...(params.localGroups ?? []).map((g) => [`group:${g.id}`, `${g.name} (group)`] as const),
         ...params.serviceAccounts.map(
           (a) => [`service_account:${a.id}`, `${a.label} (service account)`] as const,
         ),
@@ -667,12 +670,59 @@ export function orgAccessPage(params: {
       );
     })
     .join('');
+  const memberOptions = params.members
+    .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label)}</option>`)
+    .join('');
+  const groupsSection =
+    '<section class="section" aria-labelledby="groups-heading">' +
+    '<h2 id="groups-heading">Groups</h2>' +
+    '<p class="section-text">Give roles to several people at once. Your directory’s groups appear by themselves; these are groups you make here. Someone who leaves the organization leaves its groups.</p>' +
+    ((params.localGroups ?? []).length
+      ? `<ul class="admin-list">${(params.localGroups ?? [])
+          .map(
+            (g) =>
+              '<li class="admin-row"><div class="app-main">' +
+              `<p class="app-name">${escapeHtml(g.name)} <span class="tag tag-muted">${String(g.members.length)}</span></p>` +
+              `<p class="app-meta">${g.members.length ? g.members.map((m) => escapeHtml(m.label)).join(' · ') : 'Nobody yet.'}</p>` +
+              (active && params.canAssign
+                ? `<form method="post" action="${base}/access/groups" class="inline-form">` +
+                  hidden({ action: 'add', id: g.id }) +
+                  `<label class="field"><span>Add</span><select name="user">${memberOptions}</select></label>` +
+                  '<button class="button secondary small" type="submit">Add</button></form>' +
+                  g.members
+                    .map(
+                      (m) =>
+                        `<form method="post" action="${base}/access/groups" class="inline-form">` +
+                        hidden({ action: 'remove', id: g.id, user: m.id }) +
+                        `<button class="button secondary small" type="submit">Remove ${escapeHtml(m.label)}</button></form>`,
+                    )
+                    .join('')
+                : '') +
+              '</div>' +
+              (active && params.canAssign
+                ? '<div class="row-actions">' +
+                  `<form method="post" action="${base}/access/groups">` +
+                  hidden({ action: 'delete', id: g.id }) +
+                  '<button class="button secondary small" type="submit">Delete</button></form></div>'
+                : '') +
+              '</li>',
+          )
+          .join('')}</ul>`
+      : '<p class="empty">No groups made here.</p>') +
+    (active && params.canAssign
+      ? `<form method="post" action="${base}/access/groups" class="inline-form">` +
+        hidden({ action: 'create' }) +
+        '<label class="field"><span>New group</span><input name="name" type="text" required maxlength="60" autocomplete="off"></label>' +
+        '<button class="button secondary" type="submit">Create group</button></form>'
+      : '') +
+    '</section>';
   return page(
     `${org.name}: roles in apps`,
     orgHeader(org, role, 'access') +
       flash(params) +
-      '<p class="section-text section-first">What your people may do in 2earl’s apps. Each person’s role in the organization gives them a starting set; here you give more, to people, directory groups or service accounts, for good or for a number of days. You can give only roles whose permissions you hold yourself.</p>' +
-      sections,
+      '<p class="section-text section-first">What your people may do in 2earl’s apps. Each person’s role in the organization gives them a starting set; here you give more, to people, groups or service accounts, for good or for a number of days. You can give only roles whose permissions you hold yourself.</p>' +
+      sections +
+      groupsSection,
     { section: 'Organization' },
   );
 }
@@ -798,6 +848,10 @@ const ACTIVITY: Record<string, (e: ActivityEntry) => string> = {
   'authz.unassigned': (e) =>
     `took the role ${str(e.detail.role, '')} back from ${str(e.detail.principal, 'someone')}`,
   'authz.role_created': (e) => `created the role “${str(e.detail.name, '')}”`,
+  'authz.group_created': () => 'created a group',
+  'authz.group_deleted': () => 'deleted a group',
+  'authz.group_member_added': (e) => `added ${e.target ?? 'someone'} to a group`,
+  'authz.group_member_removed': (e) => `removed ${e.target ?? 'someone'} from a group`,
   'authz.role_deleted': (e) => `deleted the role “${str(e.detail.name, '')}”`,
   'org.service_account_created': (e) =>
     `created a service account (${str(e.detail.service_account, '')})`,

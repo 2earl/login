@@ -1389,6 +1389,12 @@ is in the activity (`authz.assigned`, `authz.unassigned`, `authz.role_created`,
 `authz.role_deleted`). login's own roles are never given here: owners, admins, auditors and
 members stay as §4.14 says.
 
+**Groups the organization makes** (phase 13b, migration 0031, `src/authz/groups.ts`): on the
+same page owners and admins make groups of members (up to 100, 1,000 members each, names unique
+with the directory's groups too) and give them roles like directory groups. They only give roles
+in apps: organization roles and app access still follow the directory alone. Leaving the
+organization takes a person out of its groups; deleting a group takes its roles back (triggers).
+
 **An organization on a person's token** (`organization=org_…` on `/authorize`, also through
 PAR): an app asks to act for one of the person's organizations. Only an active member of an active
 organization gets past `/authorize` (`access_denied` otherwise); the consent page says "On behalf

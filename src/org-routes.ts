@@ -1,3 +1,10 @@
+import {
+  addToGroup,
+  createGroup,
+  deleteGroup,
+  listGroups as listOrgGroups,
+  removeFromGroup,
+} from './authz/groups';
 import { ASSIGNABLE_SERVICES, mayDefineRole, mayGrant, mayRevoke } from './authz/grant';
 import {
   assignRole,
@@ -607,7 +614,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const found = await membership(c.env.DB, orgId, session.user.id);
     if (!found || !orgRoleCan(found.role, 'login:access.read')) return c.html(notFoundPage(), 404);
     const now = deps.now();
-    const [members, custom, assignments, groups, accounts] = await Promise.all([
+    const [members, custom, assignments, groups, accounts, localGroups] = await Promise.all([
       listMembers(c.env.DB, orgId),
       listCustomRoles(c.env.DB, orgId),
       listAssignments(c.env.DB, orgId, now),
@@ -617,6 +624,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         .bind(orgId)
         .all<{ id: string; display_name: string }>(),
       listServiceAccounts(c.env.DB, orgId),
+      listOrgGroups(c.env.DB, orgId),
     ]);
     const memberLabel = new Map(
       members.map((m) => [
@@ -624,7 +632,10 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         m.name ? `${m.name}${m.email ? ` (${m.email})` : ''}` : (m.email ?? m.userId),
       ]),
     );
-    const groupLabel = new Map(groups.results.map((g) => [g.id, g.display_name]));
+    const groupLabel = new Map([
+      ...groups.results.map((g) => [g.id, g.display_name] as const),
+      ...localGroups.map((g) => [g.id, g.name] as const),
+    ]);
     const accountLabel = new Map(accounts.map((a) => [a.id, a.name]));
     const roleName = (id: string) =>
       systemRole(id)?.name ?? custom.find((r) => r.id === id)?.name ?? id;
@@ -672,6 +683,11 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
           .filter((m) => m.userId !== session.user.id)
           .map((m) => ({ id: m.userId, label: memberLabel.get(m.userId) ?? m.userId })),
         groups: groups.results.map((g) => ({ id: g.id, label: g.display_name })),
+        localGroups: localGroups.map((g) => ({
+          id: g.id,
+          name: g.name,
+          members: g.members.map((id) => ({ id, label: memberLabel.get(id) ?? id })),
+        })),
         serviceAccounts: accounts.map((a) => ({ id: a.id, label: a.name })),
         canAssign: orgRoleCan(found.role, 'login:access.assign'),
         canManageRoles: orgRoleCan(found.role, 'login:roles.manage'),
@@ -720,6 +736,9 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     revoked: 'Role taken back. It ends at their next request.',
     role_created: 'Role created. Give it to people below.',
     role_deleted: 'Role deleted, and taken back from everyone who had it.',
+    group_created: 'Group created. Add people, then give it roles.',
+    group_deleted: 'Group deleted, and its roles taken back.',
+    group_changed: 'Group changed. It applies from their next request.',
   };
 
   app.post('/orgs/:org/access/assign', async (c) => {
@@ -789,6 +808,74 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
       days,
     });
     return c.redirect(`/orgs/${encodeURIComponent(ctx.orgId)}/access?done=assigned`, 303);
+  });
+
+  app.post('/orgs/:org/access/groups', async (c) => {
+    const ctx = await forChange(c);
+    if (ctx instanceof Response) return ctx;
+    if (!orgRoleCan(ctx.role, 'login:access.assign')) return c.html(notFoundPage(), 404);
+    const now = deps.now();
+    const redirect = changeCheck(ctx.session, now, `/orgs/${ctx.orgId}/access`);
+    if (redirect) return c.redirect(redirect, 303);
+    const action = text(ctx.form, 'action');
+    const id = text(ctx.form, 'id');
+    const user = text(ctx.form, 'user');
+    const GROUP_REFUSED: Record<string, string> = {
+      invalid_name: 'Give the group a plain name.',
+      duplicate: 'A group with that name exists already.',
+      too_many: 'The organization has the most groups, or the group the most members, it can.',
+      not_found: 'That group doesn’t exist here.',
+      not_a_member: 'Only members of the organization can be in its groups.',
+    };
+    const fail = (reason: string) =>
+      showAccess(
+        c,
+        ctx.session,
+        ctx.orgId,
+        { error: GROUP_REFUSED[reason] ?? 'Nothing changed.' },
+        400,
+      );
+    const done = (what: string) =>
+      c.redirect(`/orgs/${encodeURIComponent(ctx.orgId)}/access?done=${what}`, 303);
+    if (action === 'create') {
+      const result = await createGroup(
+        c.env.DB,
+        now,
+        ctx.orgId,
+        text(ctx.form, 'name'),
+        ctx.session.user.id,
+      );
+      if (!result.ok) return fail(result.reason);
+      await record(c, ctx.session, 'authz.group_created', { org: ctx.orgId, group: result.id });
+      return done('group_created');
+    }
+    if (action === 'delete') {
+      if (await deleteGroup(c.env.DB, ctx.orgId, id)) {
+        await record(c, ctx.session, 'authz.group_deleted', { org: ctx.orgId, group: id });
+      }
+      return done('group_deleted');
+    }
+    if (action === 'add') {
+      const result = await addToGroup(c.env.DB, now, ctx.orgId, id, user);
+      if (!result.ok) return fail(result.reason);
+      await record(c, ctx.session, 'authz.group_member_added', {
+        org: ctx.orgId,
+        group: id,
+        target: user,
+      });
+      return done('group_changed');
+    }
+    if (action === 'remove') {
+      if (await removeFromGroup(c.env.DB, ctx.orgId, id, user)) {
+        await record(c, ctx.session, 'authz.group_member_removed', {
+          org: ctx.orgId,
+          group: id,
+          target: user,
+        });
+      }
+      return done('group_changed');
+    }
+    return fail('not_found');
   });
 
   app.post('/orgs/:org/access/roles', async (c) => {
