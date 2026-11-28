@@ -3,6 +3,12 @@ name: uptime
 # Checks login.2earl.com from outside every 10 minutes, the way a browser would see it. A failed
 # run is the alert: GitHub emails whoever last changed this schedule. The run's summary says what
 # answered, with the Cloudflare Ray ID to look up in Workers Logs (OPERATIONS §1).
+#
+# The zone runs Cloudflare Bot Fight Mode, which challenges many GitHub runner (datacenter)
+# addresses (403 with a cf-mitigated header) before the request reaches the Worker; on the Free
+# plan it can't be skipped for one client. A challenged check proves the edge answered but not the
+# Worker, so it is reported as "not seen" with a warning, not as an outage. Any other answer that
+# isn't the expected page still fails the run.
 on:
   schedule:
     - cron: '*/10 * * * *'
@@ -26,8 +32,9 @@ jobs:
         run: |
           set -u
           failed=0
+          challenged=0
           check() {
-            local path="$1" expect="$2" code body ray
+            local path="$1" expect="$2" code body ray mitigated
             for attempt in 1 2; do
               body=$(mktemp)
               code=$(curl -sS -o "$body" -D headers.txt -w '%{http_code}' --max-time 15 \
@@ -36,6 +43,13 @@ jobs:
               ray=$(grep -i '^cf-ray:' headers.txt | tr -d '\r' | cut -d' ' -f2 || true)
               if [ "$code" = 200 ] && grep -q "$expect" "$body"; then
                 echo "| \`$path\` | $code | ok | ${ray:-} |" >> "$GITHUB_STEP_SUMMARY"
+                return 0
+              fi
+              mitigated=$(grep -i '^cf-mitigated:' headers.txt | tr -d '\r' | cut -d' ' -f2 || true)
+              if [ -n "$mitigated" ]; then
+                echo "| \`$path\` | $code | not seen: Cloudflare ${mitigated} for this runner | ${ray:-} |" >> "$GITHUB_STEP_SUMMARY"
+                echo "::warning::$path: Cloudflare ${mitigated}d the runner (ray ${ray:-none}); the Worker wasn't reached"
+                challenged=$((challenged + 1))
                 return 0
               fi
               # One retry after a pause: a single slow answer isn't an outage.
@@ -50,4 +64,8 @@ jobs:
           check /healthz '"status":"ok"'
           check /login 'Sign in'
           check /.well-known/openid-configuration '"issuer"'
+          if [ "$challenged" -gt 0 ]; then
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "$challenged of 3 checks were challenged by Cloudflare, so this run couldn't see them." >> "$GITHUB_STEP_SUMMARY"
+          fi
           exit $failed
