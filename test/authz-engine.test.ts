@@ -79,6 +79,30 @@ describe('base roles (DESIGN §4.32)', () => {
     expect(await perms('owner', 'emanet', 'o1')).toEqual([]);
   });
 
+  it('gives KYC roles from the base roles: owner operates, members get nothing', async () => {
+    await owner('boss');
+    await user('help');
+    await staff('help', 'support');
+    await user('own');
+    await user('mem');
+    await org('okyc');
+    await member('okyc', 'own', 'owner');
+    await member('okyc', 'mem', 'member');
+    const operator = await perms('boss', 'kyc', null);
+    expect(operator).toContain('kyc:plans.manage');
+    expect(operator).toContain('kyc:tasks.sensitive');
+    expect(operator).not.toContain('kyc:identity.read');
+    expect(await perms('help', 'kyc', null)).toEqual(['kyc:operator.read', 'kyc:tenants.read']);
+    expect(await perms('own', 'kyc', 'okyc')).toEqual([
+      'kyc:config.write',
+      'kyc:data.delete',
+      'kyc:reviews.decide',
+      'kyc:sessions.read',
+      'kyc:usage.read',
+    ]);
+    expect(await perms('mem', 'kyc', 'okyc')).toEqual([]);
+  });
+
   it('lets a Merkez finance role move money and confirm deliveries, and nothing else', async () => {
     await owner('boss');
     await user('fin');

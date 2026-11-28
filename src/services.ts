@@ -67,6 +67,187 @@ const MERKEZ_CHANGES = [
   'emanet:control.privacy',
 ] as const;
 
+/** KYC's permissions and roles: a customer's people and API, and the operator's staff. */
+const KYC_TENANT_READ = ['kyc:sessions.read'] as const;
+const KYC_AUTHZ: ServiceAuthz = {
+  permissions: {
+    'kyc:sessions.read': 'See the organization’s identity verifications and their status',
+    'kyc:sessions.create': 'Start identity verifications for the organization',
+    'kyc:identity.read': 'See the identity details of people the organization verified',
+    'kyc:evidence.read': 'See the photos taken during the organization’s verifications',
+    'kyc:reviews.decide': 'Approve or reject verifications that wait for the organization’s review',
+    'kyc:config.write': 'Change the organization’s KYC workflows and webhooks',
+    'kyc:usage.read': 'See the organization’s KYC usage, plan and statements',
+    'kyc:data.delete': 'Delete verification data the organization holds in 2earl KYC',
+    'kyc:operator.read': 'Open 2earl KYC’s back office',
+    'kyc:operator.settings': 'Change 2earl KYC’s operator settings and document catalogue',
+    'kyc:people.search': 'Look up 2earl accounts by address in 2earl KYC',
+    'kyc:tenants.read': 'See KYC customers, their members and delivery logs',
+    'kyc:tenants.manage': 'Create, activate and suspend KYC customers and connect their apps',
+    'kyc:subscriptions.write': 'Change a KYC customer’s plan',
+    'kyc:plans.read': 'See KYC plans and prices',
+    'kyc:plans.manage': 'Create and retire KYC plans and prices',
+    'kyc:statements.manage': 'Prepare, finalise and export KYC statements',
+    'kyc:sensitive.approve': 'Approve a KYC customer for sensitive documents',
+    'kyc:audit.read': 'Read KYC’s audit log and erasure requests',
+    'kyc:tasks.review': 'Claim and decide back-office review tasks',
+    'kyc:tasks.sensitive': 'Decide back-office tasks for sensitive documents',
+    'kyc:tasks.lead':
+      'Assign and release back-office tasks, see queue metrics, give second approval',
+  },
+  roles: {
+    'kyc:owner': {
+      name: 'KYC owner',
+      assignable: 'org',
+      privileged: true,
+      permissions: [
+        ...KYC_TENANT_READ,
+        'kyc:reviews.decide',
+        'kyc:config.write',
+        'kyc:usage.read',
+        'kyc:data.delete',
+      ],
+    },
+    'kyc:admin': {
+      name: 'KYC admin',
+      assignable: 'org',
+      permissions: [
+        ...KYC_TENANT_READ,
+        'kyc:reviews.decide',
+        'kyc:config.write',
+        'kyc:usage.read',
+        'kyc:data.delete',
+      ],
+    },
+    'kyc:developer': {
+      name: 'KYC developer',
+      assignable: 'org',
+      permissions: [...KYC_TENANT_READ, 'kyc:config.write', 'kyc:usage.read'],
+    },
+    'kyc:reviewer': {
+      name: 'KYC reviewer',
+      assignable: 'org',
+      permissions: [...KYC_TENANT_READ, 'kyc:reviews.decide'],
+    },
+    'kyc:auditor': {
+      name: 'KYC auditor',
+      assignable: 'org',
+      permissions: [...KYC_TENANT_READ, 'kyc:usage.read'],
+    },
+    // For the organization's servers (service accounts, DESIGN §4.33): the API, not the console.
+    'kyc:integration': {
+      name: 'KYC integration',
+      assignable: 'org',
+      privileged: true,
+      permissions: [
+        ...KYC_TENANT_READ,
+        'kyc:sessions.create',
+        'kyc:identity.read',
+        'kyc:evidence.read',
+        'kyc:data.delete',
+        'kyc:usage.read',
+      ],
+    },
+    // The 2earl owner, the only operator today: everything the operator's staff can do.
+    'kyc:operator': {
+      name: 'KYC operator',
+      assignable: 'platform',
+      privileged: true,
+      permissions: [
+        'kyc:operator.read',
+        'kyc:operator.settings',
+        'kyc:people.search',
+        'kyc:tenants.read',
+        'kyc:tenants.manage',
+        'kyc:subscriptions.write',
+        'kyc:plans.read',
+        'kyc:plans.manage',
+        'kyc:statements.manage',
+        'kyc:sensitive.approve',
+        'kyc:audit.read',
+        'kyc:tasks.review',
+        'kyc:tasks.sensitive',
+        'kyc:tasks.lead',
+      ],
+    },
+    'kyc:platform_admin': {
+      name: 'KYC platform admin',
+      assignable: 'platform',
+      privileged: true,
+      permissions: [
+        'kyc:operator.read',
+        'kyc:operator.settings',
+        'kyc:people.search',
+        'kyc:tenants.read',
+        'kyc:tenants.manage',
+        'kyc:subscriptions.write',
+        'kyc:plans.read',
+      ],
+    },
+    'kyc:finance': {
+      name: 'KYC finance',
+      assignable: 'platform',
+      privileged: true,
+      permissions: [
+        'kyc:operator.read',
+        'kyc:tenants.read',
+        'kyc:subscriptions.write',
+        'kyc:plans.read',
+        'kyc:plans.manage',
+        'kyc:statements.manage',
+      ],
+    },
+    'kyc:compliance': {
+      name: 'KYC compliance',
+      assignable: 'platform',
+      privileged: true,
+      permissions: [
+        'kyc:operator.read',
+        'kyc:tenants.read',
+        'kyc:sensitive.approve',
+        'kyc:audit.read',
+      ],
+    },
+    'kyc:backoffice_reviewer': {
+      name: 'KYC back-office reviewer',
+      assignable: 'platform',
+      permissions: ['kyc:operator.read', 'kyc:tasks.review'],
+    },
+    'kyc:sensitive_reviewer': {
+      name: 'KYC sensitive-documents reviewer',
+      assignable: 'platform',
+      privileged: true,
+      permissions: ['kyc:operator.read', 'kyc:tasks.review', 'kyc:tasks.sensitive'],
+    },
+    'kyc:backoffice_lead': {
+      name: 'KYC back-office lead',
+      assignable: 'platform',
+      privileged: true,
+      permissions: ['kyc:operator.read', 'kyc:tasks.review', 'kyc:tasks.lead'],
+    },
+    'kyc:support': {
+      name: 'KYC support',
+      assignable: 'platform',
+      permissions: ['kyc:operator.read', 'kyc:tenants.read'],
+    },
+  },
+  // A member gets nothing in KYC until an owner or admin gives a role (KYC's own rule).
+  orgDefaults: { owner: 'kyc:owner', admin: 'kyc:admin', auditor: 'kyc:auditor' },
+  staffDefaults: { owner: 'kyc:operator', admin: 'kyc:platform_admin', support: 'kyc:support' },
+  // Staff an owner lets in see status and usage, never identities or photos.
+  supportRole: 'kyc:auditor',
+  scopeGrants: {
+    'kyc:console': '*',
+    'kyc:sessions.write': ['kyc:sessions.create'],
+    'kyc:sessions.read': ['kyc:sessions.read'],
+    'kyc:identity.read': ['kyc:identity.read'],
+    'kyc:evidence.read': ['kyc:evidence.read'],
+    'kyc:data.delete': ['kyc:data.delete'],
+    'kyc:config.write': ['kyc:config.write'],
+    'kyc:usage.read': ['kyc:usage.read'],
+  },
+};
+
 export const SERVICES: readonly Service[] = [
   {
     id: 'mcp',
@@ -240,6 +421,10 @@ export const SERVICES: readonly Service[] = [
     firstPartyClients: {
       'kyc:console': (env) => [`${env.KYC_RESOURCE}/console/client.json`],
     },
+    // KYC's tenants become login organizations (owner, 2026-11-28; DESIGN §4.32). Its roles,
+    // until now in KYC's own tenant_members and staff_members (2earl/kyc docs/ADMIN.md §4),
+    // live here. Nothing changes for KYC until it asks login (2earl/kyc, next).
+    authz: KYC_AUTHZ,
   },
 ];
 
