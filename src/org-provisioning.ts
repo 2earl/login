@@ -2,6 +2,8 @@ import { WorkerEntrypoint } from 'cloudflare:workers';
 import { audit } from './audit';
 import { accountHasAddress, createOrganization, orgName } from './orgs';
 import { staffRoleOf, isOwnerUser } from './staff';
+import { enrol, isCustomerService } from './customers';
+import { authzOf } from './services';
 
 /**
  * Organizations set up from another 2earl service's own invitation (DESIGN §4.30), for Service
@@ -74,6 +76,8 @@ export class OrganizationProvisioning extends WorkerEntrypoint<Env> {
       actorUserId: request.ownerId,
       detail: { org: orgId, via: `${request.service.slice(0, 40)}:self_service` },
     });
+    // Signing up on the app makes the organization its customer (DESIGN §4.35).
+    await this.enrolIn(orgId, request.service, request.ownerId, now);
     return { ok: true, orgId };
   }
 
@@ -111,6 +115,21 @@ export class OrganizationProvisioning extends WorkerEntrypoint<Env> {
       actorUserId: request.ownerId,
       detail: { org: orgId, via: request.service.slice(0, 40), invited_by: request.invitedBy },
     });
+    // An app whose staff's invitation makes a customer (KYC); others wait for their approval.
+    if (authzOf(request.service)?.enrolOnInvite) {
+      await this.enrolIn(orgId, request.service, request.invitedBy, now);
+    }
     return { ok: true, orgId };
+  }
+
+  /** Turns the app on for the new organization, recorded like a turn-on on /admin. */
+  private async enrolIn(orgId: string, service: string, by: string, now: number): Promise<void> {
+    if (!isCustomerService(service)) return;
+    const result = await enrol(this.env.DB, now, orgId, service, by);
+    if (!result.ok) return;
+    await audit(this.env.DB, now, 'admin.org_app_enrolled', {
+      actorUserId: by,
+      detail: { org: orgId, service, via: 'created' },
+    });
   }
 }

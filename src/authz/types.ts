@@ -59,6 +59,12 @@ export interface ServiceAuthz {
    */
   enrolPermission?: string;
   /**
+   * An organization the app creates through OrganizationProvisioning.create (its own staff's
+   * invitation) is its customer at once. Unset: it waits for the app's approval (`enrol`) or
+   * /admin. Self-service sign-up (`createSelfService`) always makes a customer of the app.
+   */
+  enrolOnInvite?: true;
+  /**
    * The app's team (an internal organization, DESIGN §4.35): the platform role each of its base
    * roles implies across 2earl. Unlisted: none, until a role is given in the team.
    */
