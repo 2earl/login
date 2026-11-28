@@ -444,3 +444,72 @@ describe('help from 2earl (phase 13e)', () => {
     expect(await staffCan('emanet:cases.read')).toBe(false);
   });
 });
+
+describe('access reviews and why (phase 13e)', () => {
+  it('an owner starts one, admins decide, finishing takes back what was marked remove', async () => {
+    for (const [who, role] of [
+      [cy, 'emanet:partner_admin'],
+      [dee, 'emanet:case_manager'],
+    ] as const) {
+      await post(ada, `/orgs/${orgId}/access/assign`, {
+        action: 'assign',
+        principal: `user:${who.id}`,
+        role,
+      });
+    }
+    expect((await post(bob, `/orgs/${orgId}/access/review`, { action: 'start' })).status).toBe(404);
+    const started = await post(ada, `/orgs/${orgId}/access/review`, { action: 'start' });
+    expect(started.headers.get('Location')).toBe(`/orgs/${orgId}/access/review?done=started`);
+    const review =
+      (await env.DB.prepare('SELECT id FROM access_reviews').first<{ id: string }>())?.id ?? '';
+    const items = (
+      await env.DB.prepare('SELECT assignment_id, principal FROM access_review_items').all<{
+        assignment_id: string;
+        principal: string;
+      }>()
+    ).results;
+    expect(items).toHaveLength(2);
+    const cyItem = items.find((i) => i.principal === `user:${cy.id}`)?.assignment_id ?? '';
+    const deeItem = items.find((i) => i.principal === `user:${dee.id}`)?.assignment_id ?? '';
+    await post(bob, `/orgs/${orgId}/access/review`, { action: 'remove', review, item: cyItem });
+    await post(bob, `/orgs/${orgId}/access/review`, { action: 'keep', review, item: deeItem });
+    const csv = await (
+      await call(app, `/orgs/${orgId}/access/review.csv`, {
+        cookies: { '__Host-session': dee.session },
+      })
+    ).text();
+    expect(csv).toContain('remove');
+    expect(csv).toContain('keep');
+    await post(ada, `/orgs/${orgId}/access/review`, { action: 'finish', review });
+    expect(await can(cy, 'emanet:integrations.manage')).toBe(false);
+    expect(await count('authz_assignments')).toBe(1);
+    expect(
+      await count('audit_events', "event IN ('authz.review_started', 'authz.review_finished')"),
+    ).toBe(2);
+  });
+
+  it('shows where a permission comes from', async () => {
+    await post(ada, `/orgs/${orgId}/access/assign`, {
+      action: 'assign',
+      principal: `user:${cy.id}`,
+      role: 'emanet:partner_admin',
+      cond_aal2: 'on',
+    });
+    const html = await (
+      await call(app, `/orgs/${orgId}/access/review?user=${cy.id}&service=emanet`, {
+        cookies: { '__Host-session': dee.session },
+      })
+    ).text();
+    expect(html).toContain('Case manager');
+    expect(html).toContain('as member');
+    expect(html).toContain('Partner admin');
+    expect(html).toContain('(not now)');
+    expect(
+      (
+        await call(app, `/orgs/${orgId}/access/review`, {
+          cookies: { '__Host-session': cy.session },
+        })
+      ).status,
+    ).toBe(404);
+  });
+});

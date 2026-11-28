@@ -132,7 +132,9 @@ export type AuditEvent =
   | 'org.support_access_granted'
   | 'org.support_access_ended'
   | 'admin.support_access_used'
-  | 'admin.authzen_changed';
+  | 'admin.authzen_changed'
+  | 'authz.review_started'
+  | 'authz.review_finished';
 
 export async function audit(
   db: D1Database,

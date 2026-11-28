@@ -1,3 +1,11 @@
+import {
+  decideItem,
+  explain,
+  finishReview,
+  latestReview,
+  reviewCsv,
+  startReview,
+} from './authz/reviews';
 import { effective } from './authz/engine';
 import {
   closeRequest,
@@ -108,6 +116,7 @@ import {
   orgCreationClosedPage,
   orgSetupPage,
   orgAccessMinePage,
+  orgReviewPage,
   orgAccessPage,
   orgActivityPage,
   orgPage,
@@ -918,6 +927,173 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
       days,
     });
     return c.redirect(`/orgs/${encodeURIComponent(ctx.orgId)}/access?done=assigned`, 303);
+  });
+
+  // Access reviews and "why" (phase 13e).
+  async function showReview(
+    c: AppContext,
+    session: Session,
+    orgId: string,
+    flash: { notice?: string; error?: string } = {},
+    status: 200 | 400 = 200,
+  ) {
+    const found = await membership(c.env.DB, orgId, session.user.id);
+    if (!found || !orgRoleCan(found.role, 'login:access.read')) return c.html(notFoundPage(), 404);
+    const now = deps.now();
+    const [members, review, custom, groups, localGroups, accounts] = await Promise.all([
+      listMembers(c.env.DB, orgId),
+      latestReview(c.env.DB, orgId),
+      listCustomRoles(c.env.DB, orgId),
+      c.env.DB.prepare('SELECT id, display_name FROM scim_groups WHERE org_id = ?')
+        .bind(orgId)
+        .all<{ id: string; display_name: string }>(),
+      listOrgGroups(c.env.DB, orgId),
+      listServiceAccounts(c.env.DB, orgId),
+    ]);
+    const label = new Map<string, string>([
+      ...members.map((m) => [`user:${m.userId}`, m.name ?? m.email ?? m.userId] as const),
+      ...groups.results.map(
+        (g) => [`group:${g.id}`, `${g.display_name} (directory group)`] as const,
+      ),
+      ...localGroups.map((g) => [`group:${g.id}`, `${g.name} (group)`] as const),
+      ...accounts.map((a) => [`service_account:${a.id}`, `${a.name} (service account)`] as const),
+    ]);
+    const roleName = (id: string) =>
+      systemRole(id)?.name ?? custom.find((r) => r.id === id)?.name ?? id;
+    const serviceName = (id: string) => ASSIGNABLE_SERVICES.find((sv) => sv.id === id)?.name ?? id;
+    const whyUser = c.req.query('user');
+    const whyService = c.req.query('service');
+    const why =
+      whyUser && whyService && ASSIGNABLE_SERVICES.some((sv) => sv.id === whyService)
+        ? {
+            who: label.get(`user:${whyUser}`) ?? whyUser,
+            service: serviceName(whyService),
+            sources: await explain(c.env.DB, now, { orgId, userId: whyUser, service: whyService }),
+          }
+        : undefined;
+    return c.html(
+      orgReviewPage({
+        org: found.org,
+        role: found.role,
+        review: review
+          ? {
+              ...review,
+              items: review.items.map((i) => ({
+                assignmentId: i.assignmentId,
+                who: label.get(i.principal) ?? i.principal,
+                service: serviceName(i.service),
+                roleName: roleName(i.role),
+                decision: i.decision,
+              })),
+            }
+          : null,
+        canStart: orgRoleCan(found.role, 'login:access.review'),
+        canDecide: orgRoleCan(found.role, 'login:access.assign'),
+        members: members.map((m) => ({ id: m.userId, label: m.name ?? m.email ?? m.userId })),
+        services: ASSIGNABLE_SERVICES.map((sv) => ({ id: sv.id, name: sv.name })),
+        ...(why ? { why } : {}),
+        ...flash,
+      }),
+      status,
+    );
+  }
+
+  app.get('/orgs/:org/access/review', async (c) => {
+    const session = c.get('session');
+    if (!session) return signIn(c);
+    const done = c.req.query('done');
+    const notes: Record<string, string> = {
+      started: 'Review started. Mark each role keep or remove, then finish.',
+      finished: 'Review finished. Roles marked remove were taken back.',
+      decided: 'Saved.',
+    };
+    return showReview(
+      c,
+      session,
+      c.req.param('org'),
+      done && notes[done] ? { notice: notes[done] } : {},
+    );
+  });
+
+  app.get('/orgs/:org/access/review.csv', async (c) => {
+    const session = c.get('session');
+    if (!session) return signIn(c);
+    const orgId = c.req.param('org');
+    const found = await membership(c.env.DB, orgId, session.user.id);
+    if (!found || !orgRoleCan(found.role, 'login:access.read')) return c.html(notFoundPage(), 404);
+    const review = await latestReview(c.env.DB, orgId);
+    if (!review) return c.html(notFoundPage(), 404);
+    const members = await listMembers(c.env.DB, orgId);
+    const names = new Map(members.map((m) => [`user:${m.userId}`, m.email ?? m.userId]));
+    return c.body(
+      reviewCsv(review, (p) => names.get(p) ?? p),
+      200,
+      {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="access-review-${review.id}.csv"`,
+        'Cache-Control': 'no-store',
+      },
+    );
+  });
+
+  app.post('/orgs/:org/access/review', async (c) => {
+    const ctx = await forChange(c);
+    if (ctx instanceof Response) return ctx;
+    const now = deps.now();
+    const action = text(ctx.form, 'action');
+    const back = (done: string) =>
+      c.redirect(`/orgs/${encodeURIComponent(ctx.orgId)}/access/review?done=${done}`, 303);
+    if (action === 'start' || action === 'finish') {
+      if (!orgRoleCan(ctx.role, 'login:access.review')) return c.html(notFoundPage(), 404);
+      const redirect = changeCheck(ctx.session, now, `/orgs/${ctx.orgId}/access/review`);
+      if (redirect) return c.redirect(redirect, 303);
+      if (action === 'start') {
+        const started = await startReview(c.env.DB, now, ctx.orgId, ctx.session.user.id);
+        if (!started.ok) {
+          return showReview(
+            c,
+            ctx.session,
+            ctx.orgId,
+            {
+              error:
+                started.reason === 'open'
+                  ? 'A review is open already. Finish it first.'
+                  : 'No roles are given in the organization: nothing to review.',
+            },
+            400,
+          );
+        }
+        await record(c, ctx.session, 'authz.review_started', {
+          org: ctx.orgId,
+          review: started.id,
+        });
+        return back('started');
+      }
+      const removed = await finishReview(
+        c.env.DB,
+        now,
+        ctx.orgId,
+        text(ctx.form, 'review'),
+        ctx.session.user.id,
+      );
+      if (removed === null)
+        return showReview(c, ctx.session, ctx.orgId, { error: 'That review isn’t open.' }, 400);
+      await record(c, ctx.session, 'authz.review_finished', {
+        org: ctx.orgId,
+        review: text(ctx.form, 'review'),
+        removed,
+      });
+      return back('finished');
+    }
+    if (action !== 'keep' && action !== 'remove') return c.html(notFoundPage(), 404);
+    if (!orgRoleCan(ctx.role, 'login:access.assign')) return c.html(notFoundPage(), 404);
+    await decideItem(c.env.DB, now, ctx.orgId, {
+      reviewId: text(ctx.form, 'review'),
+      assignmentId: text(ctx.form, 'item'),
+      decision: action,
+      decidedBy: ctx.session.user.id,
+    });
+    return back('decided');
   });
 
   // Asking for a role, and deciding (phase 13e).

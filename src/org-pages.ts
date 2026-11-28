@@ -811,10 +811,131 @@ export function orgAccessPage(params: {
     orgHeader(org, role, 'access') +
       flash(params) +
       requestsSection +
+      `<p class="note"><a href="${base}/access/review">Access review and why someone may do something</a></p>` +
       '<p class="section-text section-first">What your people may do in 2earl’s apps. Each person’s role in the organization gives them a starting set; here you give more, to people, groups or service accounts, for good or for a number of days. You can give only roles whose permissions you hold yourself.</p>' +
       sections +
       groupsSection +
       supportSection,
+    { section: 'Organization' },
+  );
+}
+
+/** Access review and "why" (phase 13e). */
+export function orgReviewPage(params: {
+  org: Organization;
+  role: OrgRole;
+  review: {
+    id: string;
+    startedAt: number;
+    finishedAt: number | null;
+    items: {
+      assignmentId: string;
+      who: string;
+      service: string;
+      roleName: string;
+      decision: 'keep' | 'remove' | null;
+    }[];
+  } | null;
+  canStart: boolean;
+  canDecide: boolean;
+  members: { id: string; label: string }[];
+  services: { id: string; name: string }[];
+  why?: {
+    who: string;
+    service: string;
+    sources: {
+      kind: string;
+      roleName: string;
+      via: string | null;
+      permissions: string[];
+      condition: string | null;
+      active: boolean;
+      expiresAt: number | null;
+    }[];
+  };
+  notice?: string | undefined;
+  error?: string | undefined;
+}): string {
+  const { org, role, review } = params;
+  const base = `/orgs/${escapeHtml(org.id)}`;
+  const active = org.status === 'active';
+  const open = review !== null && review.finishedAt === null;
+  const items = review
+    ? `<ul class="admin-list">${review.items
+        .map(
+          (i) =>
+            '<li class="admin-row"><div class="app-main">' +
+            `<p class="app-name">${escapeHtml(i.who)} <span class="tag">${escapeHtml(i.roleName)}</span></p>` +
+            `<p class="app-meta">${escapeHtml(i.service)} · ${i.decision === 'keep' ? 'Keep' : i.decision === 'remove' ? 'Remove' : 'Not answered'}</p></div>` +
+            (open && active && params.canDecide
+              ? '<div class="row-actions">' +
+                ['keep', 'remove']
+                  .map(
+                    (d) =>
+                      `<form method="post" action="${base}/access/review">` +
+                      hidden({ action: d, review: review.id, item: i.assignmentId }) +
+                      `<button class="button secondary small" type="submit">${d === 'keep' ? 'Keep' : 'Remove'}</button></form>`,
+                  )
+                  .join('') +
+                '</div>'
+              : '') +
+            '</li>',
+        )
+        .join('')}</ul>`
+    : '';
+  const answered = review ? review.items.filter((i) => i.decision !== null).length : 0;
+  return page(
+    `${org.name}: access review`,
+    orgHeader(org, role, 'access') +
+      flash(params) +
+      '<section class="section section-first" aria-labelledby="review-heading">' +
+      '<h2 id="review-heading">Access review</h2>' +
+      '<p class="section-text">Check every role given in 2earl’s apps: keep it or remove it. Finishing takes back what was marked remove and leaves the rest as it is.</p>' +
+      (review
+        ? `<p class="note">${open ? 'Open since' : 'Finished'} ${formatDate(open ? review.startedAt : (review.finishedAt ?? review.startedAt))} · ${String(answered)} of ${String(review.items.length)} answered · <a href="${base}/access/review.csv">Download</a></p>` +
+          items
+        : '<p class="empty">No review yet.</p>') +
+      (active && params.canStart
+        ? open
+          ? `<form method="post" action="${base}/access/review">` +
+            hidden({ action: 'finish', review: review.id }) +
+            '<button class="button primary" type="submit">Finish the review</button></form>'
+          : `<form method="post" action="${base}/access/review">` +
+            hidden({ action: 'start' }) +
+            '<button class="button secondary" type="submit">Start a review</button></form>'
+        : '') +
+      '</section>' +
+      '<section class="section" aria-labelledby="why-heading">' +
+      '<h2 id="why-heading">Why can they?</h2>' +
+      `<form method="get" action="${base}/access/review" class="inline-form">` +
+      `<label class="field"><span>Who</span><select name="user">${params.members
+        .map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label)}</option>`)
+        .join('')}</select></label>` +
+      `<label class="field"><span>App</span><select name="service">${params.services
+        .map((sv) => `<option value="${escapeHtml(sv.id)}">${escapeHtml(sv.name)}</option>`)
+        .join('')}</select></label>` +
+      '<button class="button secondary" type="submit">Show</button></form>' +
+      (params.why
+        ? `<h3>${escapeHtml(params.why.who)} in ${escapeHtml(params.why.service)}</h3>` +
+          (params.why.sources.length
+            ? `<ul class="admin-list">${params.why.sources
+                .map(
+                  (src) =>
+                    '<li class="admin-row"><div class="app-main">' +
+                    `<p class="app-name">${escapeHtml(src.roleName)} <span class="tag tag-muted">${src.kind === 'default' ? `as ${escapeHtml(src.via ?? '')}` : src.kind === 'group' ? `through ${escapeHtml(src.via ?? 'a group')}` : 'given to them'}</span></p>` +
+                    `<p class="app-meta">${src.permissions.map((p) => escapeHtml(p)).join(' · ')}</p>` +
+                    (src.condition
+                      ? `<p class="app-meta">Only when: ${escapeHtml(src.condition)}${src.active ? '' : ' (not now)'}</p>`
+                      : '') +
+                    (src.expiresAt
+                      ? `<p class="app-meta">until ${formatDate(src.expiresAt)}</p>`
+                      : '') +
+                    '</div></li>',
+                )
+                .join('')}</ul>`
+            : '<p class="empty">Nothing: they may do nothing in this app.</p>')
+        : '') +
+      '</section>',
     { section: 'Organization' },
   );
 }
@@ -941,6 +1062,9 @@ const ACTIVITY: Record<string, (e: ActivityEntry) => string> = {
   'org.support_access_granted': (e) =>
     `let 2earl staff in to ${str(e.detail.service, 'an app')} for ${typeof e.detail.hours === 'number' ? String(e.detail.hours) : '?'} hours`,
   'org.support_access_ended': () => 'ended 2earl staff’s access',
+  'authz.review_started': () => 'started an access review',
+  'authz.review_finished': (e) =>
+    `finished an access review, taking back ${typeof e.detail.removed === 'number' ? String(e.detail.removed) : 'some'} roles`,
   'authz.access_requested': (e) => `asked for the role ${str(e.detail.role, '')}`,
   'authz.access_request_decided': (e) =>
     `${e.detail.approved === true ? 'approved' : 'denied'} a request for ${str(e.detail.role, 'a role')}`,
