@@ -1323,6 +1323,12 @@ its own onboarding steps), so login offers the same setup to it over a Service B
 setup invitation: the account is active, it signs in with the invited address, and the
 invitation came from a member of staff. `org.created` records the service and the inviter.
 
+**Self-service sign-up on a service (KYC).** 2earl KYC lets a company register by itself and pick
+a plan (owner, 2026-11-28). KYC calls `OrganizationProvisioning.createSelfService({ ownerId,
+name, service })`: allowed only for the services in `SELF_SERVICE` (today `kyc`), for an active
+account, at most three such organizations a day per account; the account becomes the owner.
+`org.created` records `via: 'kyc:self_service'`. login's own `/orgs/new` stays closed.
+
 ### 4.31 Languages (phase 12)
 
 login speaks English and Turkish; adding a language is one catalog file.

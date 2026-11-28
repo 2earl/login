@@ -5,7 +5,8 @@ import { staffRoleOf, isOwnerUser } from './staff';
 
 /**
  * Organizations set up from another 2earl service's own invitation (DESIGN §4.30), for Service
- * Bindings only; only Emanet Kurumsal binds it. 2earl staff invite a company in Emanet Merkez;
+ * Bindings only; Emanet Kurumsal and KYC bind it. KYC also lets customers sign up by themselves
+ * (`createSelfService`, §4.30). 2earl staff invite a company in Emanet Merkez;
  * the person invited follows the link in the email, signs in here, and the organization is created
  * with them as its owner, like a setup invitation from login's own admin.
  *
@@ -15,9 +16,67 @@ import { staffRoleOf, isOwnerUser } from './staff';
  */
 export type ProvisionResult =
   | { ok: true; orgId: string }
-  | { ok: false; reason: 'no_account' | 'wrong_address' | 'not_staff' | 'invalid_name' | 'full' };
+  | {
+      ok: false;
+      reason:
+        | 'no_account'
+        | 'wrong_address'
+        | 'not_staff'
+        | 'invalid_name'
+        | 'full'
+        | 'not_self_service'
+        | 'too_many';
+    };
+
+/**
+ * Services whose customers may make their own organization by signing up there (owner,
+ * 2026-11-28: KYC customers register themselves and choose a plan). login's own `/orgs/new`
+ * stays closed; the service decides who may sign up and records why.
+ */
+export const SELF_SERVICE = ['kyc'] as const;
+/** At most this many self-service organizations per account in a day. */
+export const SELF_SERVICE_PER_DAY = 3;
 
 export class OrganizationProvisioning extends WorkerEntrypoint<Env> {
+  /**
+   * A customer signing up on a self-service 2earl service (`SELF_SERVICE`): the organization is
+   * made with the signed-in account as its owner, without an invitation. The account must be
+   * active; at most `SELF_SERVICE_PER_DAY` such organizations a day per account.
+   */
+  async createSelfService(request: {
+    ownerId: string;
+    name: string;
+    service: string;
+  }): Promise<ProvisionResult> {
+    const db = this.env.DB;
+    const now = Math.floor(Date.now() / 1000);
+    if (!(SELF_SERVICE as readonly string[]).includes(request.service)) {
+      return { ok: false, reason: 'not_self_service' };
+    }
+    const active = await db
+      .prepare("SELECT 1 AS ok FROM users WHERE id = ? AND status = 'active'")
+      .bind(request.ownerId)
+      .first<{ ok: number }>();
+    if (!active) return { ok: false, reason: 'no_account' };
+    const recent = await db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM org_members m JOIN organizations o ON o.id = m.org_id
+         WHERE m.user_id = ? AND m.role = 'owner' AND o.created_at > ?`,
+      )
+      .bind(request.ownerId, now - 86400)
+      .first<{ n: number }>();
+    if ((recent?.n ?? 0) >= SELF_SERVICE_PER_DAY) return { ok: false, reason: 'too_many' };
+    const name = orgName(request.name);
+    if (!name) return { ok: false, reason: 'invalid_name' };
+    const orgId = await createOrganization(db, now, request.ownerId, name);
+    if (!orgId) return { ok: false, reason: 'full' };
+    await audit(db, now, 'org.created', {
+      actorUserId: request.ownerId,
+      detail: { org: orgId, via: `${request.service.slice(0, 40)}:self_service` },
+    });
+    return { ok: true, orgId };
+  }
+
   /** Whether the account signs in with this address: to tell the invited person early. */
   async hasAddress(userId: string, email: string): Promise<boolean> {
     return accountHasAddress(this.env.DB, userId, email);
