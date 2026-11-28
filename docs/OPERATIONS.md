@@ -70,6 +70,7 @@ the level it deserves.
 | Google client secret leaked | New secret in Google Cloud, then `GOOGLE_CLIENT_SECRET` **[owner]** | Google sign-in keeps working after the deploy |
 | Authenticator-app key leaked | Rotate `MFA_ENCRYPTION_KEY` after a migration that re-encrypts (not built; S1 plan: reset second factors of affected users in `/admin`) | — |
 | Cloudflare or GitHub credentials leaked | Revoke them in Cloudflare and GitHub; issue new ones scoped as before **[owner]** | — |
+| Bot traffic attacking the zone | Cloudflare → 2earl.com → Security → Settings → **Bot fight mode** on **[owner]** | Challenges suspected bots on every hostname. Normally **off** (owner, 2026-11-28): on the Free plan it can't be skipped for one client, so it also challenges GitHub's runners and blinds the deploy smoke tests and `uptime`. Turn it off again when the attack ends |
 | Whole service must stop | Cloudflare dashboard → Workers → `login` → disable the route, or deploy a maintenance build **[owner]** | Everything stops, including the gateway's token checks |
 
 Secrets are set in the GitHub `production` environment and pushed with the next deploy
