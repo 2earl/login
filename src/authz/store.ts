@@ -419,8 +419,12 @@ export async function assignRole(
     if (!account) return { ok: false, reason: 'unknown_principal' };
   } else {
     if (orgId === null) return { ok: false, reason: 'unknown_principal' };
+    // A directory group, or one the organization made (migration 0031).
     const group = await db
-      .prepare('SELECT 1 AS ok FROM scim_groups WHERE id = ? AND org_id = ?')
+      .prepare(
+        `SELECT 1 AS ok FROM scim_groups WHERE id = ?1 AND org_id = ?2
+         UNION SELECT 1 FROM org_groups WHERE id = ?1 AND org_id = ?2`,
+      )
       .bind(principal.id, orgId)
       .first<{ ok: number }>();
     if (!group) return { ok: false, reason: 'unknown_principal' };
