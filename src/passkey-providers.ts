@@ -1,16 +1,16 @@
 /**
  * Where a passkey lives (DESIGN §4.7). A site can't choose where the browser saves a passkey:
  * Safari saves to iCloud Keychain, Chrome to Google Password Manager unless the person picks
- * iCloud Keychain in Chrome's window. What a site can do is ask for one kind at a time (only that
- * kind's passkeys in excludeCredentials, so Chrome doesn't refuse an Apple passkey because a
- * Google one exists), and learn afterwards where it went from the authenticator's AAGUID.
+ * iCloud Keychain in Chrome's window. So there is one "Add a passkey", and the provider is read
+ * afterwards from the authenticator's AAGUID and stored with the passkey. The second-factor step
+ * uses it to try this device's own kind first.
  *
  * AAGUIDs: https://github.com/passkeydeveloper/passkey-authenticator-aaguids
  */
 
 export type PasskeyProvider = 'apple' | 'google' | 'microsoft' | 'other';
 
-/** What the page asks for: one of the two big providers, or anything (security key, others). */
+/** What the second-factor step tries first: one of the two big providers, or every passkey. */
 export type RequestedProvider = 'apple' | 'google' | 'any';
 
 /** The platform the browser says it runs on; only a fallback when the AAGUID is all zeros. */

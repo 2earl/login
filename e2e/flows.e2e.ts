@@ -121,13 +121,10 @@ test('the owner’s whole journey', async ({ page }) => {
 
   await test.step('adds a passkey and is shown recovery codes once', async () => {
     await page.locator('.glance-row', { hasText: 'Second factor' }).getByRole('link').click();
-    // Chromium on Linux: the Google passkey comes first, as the primary button.
-    await expect(page.locator('[data-passkey-choices] .button.primary')).toHaveText(
-      'Add a Google passkey',
-    );
-    // The add that was asked for before confirming it's you comes back as ?add=: the page
-    // carries it on without another click (the button's own click is in screens.e2e.ts).
-    await page.goto('/account/security?add=google');
+    await expect(page.getByRole('button', { name: 'Add a passkey' })).toBeVisible();
+    // Back from confirming it's you, the page comes back with ?add=1 and carries on without
+    // another click (the button's own click is in screens.e2e.ts).
+    await page.goto('/account/security?add=1');
     await expect(page).toHaveURL('/account/security/recovery-codes');
     await expect(page.locator('.codes li')).toHaveCount(10);
     await page.getByRole('link', { name: 'I’ve saved them' }).click();
