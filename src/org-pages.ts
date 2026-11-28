@@ -111,6 +111,70 @@ export interface SetupOffer {
   expiresAt: number;
 }
 
+/**
+ * One organization per row, the whole row a link: its name and your role, and what tells it
+ * apart from another of the same name (members, when it was made, its verified domains, the
+ * 2earl services it uses, its sign-in rules, the end of its ID).
+ */
+export function orgRows(orgs: OrgSummary[], limit = orgs.length): string {
+  const key = (name: string) => name.trim().toLocaleLowerCase('tr-TR');
+  const counts = new Map<string, number>();
+  for (const o of orgs) counts.set(key(o.name), (counts.get(key(o.name)) ?? 0) + 1);
+  return orgs
+    .slice(0, limit)
+    .map((o) => {
+      const twin = (counts.get(key(o.name)) ?? 0) > 1;
+      const meta = [
+        `<span>${String(o.members)} ${o.members === 1 ? 'member' : 'members'}</span>`,
+        o.createdAt
+          ? `<span>Created <time translate="no">${formatDate(o.createdAt)}</time></span>`
+          : '',
+        o.joinedAt
+          ? `<span>You joined <time translate="no">${formatDate(o.joinedAt)}</time></span>`
+          : '',
+      ].filter(Boolean);
+      const facts = [
+        ...(o.kind === 'internal' && o.internalService
+          ? [
+              `<span class="tag tag-muted">2earl team · <span translate="no">${escapeHtml(serviceName(o.internalService))}</span></span>`,
+            ]
+          : []),
+        ...(o.domains ?? [])
+          .slice(0, 3)
+          .map((d) => `<span class="tag" translate="no">${escapeHtml(d)}</span>`),
+        ...((o.domains ?? []).length > 3
+          ? [
+              `<span class="tag tag-muted" translate="no">+${String((o.domains ?? []).length - 3)}</span>`,
+            ]
+          : []),
+        ...(o.services ?? []).map(
+          (svc) =>
+            `<span class="tag tag-good" translate="no">${escapeHtml(serviceName(svc))}</span>`,
+        ),
+        o.requireFactor ? '<span class="tag tag-muted">Two-step sign-in required</span>' : '',
+        o.sso ? '<span class="tag tag-muted">Single sign-on</span>' : '',
+      ].filter(Boolean);
+      const id = `<span class="org-id${twin ? ' org-id-twin' : ''}" title="${escapeHtml(o.id)}" translate="no">ID <code>…${escapeHtml(o.id.slice(-6))}</code></span>`;
+      return (
+        `<li><a class="org-row" href="/orgs/${escapeHtml(o.id)}">` +
+        `<span class="avatar avatar-sm avatar-square" aria-hidden="true">${escapeHtml(firstLetter(o.name))}</span>` +
+        `<span class="org-row-main"><span class="person-name"><span translate="no">${escapeHtml(o.name)}</span>` +
+        (o.status === 'suspended' ? ' <span class="tag tag-alert">Suspended</span>' : '') +
+        ` ${id}</span>` +
+        `<span class="person-meta">${meta.join(' · ')}</span>` +
+        (facts.length ? `<span class="org-facts">${facts.join('')}</span>` : '') +
+        '</span>' +
+        `<span class="role-badge role-${o.role}">${escapeHtml(ROLE_LABEL[o.role])}</span>` +
+        '</a></li>'
+      );
+    })
+    .join('');
+}
+
+/** Whether some of these organizations share a name. */
+export const hasTwins = (orgs: OrgSummary[]): boolean =>
+  new Set(orgs.map((o) => o.name.trim().toLocaleLowerCase('tr-TR'))).size < orgs.length;
+
 export function organizationsSection(
   orgs: OrgSummary[],
   options: { canCreate?: boolean; setup?: SetupOffer[] } = {},
@@ -124,20 +188,7 @@ export function organizationsSection(
         `<a class="button primary small" href="/orgs/setup/${escapeHtml(s.id)}">Set up</a></li>`,
     )
     .join('');
-  // Each row is one link, the whole row: name, your role and its size.
-  const items = orgs
-    .map(
-      (o) =>
-        `<li><a class="org-row" href="/orgs/${escapeHtml(o.id)}">` +
-        `<span class="avatar avatar-sm avatar-square" aria-hidden="true">${escapeHtml(firstLetter(o.name))}</span>` +
-        `<span class="org-row-main"><span class="person-name">${escapeHtml(o.name)}` +
-        (o.status === 'suspended' ? ' <span class="tag tag-alert">Suspended</span>' : '') +
-        '</span>' +
-        `<span class="person-meta">${String(o.members)} ${o.members === 1 ? 'member' : 'members'}</span></span>` +
-        `<span class="role-badge role-${o.role}">${escapeHtml(ROLE_LABEL[o.role])}</span>` +
-        '</a></li>',
-    )
-    .join('');
+  const items = orgRows(orgs);
   return (
     (setup
       ? '<section class="section section-first" aria-labelledby="setup-heading">' +
@@ -151,7 +202,9 @@ export function organizationsSection(
       : '') +
     '</header>' +
     (orgs.length > 0
-      ? `<ul class="people card-list">${items}</ul>`
+      ? (hasTwins(orgs)
+          ? '<p class="card-note">Some of your organizations have the same name. Tell them apart by their ID, domains, services and the date they were created.</p>'
+          : '') + `<ul class="people card-list">${items}</ul>`
       : `<div class="card-body">${emptyState(
           'building',
           'You’re not in an organization yet',

@@ -106,16 +106,35 @@ export interface OrgSummary {
   status: 'active' | 'suspended';
   role: OrgRole;
   members: number;
+  /** What tells two organizations of the same name apart. Optional: older callers omit them. */
+  createdAt?: number;
+  joinedAt?: number;
+  kind?: 'customer' | 'internal';
+  internalService?: string | null;
+  /** Verified domains, alphabetical. */
+  domains?: string[];
+  /** 2earl services the organization uses (active enrolments). */
+  services?: string[];
+  requireFactor?: boolean;
+  sso?: boolean;
 }
 
-/** The organizations an account belongs to, with its role in each. */
+/** The organizations an account belongs to, with its role in each and what tells them apart. */
 export async function membershipsOf(db: D1Database, userId: string): Promise<OrgSummary[]> {
   const { results } = await db
     .prepare(
-      `SELECT o.id, o.name, o.status, m.role,
-              (SELECT COUNT(*) FROM org_members x WHERE x.org_id = o.id) AS members
+      `SELECT o.id, o.name, o.status, m.role, o.created_at, m.joined_at, o.kind, o.internal_service,
+              o.require_sso,
+              (SELECT COUNT(*) FROM org_members x WHERE x.org_id = o.id) AS members,
+              (SELECT group_concat(domain, ' ') FROM (SELECT domain FROM org_domains d
+                 WHERE d.org_id = o.id AND d.verified_at IS NOT NULL ORDER BY domain)) AS domains,
+              (SELECT group_concat(service, ' ') FROM (SELECT service FROM org_services s
+                 WHERE s.org_id = o.id AND s.status = 'active' ORDER BY service)) AS services,
+              coalesce((SELECT p.require_factor FROM org_policies p WHERE p.org_id = o.id), 0)
+                AS require_factor,
+              coalesce((SELECT q.enabled FROM org_saml q WHERE q.org_id = o.id), 0) AS saml
        FROM org_members m JOIN organizations o ON o.id = m.org_id
-       WHERE m.user_id = ? ORDER BY o.name COLLATE NOCASE, o.id`,
+       WHERE m.user_id = ? ORDER BY o.name COLLATE NOCASE, o.created_at, o.id`,
     )
     .bind(userId)
     .all<{
@@ -124,8 +143,31 @@ export async function membershipsOf(db: D1Database, userId: string): Promise<Org
       status: 'active' | 'suspended';
       role: OrgRole;
       members: number;
+      created_at: number;
+      joined_at: number;
+      kind: 'customer' | 'internal';
+      internal_service: string | null;
+      require_sso: number;
+      domains: string | null;
+      services: string | null;
+      require_factor: number;
+      saml: number;
     }>();
-  return results;
+  return results.map((r) => ({
+    id: r.id,
+    name: r.name,
+    status: r.status,
+    role: r.role,
+    members: r.members,
+    createdAt: r.created_at,
+    joinedAt: r.joined_at,
+    kind: r.kind,
+    internalService: r.internal_service,
+    domains: r.domains ? r.domains.split(' ') : [],
+    services: r.services ? r.services.split(' ') : [],
+    requireFactor: r.require_factor === 1,
+    sso: r.require_sso === 1 || r.saml === 1,
+  }));
 }
 
 export interface Organization {

@@ -146,6 +146,30 @@ describe('organizations', () => {
     expect(await (await get(ada, '/account')).text()).toContain('Acme Research');
   });
 
+  it('are listed with what tells two of the same name apart', async () => {
+    const ada = people.ada as Person;
+    const first = await createOrg(ada);
+    const second = await createOrg(ada);
+    await env.DB.prepare(
+      `INSERT INTO org_domains (org_id, domain, challenge, verified_at, created_at) VALUES (?, 'acme.example', 'c', ?, ?)`,
+    )
+      .bind(first, now, now)
+      .run();
+    await env.DB.prepare(
+      `INSERT INTO org_policies (org_id, require_factor, updated_at) VALUES (?, 1, ?)`,
+    )
+      .bind(second, now)
+      .run();
+    const list = await (await get(ada, '/account/orgs')).text();
+    expect(list).toContain('have the same name');
+    expect(list).toContain(`…${first.slice(-6)}`);
+    expect(list).toContain(`…${second.slice(-6)}`);
+    expect(list).toContain('org-id-twin');
+    expect(list).toContain('acme.example');
+    expect(list).toContain('Two-step sign-in required');
+    expect(list).toContain('Created <time');
+  });
+
   it('don’t exist for anyone outside them, and refuse cross-site changes', async () => {
     const orgId = await createOrg(people.ada as Person);
     const bob = people.bob as Person;
