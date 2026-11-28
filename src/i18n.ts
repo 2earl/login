@@ -278,6 +278,11 @@ function keep(key: string): boolean {
     /^[a-z0-9-]+(\.[a-z0-9_-]+)+$/.test(key) ||
     /^[\w.+-]+@[\w.-]+$/.test(key) ||
     /^(https?:\/\/|\/)\S*$/.test(key) ||
+    // Time zones (IANA names) and the names of 2earl's own apps.
+    /^(UTC|[A-Z][a-z]+(\/[A-Za-z_]+)+)$/.test(key) ||
+    /^(Emanet|Emanet Saha|Emanet Merkez|Emanet Kurumsal|2earl KYC|2earl MCP gateway|Prompt share)$/.test(
+      key,
+    ) ||
     /^(2earl|Google|SAML|SAML 2\.0|OpenID Connect|SCIM|MCP|OIDC|Okta|Microsoft Entra ID|JSON|CSV|API|<\d\/> \(HTTP-POST\)|<\d\/> TXT <\d\/>)$/.test(
       key,
     )

@@ -289,7 +289,7 @@ describe('staff roles', () => {
     const found = await (await get(owner, '/admin/users?q=BOB')).text();
     expect(found).toContain(bob.email);
     expect(found).not.toContain(ada.email);
-    expect(found).toContain('1 account found');
+    expect(found).toContain('1 account matching “BOB”');
   });
 });
 
@@ -299,7 +299,9 @@ describe('app roles for staff (DESIGN §4.32)', () => {
     await post(owner, '/admin/team', { action: 'grant', email: ada.email, role: 'support' });
     const page = await (await get(owner, '/admin/team')).text();
     expect(page).toContain('Roles in 2earl’s apps');
-    expect(page).toContain('Emanet: Merkez admin');
+    expect(page).toContain(
+      '<optgroup label="Emanet"><option value="emanet:staff_admin">Merkez admin</option>',
+    );
 
     const perms = async () =>
       [
