@@ -301,9 +301,11 @@ whether the user passed 2-step verification, so we cannot rely on Google for thi
   *a security key or another password manager*. A request for one provider puts only that
   provider's passkeys in `excludeCredentials` (Chrome refuses any new passkey once it holds an
   excluded one), and asks for this device (`client-device`) or a phone by QR code (`hybrid`)
-  when this browser can't save to that provider (Chrome on a Mac included: it saves to Google
-  Password Manager unless its own settings say otherwise, so the Apple passkey is made on the
-  iPhone and syncs to the Mac). A Google request also excludes passkeys without a provider:
+  when this browser can't save to that provider (in Chrome on a Mac the browser decides between
+  Google Password Manager and iCloud Keychain; the notice reports where it went). Adding needs
+  a second-factor proof from the last 5 minutes: without one the request goes to `/mfa` (a
+  passkey *sign-in*) and comes back to `/account/security?add=<provider>`, where `passkey.js`
+  picks the add up again. A Google request also excludes passkeys without a provider:
   almost all were made in Chrome. A provider that already holds one shows "added" instead of
   a button. The provider is read from the AAGUID at
   registration (a zero AAGUID from a platform authenticator falls back to the platform the

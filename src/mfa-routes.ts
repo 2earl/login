@@ -220,14 +220,15 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!isSameOrigin(c)) return c.json({ message: 'Forbidden.' }, 403);
     const session = signedIn(c);
     if (!session) return c.json({ message: 'Sign in again.' }, 401);
-    const redirect = changeCheck(session, deps.now(), '/account/security');
-    if (redirect) return c.json({ redirect });
-
     const body = await c.req
       .json<{ provider?: unknown; where?: unknown }>()
       .catch((): { provider?: unknown; where?: unknown } => ({}));
     const provider: RequestedProvider = isRequestedProvider(body.provider) ? body.provider : 'any';
     const where = body.where === 'here' || body.where === 'phone' ? body.where : null;
+    // Confirming it's you first (a passkey sign-in on /mfa) is not the add itself: the page
+    // comes back with ?add= and passkey.js picks up the add the person asked for.
+    const redirect = changeCheck(session, deps.now(), `/account/security?add=${provider}`);
+    if (redirect) return c.json({ redirect });
 
     const { rpID } = relyingParty(c.env);
     const passkeys = await listPasskeys(c.env.DB, session.user.id);
