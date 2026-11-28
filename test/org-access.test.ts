@@ -299,3 +299,39 @@ describe('groups the organization makes', () => {
     expect(await count('org_group_members')).toBe(0);
   });
 });
+
+describe('conditions on a role', () => {
+  it('are set on the form, shown, and refused when they make no sense', async () => {
+    const given = await post(ada, `/orgs/${orgId}/access/assign`, {
+      action: 'assign',
+      principal: `user:${dee.id}`,
+      role: 'emanet:partner_admin',
+      cond_aal2: 'on',
+      cond_day: ['1', '2', '3', '4', '5'],
+      cond_from: '08:00',
+      cond_to: '18:00',
+      cond_tz: 'Europe/Istanbul',
+    });
+    expect(given.status).toBe(303);
+    const row = await env.DB.prepare('SELECT condition FROM authz_assignments').first<{
+      condition: string;
+    }>();
+    expect(JSON.parse(row?.condition ?? '{}')).toEqual({
+      aal2Within: 900,
+      hours: { tz: 'Europe/Istanbul', from: '08:00', to: '18:00', days: [1, 2, 3, 4, 5] },
+    });
+    // Without the second factor in the context, the role doesn't count.
+    expect(await can(dee, 'emanet:integrations.manage')).toBe(false);
+    expect(await (await page(ada)).text()).toContain(
+      'Only when: second factor in the last 15 minutes',
+    );
+    const bad = await post(ada, `/orgs/${orgId}/access/assign`, {
+      action: 'assign',
+      principal: `user:${cy.id}`,
+      role: 'emanet:viewer',
+      cond_from: '18:00',
+      cond_to: '08:00',
+    });
+    expect(bad.status).toBe(400);
+  });
+});

@@ -1,3 +1,4 @@
+import { ZONES } from './authz/conditions';
 import { MAX_SERVICE_ACCOUNTS, type ServiceAccount } from './service-accounts';
 import type { CustomRole } from './authz/store';
 import {
@@ -538,6 +539,8 @@ export interface AccessAssignment {
   expiresAt: number | null;
   grantedAt: number;
   reason: string;
+  /** When the role counts, in words; '' for always. */
+  condition: string;
 }
 
 /** Roles in 2earl's apps: system and custom roles, and who holds which (DESIGN §4.32). */
@@ -603,6 +606,7 @@ export function orgAccessPage(params: {
             '<li class="admin-row"><div class="app-main">' +
             `<p class="app-name">${escapeHtml(a.principal)} <span class="tag tag-muted">${kindLabel[a.principalKind]}</span></p>` +
             `<p class="app-meta">${escapeHtml(a.roleName)} · since ${formatDate(a.grantedAt)}${a.expiresAt ? ` · until ${formatDate(a.expiresAt)}` : ''}${a.reason ? ` · ${escapeHtml(a.reason)}` : ''}</p>` +
+            (a.condition ? `<p class="app-meta">Only when: ${escapeHtml(a.condition)}</p>` : '') +
             '</div>' +
             (active && params.canAssign
               ? '<div class="row-actions">' +
@@ -637,6 +641,21 @@ export function orgAccessPage(params: {
             `<label class="field"><span>Role</span><select name="role" required>${roleOptions}</select></label>` +
             '<label class="field"><span>For how many days (empty: until taken back)</span><input name="days" type="number" min="1" max="365" inputmode="numeric"></label>' +
             '<label class="field"><span>Why (optional, kept with the role)</span><input name="reason" type="text" maxlength="300" autocomplete="off"></label>' +
+            '<details class="disclosure"><summary>Only when… (optional)</summary>' +
+            '<label class="confirm"><input type="checkbox" name="cond_aal2" value="on"><span>They verified a second factor in the last 15 minutes</span></label>' +
+            '<label class="confirm"><input type="checkbox" name="cond_managed" value="on"><span>Their account is one the organization manages</span></label>' +
+            '<label class="field"><span>From these networks (CIDR, one per line)</span><textarea name="cond_networks" rows="2" spellcheck="false"></textarea></label>' +
+            '<fieldset class="field"><legend>On these days and hours</legend>' +
+            ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+              .map(
+                (d, i) =>
+                  `<label class="confirm"><input type="checkbox" name="cond_day" value="${String((i + 1) % 7)}"><span>${d}</span></label>`,
+              )
+              .join('') +
+            '<label class="field"><span>From</span><input name="cond_from" type="time"></label>' +
+            '<label class="field"><span>To</span><input name="cond_to" type="time"></label>' +
+            `<label class="field"><span>Time zone</span><select name="cond_tz">${ZONES.map((z) => `<option value="${z}">${z}</option>`).join('')}</select></label>` +
+            '</fieldset></details>' +
             '<button class="button secondary" type="submit">Give role</button></form>'
           : '';
       const defineForm =

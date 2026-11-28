@@ -123,7 +123,10 @@ Roles given, and to whom: `{ "data": [{ "id", "service", "role", "principal": { 
 { "role": "emanet:viewer", "principal": { "type": "user", "id": "6b1c…" }, "days": 30, "reason": "Pilot" }
 ```
 
-`days` (1 to 365) and `reason` are optional. Answers `201` with the assignment; `409 duplicate`
+`days` (1 to 365), `reason` and `condition` are optional. `condition` limits when the role counts:
+`{ "aal2Within": 900, "managedOnly": true, "networks": ["192.0.2.0/24"], "hours": { "tz":
+"Europe/Istanbul", "from": "08:00", "to": "18:00", "days": [1, 2, 3, 4, 5] } }`, any of them
+(days: 0 is Sunday). Answers `201` with the assignment; `409 duplicate`
 if they already have it; `403 forbidden` for a role a key can't give; `400 unknown_principal`
 for someone who isn't a member, a group or a service account of the organization.
 

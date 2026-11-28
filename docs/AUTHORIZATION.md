@@ -35,7 +35,7 @@ permissions.
 ```ts
 interface Subject { type: 'user' | 'service_account'; id: string }
 interface Resource { type: string; id: string }
-interface Context { scopes?: string[] }   // the access token's scopes
+interface Context { scopes?: string[]; aal2At?: number | null; ip?: string | null }
 
 interface Authorization {
   check(q: { subject: Subject; action: string; orgId?: string; resource?: Resource; context?: Context }):
@@ -67,6 +67,9 @@ if (!permissions.includes('emanet:cases.write')) return forbidden();
   handler what to allow. Use `check` for a single action, `checkMany` for a list.
 - **Don't cache a decision** longer than the request it was made for. Answers are live: a person
   removed from a role loses it at the next call.
+- **Pass `aal2At` and `ip`** too (`context: { scopes, aal2At: props.aal2At, ip:
+  request.headers.get('CF-Connecting-IP') }`): roles an organization limited to a recent second
+  factor or to its networks count only when you do.
 - **Pass the token's scopes** when the request came with one. Then the answer is already limited
   to what the person let the app do. Without them, you get the person's full permissions: right
   for your own signed-in pages, wrong for an API call made by a third-party app.
