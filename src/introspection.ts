@@ -91,7 +91,8 @@ function basicCredentials(c: AppContext): { id: string; secret: string } | null 
   }
 }
 
-async function authenticate(c: AppContext, now: number): Promise<ResourceServer | null> {
+/** A resource server by its HTTP Basic credentials, or null (also used by AuthZEN, DESIGN §4.34). */
+export async function authenticate(c: AppContext, now: number): Promise<ResourceServer | null> {
   const credentials = basicCredentials(c);
   if (!credentials) return null;
   const row = await c.env.DB.prepare(
