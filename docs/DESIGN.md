@@ -1496,6 +1496,15 @@ scopes), the answer is already intersected with what those scopes allow (`scopeG
 service may only ask about its own permissions. The integration guide is
 [AUTHORIZATION.md](AUTHORIZATION.md).
 
+**Over HTTP** (phase 13e, `src/authz/authzen.ts`): the same questions as OpenID AuthZEN
+Authorization API 1.0, for apps without a Service Binding: `POST /access/v1/evaluation`,
+`/access/v1/evaluations` (defaults, `evaluations_semantic`), `/access/v1/search/subject`, and
+`/.well-known/authzen-configuration`. Authenticated with a resource server's credentials (HTTP
+Basic, as for introspection); a resource server asks only about its own service. `action.name` is
+a permission; the organization is a `resource` of type `organization`, or
+`resource.properties.organization` for one of its objects; `{ "type": "platform" }` asks about
+staff. Off until the owner turns it on (`/admin/apps`); rate-limited per address.
+
 ## 5. Protocol surface
 
 ### 5.1 Endpoints

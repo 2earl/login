@@ -36,6 +36,7 @@ import { allResources, serviceForResource, systemRole } from './services';
 import { isStepUpFresh } from './mfa';
 import { setSignupMode, signupMode } from './settings';
 import { clientScopePolicy, setClientScopePolicy } from './authz/client-policy';
+import { authzenEnabled, setAuthzenEnabled } from './authz/authzen';
 import { authorizationServer } from './oauth';
 import { notFoundPage } from './pages';
 import type { Session } from './sessions';
@@ -87,6 +88,8 @@ const NOTICES: Record<string, string> = {
   scope_policy_enforce:
     'First-party permissions are enforced: other apps asking for them are refused.',
   scope_policy_report: 'First-party permissions are reported, not refused.',
+  authzen_on: 'The authorization API is on at /access/v1 for resource servers.',
+  authzen_off: 'The authorization API over HTTP is off.',
   signup_open: 'Sign-up is open. Anyone can create an account.',
   signup_invite: 'Sign-up is closed. New accounts need an invitation.',
   org_suspended: 'Organization suspended.',
@@ -484,6 +487,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       .bind(deps.now() - 7 * 24 * 60 * 60)
       .all<{ client_id: string; scope: string | null; count: number }>();
     return adminAppsPage({
+      authzen: await authzenEnabled(c.env.DB),
       scopePolicy: {
         mode: await clientScopePolicy(c.env.DB),
         reports: reports.map((r) => ({
@@ -1039,6 +1043,12 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           .run();
         await record(c, session, 'admin.client_deleted', { client: clientId });
         return c.redirect('/admin/apps?done=unregistered', 303);
+      }
+      case 'authzen': {
+        const on = field('on') === '1';
+        await setAuthzenEnabled(c.env.DB, now, on);
+        await record(c, session, 'admin.authzen_changed', { on });
+        return c.redirect(`/admin/apps?done=authzen_${on ? 'on' : 'off'}`, 303);
       }
       case 'scope_policy': {
         const mode = field('mode');

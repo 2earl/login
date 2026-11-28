@@ -18,6 +18,7 @@ import { DpopError, dpopOf, verifyDpopProof, withDpop } from './dpop';
 import { pushedRequestUrl, registerParRoute } from './par';
 import { membershipsOf, ownershipPlan } from './orgs';
 import { audit } from './audit';
+import { registerAuthzen } from './authz/authzen';
 import {
   CLIENT_CREDENTIALS,
   clientCredentialsResponse,
@@ -1386,6 +1387,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     return dpopOf(exchangeEnv)?.accessTokenBound ? asDpopTokenType(response) : response;
   });
   registerIntrospection(app, deps);
+  registerAuthzen(app, deps);
   registerParRoute(app, deps);
   registerDeviceRoutes(app, deps);
   app.all('/oauth/*', (c) => authorizationServer(c.env).fetch(c.req.raw, c.env, workerCtx(c)));

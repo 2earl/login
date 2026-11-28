@@ -668,6 +668,8 @@ export function adminAppsPage(
     resources?: { resource: string; label: string }[];
     /** Just-created credentials: the only time the secret is shown. */
     created?: { id: string; secret: string } | undefined;
+    /** Whether the AuthZEN API over HTTP is on (DESIGN §4.34). */
+    authzen?: boolean;
     /** Which client may ask for which scope (DESIGN §4.32). */
     scopePolicy?: {
       mode: 'report' | 'enforce';
@@ -774,6 +776,13 @@ export function adminAppsPage(
       '<h2 id="rs-heading">Resource servers</h2>' +
       '<p class="section-text">Credentials for a service that checks tokens at <code>/oauth/introspect</code> (RFC 7662) instead of a Service Binding. Each sees only tokens issued for its own resource.</p>' +
       resourceServers +
+      '<h3>Authorization API over HTTP</h3>' +
+      `<p class="section-text">With these credentials a resource server can also ask what someone may do in its own service (OpenID AuthZEN, <code>/access/v1</code>). ${params.authzen ? '<strong>On.</strong>' : '<strong>Off.</strong>'}</p>` +
+      actionForm(
+        '/admin/apps',
+        { action: 'authzen', on: params.authzen ? '0' : '1' },
+        params.authzen ? 'Turn off' : 'Turn on',
+      ) +
       '</section>',
     params,
   );
@@ -845,6 +854,7 @@ const EVENT_LABEL: Record<AuditEvent, string> = {
   'org.support_access_granted': '2earl staff let in to help',
   'org.support_access_ended': 'Help access ended',
   'admin.support_access_used': 'Staff helped in an organization',
+  'admin.authzen_changed': 'Authorization API over HTTP switched',
   'account.exported': 'Data downloaded',
   'account.deletion_started': 'Account deletion started',
   'account.deletion_stopped': 'Account deletion stopped',

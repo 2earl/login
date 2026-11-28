@@ -95,6 +95,19 @@ login lets only members through, shows the organization on the consent page, and
 `props.org`; the grant ends when the person leaves. Use `props.org` as the `orgId` of your
 `permissionsOf` calls for such tokens.
 
+### Without a Service Binding
+
+Ask the owner for resource-server credentials (`/admin/apps`) and to turn on the authorization
+API over HTTP. Then `POST https://login.2earl.com/access/v1/evaluation` with HTTP Basic:
+
+```json
+{ "subject": { "type": "user", "id": "…" }, "action": { "name": "emanet:cases.write" },
+  "resource": { "type": "organization", "id": "org_…" }, "context": { "aal2At": 1764300000 } }
+```
+
+The answer is `{ "decision": true }` or `false`. Batches at `/access/v1/evaluations`, who holds
+a permission at `/access/v1/search/subject` (OpenID AuthZEN Authorization API 1.0).
+
 ## 5. Testing
 
 Stub the binding in `@cloudflare/vitest-plugin` with an `Authorization` entrypoint that returns
