@@ -2295,5 +2295,178 @@ export const tr: Catalog = {
     'Nothing: they may do nothing in this app.': 'Hiçbir şey: bu uygulamada hiçbir şey yapamazlar.',
     'Access review and why someone may do something':
       'Erişim incelemesi ve birinin neden bir şeyi yapabildiği',
+    // Admin overview, navigation and the redesigned admin and organization pages.
+    People: 'Kişiler',
+    Customers: 'Müşteriler',
+    Platform: 'Platform',
+    Owners: 'Sahipler',
+    Admins: 'Yöneticiler',
+    Auditors: 'Denetçiler',
+    'What needs you now, and 2earl at a glance.': 'Şu an sizi bekleyenler ve bir bakışta 2earl.',
+    'Needs attention': 'İlgilenilmesi gerekenler',
+    'First-party permissions are only reported: enforce them when only strangers are listed':
+      'Birinci taraf izinleri yalnızca raporlanıyor: listede yalnızca yabancılar kaldığında zorunlu kılın',
+    'First-party permissions are only reported ({0} reports this week): enforce them when only strangers are listed':
+      'Birinci taraf izinleri yalnızca raporlanıyor (bu hafta {0} rapor): listede yalnızca yabancılar kaldığında zorunlu kılın',
+    '{0} setup invitation is waiting': '{0} kurulum daveti bekliyor',
+    '{0} setup invitations are waiting': '{0} kurulum daveti bekliyor',
+    'Customer organizations': 'Müşteri kurumlar',
+    '2earl’s apps': '2earl’ın uygulamaları',
+    '{0} customer': '{0} müşteri',
+    '{0} customers': '{0} müşteri',
+    '{0} suspended': '{0} askıda',
+    'No team yet': 'Henüz ekip yok',
+    'Its team': 'Ekibi',
+    'By invitation': 'Davetle',
+    Reporting: 'Raporlanıyor',
+    'Latest in the security log': 'Güvenlik kaydında son olanlar',
+    'App team created': 'Uygulama ekibi oluşturuldu',
+    'The whole log': 'Kaydın tamamı',
+    'Everyone with a 2earl account. Signing someone out ends their sessions and disconnects their apps; suspending also stops them signing in again.':
+      '2earl hesabı olan herkes. Birinin oturumunu kapatmak oturumlarını sonlandırır ve uygulamalarının bağlantısını keser; askıya almak ayrıca yeniden giriş yapmasını da engeller.',
+    '{0} account': '{0} hesap',
+    '{0} accounts': '{0} hesap',
+    'Signs in with {0}': 'Giriş yöntemi: {0}',
+    'Second factor on': 'İkinci doğrulama adımı açık',
+    'Last sign-in {0} UTC': 'Son giriş {0} UTC',
+    'its own pages': 'kendi sayfalarında',
+    'You: change your account on <0>its own pages</0>.':
+      'Siz: hesabınızı <0>kendi sayfalarında</0> değiştirin.',
+    'Every company or institution that uses 2earl’s apps is one organization. Suspending one freezes it: members can only leave, and the apps stop seeing it.':
+      '2earl uygulamalarını kullanan her şirket ya da kurum bir kurumdur. Bir kurumu askıya almak onu dondurur: üyeler yalnızca ayrılabilir ve uygulamalar onu artık görmez.',
+    'The person you invite signs in with that address (or creates an account with it), names the organization and becomes its owner. Then turn on the apps it has an agreement for.':
+      'Davet ettiğiniz kişi o adresle giriş yapar (ya da onunla hesap oluşturur), kuruma ad verir ve sahibi olur. Ardından kurumun sözleşmesi olan uygulamaları açın.',
+    'Email address of its future owner': 'Gelecekteki sahibinin e-posta adresi',
+    'Make one yourself instead': 'Bunun yerine kendiniz oluşturun',
+    'Owners: {0}': 'Sahipler: {0}',
+    'No domains': 'Alan adı yok',
+    Open: 'Aç',
+    More: 'Daha fazla',
+    '{0} waiting': '{0} bekliyor',
+    'App teams': 'Uygulama ekipleri',
+    'Each app can have one team: an organization whose members are the app’s staff. Its owners invite people and give them the app’s roles there, without making them 2earl staff.':
+      'Her uygulamanın bir ekibi olabilir: üyeleri uygulamanın çalışanları olan bir kurum. Sahipleri kişileri davet eder ve onları 2earl personeli yapmadan orada uygulamanın rollerini verir.',
+    'No team': 'Ekip yok',
+    'Its staff are 2earl staff with roles given on Staff.':
+      'Çalışanları, Ekip sayfasında rol verilmiş 2earl personelidir.',
+    'Make the team': 'Ekibi oluştur',
+    '{0} team': '{0} ekibi',
+    '{0} (suspended)': '{0} (askıda)',
+    '{0} (owner)': '{0} (sahip)',
+    'Opening this page shows in the organization’s activity as 2earl staff (not who).':
+      'Bu sayfayı açmak, kurumun etkinliğinde 2earl personeli olarak görünür (kim olduğu değil).',
+    'Turn an app on once the agreement with the organization is in place. While it’s on, the organization’s people have the app’s roles; suspended, they have none until you resume it.':
+      'Kurumla sözleşme yapıldığında bir uygulamayı açın. Açıkken kurumun kişileri uygulamanın rollerine sahiptir; askıdayken siz devam ettirene kadar hiçbirine sahip değildir.',
+    'In use': 'Kullanımda',
+    'Turn off…': 'Kapat…',
+    'Turn off': 'Kapat',
+    'This is {0}’s team: its members are the app’s staff. Its owners and admins give them the app’s roles on the organization’s <0>Roles in apps</0> page. A team is never a customer.':
+      'Bu, {0} ekibidir: üyeleri uygulamanın çalışanlarıdır. Sahipleri ve yöneticileri onlara uygulamanın rollerini kurumun <0>Uygulamalardaki roller</0> sayfasında verir. Bir ekip asla müşteri değildir.',
+    'Whether anyone can make a 2earl account, or only the people you invite.':
+      'Herkesin mi, yoksa yalnızca davet ettiğiniz kişilerin mi 2earl hesabı oluşturabileceği.',
+    'Who can create an account': 'Kimler hesap oluşturabilir',
+    'New accounts need an invitation below. Accounts that already exist keep working.':
+      'Yeni hesaplar için aşağıdan davet gerekir. Var olan hesaplar çalışmaya devam eder.',
+    'Open sign-up to everyone': 'Kaydı herkese aç',
+    'Email address to invite': 'Davet edilecek e-posta adresi',
+    'A Google address is pinned to that Google account at its first sign-in. Withdrawing an invitation doesn’t sign anyone out; suspend the user for that.':
+      'Bir Google adresi ilk girişte o Google hesabına bağlanır. Daveti geri çekmek kimsenin oturumunu kapatmaz; bunun için kullanıcıyı askıya alın.',
+    'Verify an app': 'Bir uygulamayı doğrula',
+    'Register an app': 'Bir uygulama kaydet',
+    'First-party permissions': 'Birinci taraf izinleri',
+    '<0>Reporting</0> Each 2earl app’s own sign-in permission is for that app only. Nothing is refused yet; apps that would be are listed below. Enforce once only strangers are listed.':
+      '<0>Raporlanıyor</0> Her 2earl uygulamasının kendi giriş izni yalnızca o uygulama içindir. Henüz hiçbir şey reddedilmiyor; reddedilecek uygulamalar aşağıda listelenir. Listede yalnızca yabancılar kaldığında zorunlu kılın.',
+    'No app asked for another app’s permissions in the last 7 days.':
+      'Son 7 günde hiçbir uygulama başka bir uygulamanın izinlerini istemedi.',
+    Enforce: 'Zorunlu kıl',
+    'Create resource server credentials': 'Kaynak sunucusu kimlik bilgileri oluştur',
+    'Authorization API over HTTP': 'HTTP üzerinden yetkilendirme API’si',
+    'Off.': 'Kapalı.',
+    'With these credentials a resource server can also ask what someone may do in its own service (OpenID AuthZEN, <0/>). <1>Off.</1>':
+      'Bu kimlik bilgileriyle bir kaynak sunucusu, birinin kendi hizmetinde neler yapabileceğini de sorabilir (OpenID AuthZEN, <0/>). <1>Kapalı.</1>',
+    'Sign-ins, changes to accounts and organizations, and what staff did. Kept for 90 days.':
+      'Girişler, hesaplarda ve kurumlarda yapılan değişiklikler ve personelin yaptıkları. 90 gün saklanır.',
+    'The latest {0} of at most {1} events, times in UTC':
+      'En fazla {1} olaydan son {0} tanesi, saatler UTC',
+    org: 'kurum',
+    kind: 'tür',
+    service: 'hizmet',
+    method: 'yöntem',
+    'Who runs 2earl with you. Only you, the owner, change who is staff; staff need a second factor. An app’s own staff can instead be members of its team (Organizations → App teams).':
+      '2earl’ı sizinle birlikte yönetenler. Kimin personel olduğunu yalnızca siz, sahip olarak, değiştirirsiniz; personelin ikinci doğrulama adımı olmalıdır. Bir uygulamanın kendi çalışanları bunun yerine o uygulamanın ekibine üye olabilir (Kurumlar → Uygulama ekipleri).',
+    'Runs 2earl: users, sign-up, organizations and their apps, registered apps. Can’t change who is staff or act on other staff.':
+      '2earl’ı yönetir: kullanıcılar, kayıt, kurumlar ve uygulamaları, kayıtlı uygulamalar. Kimin personel olduğunu değiştiremez ve diğer personel üzerinde işlem yapamaz.',
+    'Helps people and organizations: sees users, organizations and the security log, signs a person out everywhere, sends a waiting invitation again.':
+      'Kişilere ve kurumlara yardım eder: kullanıcıları, kurumları ve güvenlik kaydını görür, bir kişinin her yerdeki oturumunu kapatır, bekleyen bir daveti yeniden gönderir.',
+    'Admins and support get each app’s default staff role. Give more here, for one app. A role ends when it runs out, when you take it back, or when the person leaves staff.':
+      'Yöneticiler ve destek, her uygulamanın varsayılan personel rolünü alır. Buradan tek bir uygulama için daha fazlasını verin. Bir rol süresi dolduğunda, siz geri aldığınızda ya da kişi personellikten ayrıldığında sona erer.',
+    'Give an app role': 'Uygulama rolü ver',
+    'What each role allows': 'Her rolün izin verdikleri',
+    'What your people may do in the 2earl apps your organization uses. Give more to people, groups or service accounts, for good or for some days; you can give only what you hold yourself.':
+      'Kişilerinizin, kurumunuzun kullandığı 2earl uygulamalarında neler yapabileceği. Kişilere, gruplara ya da hizmet hesaplarına kalıcı olarak ya da birkaç günlüğüne daha fazlasını verin; yalnızca kendinizde olanı verebilirsiniz.',
+    'Access review and “why can they?”': 'Erişim incelemesi ve “neden yapabiliyorlar?”',
+    '{0} role given': '{0} rol verildi',
+    '{0} roles given': '{0} rol verildi',
+    'Everyone starts with what their role in the organization gives; roles given here add to it.':
+      'Herkes, kurumdaki rolünün verdikleriyle başlar; burada verilen roller buna eklenir.',
+    'Nobody has been given a role here yet: everyone has what their role in the organization gives.':
+      'Burada henüz kimseye rol verilmedi: herkes kurumdaki rolünün verdiklerine sahip.',
+    'Give a role in {0}': '{0} içinde rol ver',
+    '{0}’s roles and what they allow': '{0} rolleri ve izin verdikleri',
+    'Create a role for {0}': '{0} için rol oluştur',
+    Mon: 'Pzt',
+    Tue: 'Sal',
+    Wed: 'Çar',
+    Thu: 'Per',
+    Fri: 'Cum',
+    Sat: 'Cmt',
+    Sun: 'Paz',
+    '{0}: roles in apps': '{0}: uygulamalardaki roller',
+    '{0}: access review': '{0}: erişim incelemesi',
+    'HR sync': 'İK eşitlemesi',
+    'Onboarding backend': 'İşe alım arka ucu',
+    'For your own servers that call a 2earl service, such as KYC’s API. A server gets a 15-minute access token at <0/> with <1/>, its client ID, and its secret or a JWT signed with its own key. It acts for the organization, never for a person, and can do only what you tick here.':
+      'Bir 2earl hizmetini çağıran kendi sunucularınız için, örneğin KYC’nin API’si. Bir sunucu, <0/> adresinden <1/> ile, istemci kimliği ve gizli anahtarı ya da kendi anahtarıyla imzalanmış bir JWT ile 15 dakikalık bir erişim belirteci alır. Bir kişi adına değil, her zaman kurum adına hareket eder ve yalnızca burada işaretlediklerinizi yapabilir.',
+    'Public keys (optional): a JWK set for signed JWTs instead of a secret':
+      'Açık anahtarlar (isteğe bağlı): gizli anahtar yerine imzalı JWT’ler için bir JWK kümesi',
+    'Up to 20 accounts, each for one service. Deleting one ends its tokens within a minute.':
+      'Her biri tek bir hizmet için en fazla 20 hesap. Birini silmek belirteçlerini bir dakika içinde sonlandırır.',
+    '{0} stops using {1}: its people lose every permission there at once. Their roles stay, and count again if you turn it back on.':
+      '{0}, {1} kullanımını bırakır: kişileri oradaki tüm izinlerini hemen kaybeder. Rolleri kalır ve uygulamayı yeniden açarsanız tekrar geçerli olur.',
+    'Any other app asking for one is refused.': 'Bunu isteyen başka her uygulama reddedilir.',
+    'Nothing is refused yet; apps that would be are listed below. Enforce once only strangers are listed.':
+      'Henüz hiçbir şey reddedilmiyor; reddedilecek uygulamalar aşağıda listelenir. Listede yalnızca yabancılar kaldığında zorunlu kılın.',
+    '<0>Enforced</0> Each 2earl app’s own sign-in permission is for that app only. Any other app asking for one is refused.':
+      '<0>Zorunlu</0> Her 2earl uygulamasının kendi giriş izni yalnızca o uygulama içindir. Bunu isteyen başka her uygulama reddedilir.',
+    Anyone: 'Herkes',
+    Enforced: 'Zorunlu',
+    'Anyone can create an account with Google or an email code. Invitations below aren’t checked.':
+      'Herkes Google ya da bir e-posta koduyla hesap oluşturabilir. Aşağıdaki davetlere bakılmaz.',
+    'Everyone with a 2earl account. Signing someone out ends their sessions and disconnects their apps; they can sign in again at once. Admins suspend and delete accounts.':
+      '2earl hesabı olan herkes. Birinin oturumunu kapatmak oturumlarını sonlandırır ve uygulamalarının bağlantısını keser; hemen yeniden giriş yapabilir. Hesapları yöneticiler askıya alır ve siler.',
+    'Never signed in': 'Hiç giriş yapmadı',
+    'No events.': 'Olay yok.',
+    'No invitations.': 'Davet yok.',
+    'No organizations yet. Invite the first one above.':
+      'Henüz kurum yok. İlkini yukarıdan davet edin.',
+    'No owner': 'Sahibi yok',
+    'No second factor': 'İkinci doğrulama adımı yok',
+    'Not signed in yet': 'Henüz giriş yapmadı',
+    'Not used': 'Kullanılmıyor',
+    'Nothing needs attention.': 'İlgilenilmesi gereken bir şey yok.',
+    'Owners and admins of 2earl invite organizations. You can send one that is still waiting again.':
+      'Kurumları 2earl’ın sahipleri ve yöneticileri davet eder. Hâlâ bekleyen bir daveti yeniden gönderebilirsiniz.',
+    'Security rules set': 'Güvenlik kuralları belirlendi',
+    'Setup invitations': 'Kurulum davetleri',
+    'Setup invitations {0}': 'Kurulum davetleri {0}',
+    'Until taken back': 'Geri alınana kadar',
+    'Until {0}': '{0} tarihine kadar',
+    'Uses no app yet': 'Henüz hiçbir uygulamayı kullanmıyor',
+    'You are <0>{0}</0>': 'Rolünüz: <0>{0}</0>',
+    '{0} loses the admin area and every app role given as staff. They keep their account and are told by email.':
+      '{0}, yönetim alanını ve personel olarak verilen tüm uygulama rollerini kaybeder. Hesabı kalır ve e-postayla bilgilendirilir.',
+    'Turn on {0}': '{0} uygulamasını aç',
+    'Make a group': 'Grup oluştur',
+    '{0} open invitation': '{0} açık davet',
   },
 };

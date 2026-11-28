@@ -68,3 +68,22 @@ export function navFor(path: string): NavKey {
   }
   return 'overview';
 }
+
+/** The admin area's own navigation (DESIGN §4.6): who may see each entry is `staffCan`'s. */
+export type AdminNavKey = 'overview' | 'users' | 'orgs' | 'invitations' | 'apps' | 'log' | 'team';
+
+export const ADMIN_NAV: { key: AdminNavKey; label: string; href: string; group: string }[] = [
+  { key: 'overview', label: 'Overview', href: '/admin', group: '' },
+  { key: 'users', label: 'Users', href: '/admin/users', group: 'People' },
+  { key: 'team', label: 'Staff', href: '/admin/team', group: 'People' },
+  { key: 'orgs', label: 'Organizations', href: '/admin/orgs', group: 'Customers' },
+  { key: 'invitations', label: 'Sign-up', href: '/admin/invitations', group: 'Platform' },
+  { key: 'apps', label: 'Apps', href: '/admin/apps', group: 'Platform' },
+  { key: 'log', label: 'Security log', href: '/admin/log', group: 'Platform' },
+];
+
+/** Which admin entry a path belongs to. */
+export function adminNavFor(path: string): AdminNavKey {
+  const found = ADMIN_NAV.find((item) => item.href !== '/admin' && path.startsWith(item.href));
+  return found?.key ?? 'overview';
+}
