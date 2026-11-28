@@ -2796,5 +2796,22 @@ export const tr: Catalog = {
     'Signing in with a passkey is turned off for now.': 'Geçiş anahtarıyla giriş şimdilik kapalı.',
     'Whether anyone can create a 2earl account, or only the people you invite.':
       'Herkesin mi, yoksa yalnızca davet ettiğiniz kişilerin mi 2earl hesabı oluşturabileceği.',
+    'Opening this page is in the security log, with your name.':
+      'Bu sayfayı açmanız, adınızla birlikte güvenlik kaydına geçer.',
+    '{0} of 10 recovery codes left.': '10 kurtarma kodundan {0} tanesi kaldı.',
+    'Unknown device': 'Bilinmeyen cihaz',
+    'Last seen {0} UTC': 'Son görülme {0} UTC',
+    'Signed in {0}': '{0} tarihinde giriş yaptı',
+    'No connected apps.': 'Bağlı uygulama yok.',
+    'Recent security events': 'Son güvenlik olayları',
+    'Account opened by staff': 'Hesap personel tarafından açıldı',
+    target: 'hedef',
+    'Not in an organization.': 'Bir kurumda değil.',
+    'No way to sign in: only single sign-on or a passkey.':
+      'Giriş yolu yok: yalnızca çoklu oturum açma ya da geçiş anahtarı.',
+    'No second factor.': 'İkinci doğrulama adımı yok.',
+    'Signed in nowhere.': 'Hiçbir yerde oturum açık değil.',
+    'Nothing in the last 90 days.': 'Son 90 günde bir şey yok.',
+    'Last used {0} UTC': 'Son kullanım {0} UTC',
   },
 };

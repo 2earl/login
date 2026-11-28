@@ -8,6 +8,7 @@ import {
   adminAppsPage,
   adminInvitationsPage,
   adminSignInPage,
+  adminUserPage,
   type AdminSignInMethod,
   adminLogPage,
   adminNeedsFactorPage,
@@ -45,7 +46,7 @@ import {
 } from './customers';
 import { createResourceServer, deleteResourceServer, listResourceServers } from './introspection';
 import { allResources, serviceForResource, systemRole } from './services';
-import { isStepUpFresh } from './mfa';
+import { isStepUpFresh, listFactors, remainingRecoveryCodes } from './mfa';
 import { randomToken } from './crypto';
 import { setSignupMode, signupMode } from './settings';
 import { adminGuidePage } from './guide';
@@ -61,7 +62,7 @@ import { clientScopePolicy, setClientScopePolicy } from './authz/client-policy';
 import { authzenEnabled, setAuthzenEnabled } from './authz/authzen';
 import { authorizationServer } from './oauth';
 import { notFoundPage } from './pages';
-import type { Session } from './sessions';
+import { listSessions, type Session } from './sessions';
 import { tellNewOwners } from './sign-in';
 import { deleteOrganization } from './orgs';
 import { ssoOnSql } from './managed';
@@ -396,6 +397,105 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         pending: await pendingNotices(c.env.DB),
         query,
         ...flash(c, who.role),
+      }),
+    );
+  });
+
+  // One account, for helping its person (DESIGN §4.29). Opening it is in the security log.
+  app.get('/admin/users/:id', async (c) => {
+    const who = await staff(c);
+    if (who instanceof Response) return who;
+    const id = c.req.param('id');
+    const user = (await listUsers(c, id)).find((u) => u.id === id);
+    if (!user) return c.html(notFoundPage(), 404);
+    const db = c.env.DB;
+    const now = deps.now();
+    const [orgRows, identities, factors, recovery, devices, grants, events] = await Promise.all([
+      db
+        .prepare(
+          `SELECT o.id AS orgId, o.name, m.role, o.internal_service AS team FROM org_members m
+           JOIN organizations o ON o.id = m.org_id WHERE m.user_id = ? ORDER BY o.name`,
+        )
+        .bind(id)
+        .all<{ orgId: string; name: string; role: string; team: string | null }>(),
+      db
+        .prepare(
+          'SELECT provider, email, last_login_at FROM identities WHERE user_id = ? ORDER BY created_at',
+        )
+        .bind(id)
+        .all<{ provider: string; email: string | null; last_login_at: number }>(),
+      listFactors(db, id),
+      remainingRecoveryCodes(db, id),
+      listSessions(db, c.env.SESSION_PEPPER, now, id, ''),
+      oauth(c)
+        .listUserGrants(id)
+        .then((r) => r.items)
+        .catch(() => []),
+      db
+        .prepare(
+          `SELECT at, event, client_id, ip_prefix, detail FROM audit_events
+           WHERE actor_user_id = ?1 OR json_extract(detail, '$.target') = ?1
+           ORDER BY at DESC LIMIT 25`,
+        )
+        .bind(id)
+        .all<{
+          at: number;
+          event: string;
+          client_id: string | null;
+          ip_prefix: string | null;
+          detail: string | null;
+        }>(),
+    ]);
+    const apps = await Promise.all(
+      grants.map(async (g) => {
+        let name = 'Unknown app';
+        try {
+          name = (await oauth(c).lookupClient(g.clientId))?.clientName ?? name;
+        } catch {
+          // A client document that can't be fetched now: still listed.
+        }
+        let domain: string | null;
+        try {
+          domain = g.clientId.startsWith('https://') ? new URL(g.clientId).host : null;
+        } catch {
+          domain = null;
+        }
+        return { name, domain, allowedAt: g.createdAt };
+      }),
+    );
+    await record(c, who.session, 'admin.user_viewed', { target: id });
+    return c.html(
+      adminUserPage({
+        ...flash(c, who.role),
+        user,
+        orgs: orgRows.results,
+        identities: identities.results.map((i) => ({
+          provider: i.provider,
+          email: i.email,
+          lastLoginAt: i.last_login_at,
+        })),
+        factors: factors.map((f) => ({
+          kind: f.kind,
+          label: f.label,
+          createdAt: f.createdAt,
+          lastUsedAt: f.lastUsedAt,
+        })),
+        recoveryLeft: recovery,
+        devices: devices.map((d) => ({
+          device: d.device,
+          lastSeenAt: d.lastSeenAt,
+          createdAt: d.createdAt,
+          method: d.method,
+        })),
+        apps,
+        events: events.results.map((e) => ({
+          at: e.at,
+          event: e.event,
+          account: null,
+          clientId: e.client_id,
+          ipPrefix: e.ip_prefix,
+          detail: e.detail,
+        })),
       }),
     );
   });

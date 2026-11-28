@@ -3,7 +3,6 @@ import {
   CimdFetchError,
   authorizationErrorRedirect,
   type AuthRequest,
-  type OAuthHelpers,
 } from '@cloudflare/workers-oauth-provider';
 import { Hono } from 'hono';
 import type { JWTVerifyGetKey } from 'jose';
@@ -69,7 +68,6 @@ import {
   notFoundPage,
   serverErrorPage,
   signInPage,
-  type ConnectedApp,
   type Message,
 } from './pages';
 import {
@@ -88,6 +86,7 @@ import {
 import { safeReturnTo } from './return-to';
 import { CONSENT_CSP, applySecurityHeaders } from './security-headers';
 import { deleteSession, getSession, listSessions, type Session } from './sessions';
+import { connectedApps } from './connected-apps';
 import { enabledMethods, isMethodOn } from './sign-in-methods';
 import { accountGuidePage } from './guide';
 import { registerEmailRoutes, sendCode } from './email-routes';
@@ -298,36 +297,6 @@ function authorizeError(c: AppContext, error: unknown): Response {
     return c.html(messagePage(MESSAGES.appUnverifiable, 'Connection stopped'), 400);
   }
   throw error;
-}
-
-async function connectedApps(oauth: OAuthHelpers, userId: string): Promise<ConnectedApp[]> {
-  const { items } = await oauth.listUserGrants(userId);
-  return Promise.all(
-    items.map(async (grant) => {
-      let name = 'Unknown app';
-      try {
-        name = (await oauth.lookupClient(grant.clientId))?.clientName ?? name;
-      } catch {
-        // A CIMD document that can't be fetched right now: still list the grant so it can be
-        // disconnected.
-      }
-      let domain: string | null = null;
-      if (grant.clientId.startsWith('https://')) {
-        try {
-          domain = new URL(grant.clientId).host;
-        } catch {
-          domain = null;
-        }
-      }
-      return {
-        grantId: grant.id,
-        name,
-        domain,
-        scopes: grant.scope.map(scopeLabel),
-        allowedAt: grant.createdAt,
-      };
-    }),
-  );
 }
 
 export function createApp(deps: Deps): Hono<AppEnv> {

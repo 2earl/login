@@ -238,9 +238,10 @@ function moreMenu(inner: string): string {
     : '';
 }
 
-function userRow(user: AdminUser, viewer: StaffRole): string {
+function userRow(user: AdminUser, viewer: StaffRole, link = true): string {
   const who = escapeHtml(user.email ?? user.id);
-  const title = user.name ? escapeHtml(user.name) : who;
+  const name = user.name ? escapeHtml(user.name) : who;
+  const title = link ? `<a href="/admin/users/${escapeHtml(user.id)}">${name}</a>` : name;
   const methods = user.methods.map((m) => (m === 'google' ? 'Google' : 'email code')).join(' and ');
   const badges =
     (user.staff ? chip(STAFF_LABEL[user.staff], 'brand') : '') +
@@ -303,6 +304,128 @@ function userRow(user: AdminUser, viewer: StaffRole): string {
     '</div>' +
     actions +
     '</li>'
+  );
+}
+
+/** Everything about one account that staff need to help its person (DESIGN §4.29). */
+export interface AdminUserDetail {
+  user: AdminUser;
+  orgs: { orgId: string; name: string; role: string; team: string | null }[];
+  identities: { provider: string; email: string | null; lastLoginAt: number }[];
+  factors: { kind: string; label: string; createdAt: number; lastUsedAt: number | null }[];
+  recoveryLeft: number;
+  devices: {
+    device: string | null;
+    lastSeenAt: number;
+    createdAt: number;
+    method: string | null;
+  }[];
+  apps: { name: string; domain: string | null; allowedAt: number }[];
+  events: AdminLogEvent[];
+}
+
+const ORG_ROLE_NAME: Record<string, string> = {
+  owner: 'Owner',
+  admin: 'Admin',
+  member: 'Member',
+  auditor: 'Auditor',
+};
+
+export function adminUserPage(params: AdminView & AdminUserDetail): string {
+  const { user } = params;
+  const list = (items: string[], empty: string) =>
+    items.length
+      ? `<ul class="admin-list">${items.join('')}</ul>`
+      : `<p class="empty">${escapeHtml(empty)}</p>`;
+  const row = (main: string, sub: string, aside = '') =>
+    `<li class="admin-row"><div class="app-main"><p class="app-name">${main}</p>${sub ? `<p class="app-sub">${sub}</p>` : ''}</div>${aside}</li>`;
+  const section = (id: string, title: string, count: number | null, body: string) =>
+    `<section class="section" aria-labelledby="${id}-heading"><h2 id="${id}-heading">${escapeHtml(title)}${count === null ? '' : ` <span class="count">${String(count)}</span>`}</h2>${body}</section>`;
+
+  const orgs = params.orgs.map((o) =>
+    row(
+      `<a href="/admin/orgs/${escapeHtml(o.orgId)}">${escapeHtml(o.name)}</a>${o.team ? chip(`${serviceName(o.team)} team`, 'brand') : ''}`,
+      '',
+      `<span class="role-badge role-${escapeHtml(o.role)}">${escapeHtml(ORG_ROLE_NAME[o.role] ?? o.role)}</span>`,
+    ),
+  );
+  const ways = params.identities.map((i) =>
+    row(
+      escapeHtml(i.provider === 'google' ? 'Google' : 'Email code'),
+      `${escapeHtml(i.email ?? '')} · Last used ${dateTime(i.lastLoginAt)} UTC`,
+    ),
+  );
+  const factors = params.factors.map((f) =>
+    row(
+      escapeHtml(f.kind === 'totp' ? 'Authenticator app' : f.label || 'Passkey'),
+      `Added ${formatDate(f.createdAt)}${f.lastUsedAt ? ` · Last used ${formatDate(f.lastUsedAt)}` : ''}`,
+    ),
+  );
+  const devices = params.devices.map((d) =>
+    row(
+      escapeHtml(d.device ?? 'Unknown device'),
+      `Last seen ${dateTime(d.lastSeenAt)} UTC · Signed in ${formatDate(d.createdAt)}`,
+    ),
+  );
+  const apps = params.apps.map((a) =>
+    row(
+      escapeHtml(a.name),
+      `${a.domain ? `${escapeHtml(a.domain)} · ` : ''}Allowed on ${formatDate(a.allowedAt)}`,
+    ),
+  );
+  const events = params.events
+    .map(
+      (e) =>
+        '<li class="activity-line">' +
+        `<span class="activity-when">${dateTime(e.at)}</span>` +
+        `<span>${eventCell(e.event)}</span>` +
+        `<span class="activity-who">${escapeHtml(e.ipPrefix ?? '')}</span>` +
+        '</li>',
+    )
+    .join('');
+
+  return adminPage(
+    'users',
+    user.name ?? user.email ?? 'Account',
+    '<section class="summary-card">' +
+      `<ul class="admin-list">${userRow(user, params.role, false)}</ul>` +
+      '</section>' +
+      '<p class="hint">Opening this page is in the security log, with your name.</p>' +
+      section('orgs', 'Organizations', params.orgs.length, list(orgs, 'Not in an organization.')) +
+      section(
+        'ways',
+        'Ways to sign in',
+        params.identities.length,
+        list(ways, 'No way to sign in: only single sign-on or a passkey.'),
+      ) +
+      section(
+        'factors',
+        'Second factor',
+        params.factors.length,
+        list(factors, 'No second factor.') +
+          (params.factors.length
+            ? `<p class="hint">${String(params.recoveryLeft)} of 10 recovery codes left.</p>`
+            : ''),
+      ) +
+      section(
+        'devices',
+        'Signed-in devices',
+        params.devices.length,
+        list(devices, 'Signed in nowhere.'),
+      ) +
+      section('apps', 'Connected apps', params.apps.length, list(apps, 'No connected apps.')) +
+      section(
+        'events',
+        'Recent security events',
+        null,
+        events
+          ? `<ol class="activity-lines">${events}</ol>`
+          : '<p class="empty">Nothing in the last 90 days.</p>',
+      ),
+    params,
+    user.name && user.email
+      ? { crumb: { href: '/admin/users', label: 'Users' }, lead: user.email }
+      : { crumb: { href: '/admin/users', label: 'Users' } },
   );
 }
 
@@ -1317,6 +1440,7 @@ const EVENT_LABEL: Record<AuditEvent, string> = {
   'admin.org_reactivated': 'Organization reactivated',
   'admin.org_deleted': 'Organization deleted by admin',
   'admin.org_viewed': 'Organization opened by staff',
+  'admin.user_viewed': 'Account opened by staff',
   'admin.org_setup_invited': 'Invited someone to set up an organization',
   'admin.org_setup_resent': 'Organization setup invitation sent again',
   'admin.org_setup_withdrawn': 'Organization setup invitation withdrawn',
