@@ -196,7 +196,7 @@ Tokens carry no memberships.
 
 | Method | Answer |
 |---|---|
-| `membershipsOf(userId)` | `[{ orgId, name, role }]`: active organizations of an active account |
+| `membershipsOf(userId)` | `[{ orgId, name, role, team }]`: active organizations of an active account; `team` is the app whose team it is (DESIGN §4.35), `null` for a customer organization |
 | `roleOf(orgId, userId)` | `'owner' \| 'admin' \| 'member'`, or `null` (not a member, or suspended) |
 | `members(orgId)` | `[{ userId, role }]` (up to 1,000), or `null` for an unknown or suspended organization |
 
