@@ -2230,6 +2230,91 @@ export const tr: Catalog = {
     'Service account': 'Hizmet hesabı',
     'Service accounts': 'Hizmet hesapları',
     'Create service account': 'Hizmet hesabı oluştur',
+    'For your own servers and pipelines that call a 2earl service, such as KYC’s API. They get 15-minute access tokens at <0/>: with a key (a signed JWT), with a token from GitHub Actions, GitLab, Google Cloud or Kubernetes (no secret stored anywhere), or with a secret. An account acts for the organization, never for a person, and can do only what you tick here. Add a new credential before removing the old one, and the client ID never changes.':
+      'KYC’nin API’si gibi bir 2earl hizmetini çağıran kendi sunucularınız ve işlem hatlarınız için. <0/> adresinden 15 dakikalık erişim belirteci alırlar: bir anahtarla (imzalı bir JWT), GitHub Actions, GitLab, Google Cloud ya da Kubernetes’in verdiği bir belirteçle (hiçbir yerde gizli anahtar saklanmaz) ya da bir gizli anahtarla. Bir hesap bir kişi adına değil, her zaman kurum adına çalışır ve yalnız burada işaretlediklerinizi yapabilir. Eskisini kaldırmadan önce yeni kimlik bilgisini ekleyin; istemci kimliği hiç değişmez.',
+    'How the server proves who it is': 'Sunucu kim olduğunu nasıl kanıtlar',
+    'Public key': 'Açık anahtar',
+    '<0>Public key</0> (recommended). The server signs a short JWT with its private key; 2earl keeps only the public key. PEM, certificate, JWK or JWK set.':
+      '<0>Açık anahtar</0> (önerilen). Sunucu kısa bir JWT’yi özel anahtarıyla imzalar; 2earl yalnız açık anahtarı saklar. PEM, sertifika, JWK ya da JWK kümesi.',
+    'JWK set URL': 'JWK kümesi adresi',
+    '<0>JWK set URL</0>. Like a public key, but 2earl reads your keys from your URL, so you rotate them without telling 2earl.':
+      '<0>JWK kümesi adresi</0>. Açık anahtar gibi, ama 2earl anahtarlarınızı sizin adresinizden okur; anahtarları 2earl’a haber vermeden değiştirirsiniz.',
+    'Federated identity': 'Birleşik kimlik',
+    '<0>Federated identity</0>, no secret at all. GitHub Actions, GitLab CI, Google Cloud or a Kubernetes cluster gives your workload a token; 2earl exchanges it.':
+      '<0>Birleşik kimlik</0>: hiç gizli anahtar yok. GitHub Actions, GitLab CI, Google Cloud ya da bir Kubernetes kümesi iş yükünüze bir belirteç verir; 2earl onu takas eder.',
+    Secret: 'Gizli anahtar',
+    '<0>Secret</0>. Shown once. Simplest, but a secret can leak: prefer a key.':
+      '<0>Gizli anahtar</0>. Bir kez gösterilir. En basiti, ama sızabilir: anahtarı tercih edin.',
+    'JWK set URL (https)': 'JWK kümesi adresi (https)',
+    Issuer: 'Yayıncı',
+    'GitHub Actions: https://token.actions.githubusercontent.com':
+      'GitHub Actions: https://token.actions.githubusercontent.com',
+    'GitLab CI/CD: https://gitlab.com': 'GitLab CI/CD: https://gitlab.com',
+    'Google Cloud: https://accounts.google.com': 'Google Cloud: https://accounts.google.com',
+    'Kubernetes: https://your-cluster-issuer.example':
+      'Kubernetes: https://your-cluster-issuer.example',
+    'Subject: exactly the token’s <0/>': 'Konu: belirtecin <0/> değeri, birebir',
+    'repo:acme/payments:ref:refs/heads/main': 'repo:acme/payments:ref:refs/heads/main',
+    'Audience: what your workload asks its token for (blank: <0/>)':
+      'Hedef kitle: iş yükünüzün belirteci istediği değer (boş: <0/>)',
+    'Label (optional)': 'Etiket (isteğe bağlı)',
+    'Production 2026': 'Üretim 2026',
+    'Only from these networks (optional, CIDR, one per line)':
+      'Yalnız bu ağlardan (isteğe bağlı, CIDR, her satıra bir)',
+    'Up to 20 accounts, each for one service, each with up to ten credentials.':
+      'En çok 20 hesap; her biri tek bir hizmet için ve en çok on kimlik bilgisiyle.',
+    'Expires (optional)': 'Son geçerlilik (isteğe bağlı)',
+    Disabled: 'Devre dışı',
+    Credentials: 'Kimlik bilgileri',
+    'Any one of them gets a token. To rotate: add the new one, switch your server to it, then remove the old one.':
+      'Herhangi biri belirteç alır. Değiştirmek için: yenisini ekleyin, sunucunuzu ona geçirin, sonra eskisini kaldırın.',
+    'Add a credential': 'Kimlik bilgisi ekle',
+    'Add credential': 'Kimlik bilgisini ekle',
+    'The last credential': 'Son kimlik bilgisi',
+    'What it may do': 'Neler yapabilir',
+    'Fewer permissions end its current tokens at once.':
+      'İzinleri azaltmak mevcut belirteçlerini hemen sonlandırır.',
+    'Only from these networks (CIDR, one per line; blank: anywhere)':
+      'Yalnız bu ağlardan (CIDR, her satıra bir; boş: her yerden)',
+    'Getting a token': 'Belirteç almak',
+    'Disable or delete': 'Devre dışı bırak ya da sil',
+    'Disable: end its tokens now': 'Devre dışı bırak: belirteçlerini şimdi sonlandır',
+    'Enable again': 'Yeniden etkinleştir',
+    'Delete the service account': 'Hizmet hesabını sil',
+    '← Service accounts': '← Hizmet hesapları',
+    'Credential added. Switch your server to it, then remove the old one.':
+      'Kimlik bilgisi eklendi. Sunucunuzu ona geçirin, sonra eskisini kaldırın.',
+    'Credential removed. It can’t get tokens any more.':
+      'Kimlik bilgisi kaldırıldı. Artık belirteç alamaz.',
+    'Disabled. Its tokens stopped working.':
+      'Devre dışı bırakıldı. Belirteçleri çalışmayı bıraktı.',
+    'Enabled again.': 'Yeniden etkinleştirildi.',
+    'Saved.': 'Kaydedildi.',
+    'Give the service account a name.': 'Hizmet hesabına bir ad verin.',
+    'Choose a service.': 'Bir hizmet seçin.',
+    'Tick at least one permission, all for one service.':
+      'Hepsi tek bir hizmet için olmak üzere en az bir izin işaretleyin.',
+    'Networks must be CIDR ranges (203.0.113.0/24) or addresses, at most 20.':
+      'Ağlar CIDR aralıkları (203.0.113.0/24) ya da adresler olmalı, en çok 20.',
+    'The key must be a public signing key (ES256, EdDSA or RS256) as PEM, a certificate, a JWK or a JWK set of up to 5 keys. Never paste a private key.':
+      'Anahtar PEM, sertifika, JWK ya da en çok 5 anahtarlık bir JWK kümesi olarak açık bir imza anahtarı (ES256, EdDSA ya da RS256) olmalı. Asla özel anahtar yapıştırmayın.',
+    'The JWK set URL must be https.': 'JWK kümesi adresi https olmalı.',
+    'The issuer must be an https URL, as it appears in its tokens.':
+      'Yayıncı, belirteçlerinde göründüğü gibi bir https adresi olmalı.',
+    'Give the subject exactly as the token has it, without spaces or wildcards.':
+      'Konuyu belirteçteki haliyle, boşluk ve joker karakter olmadan yazın.',
+    'The audience can’t contain spaces.': 'Hedef kitle boşluk içeremez.',
+    'The expiry must be in the future and within two years.':
+      'Son geçerlilik gelecekte ve iki yıl içinde olmalı.',
+    'Choose how the server proves who it is.':
+      'Sunucunun kim olduğunu nasıl kanıtlayacağını seçin.',
+    'That is the most there can be. Remove one first.':
+      'Olabilecek en fazla sayıya ulaşıldı. Önce birini kaldırın.',
+    'An account has at most two secrets. Remove the old one first.':
+      'Bir hesabın en çok iki gizli anahtarı olur. Önce eskisini kaldırın.',
+    'This is the account’s last credential. Add another first, or disable the account.':
+      'Bu, hesabın son kimlik bilgisi. Önce başka birini ekleyin ya da hesabı devre dışı bırakın.',
+    'The new secret.': 'Yeni gizli anahtar.',
     'Role given. It applies from their next request.':
       'Rol verildi. Bir sonraki isteklerinden itibaren geçerli.',
     'Role taken back. It ends at their next request.':

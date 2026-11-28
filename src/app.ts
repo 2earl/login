@@ -21,6 +21,8 @@ import { registerAuthzen } from './authz/authzen';
 import {
   CLIENT_CREDENTIALS,
   clientCredentialsResponse,
+  TOKEN_EXCHANGE,
+  tokenExchangeResponse,
   serviceAccountCallback,
 } from './service-accounts';
 import { clientScopePolicy, refusedScopes } from './authz/client-policy';
@@ -1381,13 +1383,16 @@ export function createApp(deps: Deps): Hono<AppEnv> {
         ? await deviceTokenResponse(c, now, form, exchangeEnv)
         : grantType === CLIENT_CREDENTIALS && form
           ? await clientCredentialsResponse(c, now, form, exchangeEnv)
-          : await withIdToken(
-              c.env,
-              now,
-              typeof grantType === 'string' ? grantType : null,
-              // OpenID Connect: an ID token beside the access token when the grant includes `openid`.
-              await authorizationServer(c.env).fetch(c.req.raw, exchangeEnv, workerCtx(c)),
-            );
+          : // Workload identity federation for service accounts (§4.33, RFC 8693).
+            grantType === TOKEN_EXCHANGE && form
+            ? await tokenExchangeResponse(c, now, form, exchangeEnv)
+            : await withIdToken(
+                c.env,
+                now,
+                typeof grantType === 'string' ? grantType : null,
+                // OpenID Connect: an ID token beside the access token when the grant includes `openid`.
+                await authorizationServer(c.env).fetch(c.req.raw, exchangeEnv, workerCtx(c)),
+              );
     return dpopOf(exchangeEnv)?.accessTokenBound ? asDpopTokenType(response) : response;
   });
   registerIntrospection(app, deps);

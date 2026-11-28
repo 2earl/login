@@ -1,0 +1,232 @@
+import type { Credential } from './machine-credentials';
+import { FEDERATION_PRESETS } from './machine-credentials';
+import { flash, hidden, orgHeader } from './org-pages';
+import type { Organization, OrgRole } from './orgs';
+import { escapeHtml, formatDate, page } from './pages';
+import { MAX_SERVICE_ACCOUNTS, type ServiceAccountView } from './service-accounts';
+
+/**
+ * Service accounts on the organization's pages (DESIGN §4.33): the list on Settings and one page
+ * per account, where credentials are added and removed (rotation without a new client ID),
+ * permissions and networks are changed, and the ways to get a token are shown with the account's
+ * own client ID filled in. No script: the credential fields of every kind are shown, grouped, and a
+ * stylesheet hides the ones that don't apply where the browser supports `:has()`.
+ */
+
+const KIND_LABEL: Record<Credential['kind'], string> = {
+  secret: 'Secret',
+  public_key: 'Public key',
+  jwks_uri: 'JWK set URL',
+  federated: 'Federated',
+};
+
+/** The fields that make one credential; `prefix` keeps two forms on a page apart. */
+export function credentialFields(issuer: string): string {
+  const presets = FEDERATION_PRESETS.map(
+    (p) =>
+      `<option value="${escapeHtml(p.issuer)}">${escapeHtml(p.name)}: ${escapeHtml(p.issuer)}</option>`,
+  ).join('');
+  return (
+    '<fieldset class="field cred-kind"><legend>How the server proves who it is</legend>' +
+    '<label class="confirm"><input type="radio" name="credential_kind" value="public_key" checked><span><strong>Public key</strong> (recommended). The server signs a short JWT with its private key; 2earl keeps only the public key. PEM, certificate, JWK or JWK set.</span></label>' +
+    '<label class="confirm"><input type="radio" name="credential_kind" value="jwks_uri"><span><strong>JWK set URL</strong>. Like a public key, but 2earl reads your keys from your URL, so you rotate them without telling 2earl.</span></label>' +
+    '<label class="confirm"><input type="radio" name="credential_kind" value="federated"><span><strong>Federated identity</strong>, no secret at all. GitHub Actions, GitLab CI, Google Cloud or a Kubernetes cluster gives your workload a token; 2earl exchanges it.</span></label>' +
+    '<label class="confirm"><input type="radio" name="credential_kind" value="secret"><span><strong>Secret</strong>. Shown once. Simplest, but a secret can leak: prefer a key.</span></label>' +
+    '</fieldset>' +
+    '<div class="cred-group cred-public_key"><label class="field"><span>Public key</span>' +
+    '<textarea name="public_key" rows="4" spellcheck="false" placeholder="-----BEGIN PUBLIC KEY-----&#10;MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE…&#10;-----END PUBLIC KEY-----"></textarea></label></div>' +
+    '<div class="cred-group cred-jwks_uri"><label class="field"><span>JWK set URL (https)</span>' +
+    '<input name="jwks_uri" type="url" placeholder="https://api.example.com/.well-known/jwks.json" autocomplete="off"></label></div>' +
+    '<div class="cred-group cred-federated">' +
+    `<label class="field"><span>Issuer</span><input name="issuer" type="url" list="issuer-presets" placeholder="https://token.actions.githubusercontent.com" autocomplete="off"></label><datalist id="issuer-presets">${presets}</datalist>` +
+    '<label class="field"><span>Subject: exactly the token’s <code>sub</code></span><input name="subject" type="text" placeholder="repo:acme/payments:ref:refs/heads/main" autocomplete="off" spellcheck="false"></label>' +
+    `<label class="field"><span>Audience: what your workload asks its token for (blank: <code>${escapeHtml(issuer)}</code>)</span><input name="audience" type="text" autocomplete="off" spellcheck="false"></label></div>` +
+    '<div class="field-row"><label class="field"><span>Label (optional)</span><input name="label" type="text" maxlength="60" placeholder="Production 2026" autocomplete="off"></label>' +
+    '<label class="field"><span>Expires (optional)</span><input name="expires" type="date"></label></div>'
+  );
+}
+
+function credentialRow(base: string, accountId: string, c: Credential, last: boolean): string {
+  const what =
+    c.kind === 'secret'
+      ? `ends in <code>…${escapeHtml(c.secretHint ?? '')}</code>`
+      : c.kind === 'public_key'
+        ? `kid <code>${escapeHtml(c.kid ?? '')}</code>${c.thumbprint ? ` · thumbprint <code>${escapeHtml(c.thumbprint.slice(0, 12))}…</code>` : ''}`
+        : c.kind === 'jwks_uri'
+          ? `<code>${escapeHtml(c.jwksUri ?? '')}</code>`
+          : `issuer <code>${escapeHtml(c.issuer ?? '')}</code> · subject <code>${escapeHtml(c.subject ?? '')}</code> · audience <code>${escapeHtml(c.audience ?? '')}</code>`;
+  const now = Math.floor(Date.now() / 1000);
+  const expired = c.expiresAt !== null && c.expiresAt <= now;
+  return (
+    '<li class="admin-row"><div class="app-main">' +
+    `<p class="app-name">${escapeHtml(c.label)} <span class="tag tag-muted">${KIND_LABEL[c.kind]}</span>${expired ? ' <span class="tag tag-warn">Expired</span>' : ''}</p>` +
+    `<p class="app-meta">${what}</p>` +
+    `<p class="app-meta">Added ${formatDate(c.createdAt)}${c.expiresAt ? ` · ${expired ? 'expired' : 'expires'} ${formatDate(c.expiresAt)}` : ''} · ${c.lastUsedAt ? `last used ${formatDate(c.lastUsedAt)}` : 'never used'}</p>` +
+    '</div><div class="row-actions">' +
+    (last
+      ? '<span class="note">The last credential</span>'
+      : `<form method="post" action="${base}/service-accounts/${escapeHtml(accountId)}">` +
+        hidden({ action: 'remove_credential', credential: c.id }) +
+        '<button class="button secondary small" type="submit">Remove</button></form>') +
+    '</div></li>'
+  );
+}
+
+/** How to get a token, with this account's client ID: one example per kind it holds. */
+function howTo(account: ServiceAccountView, issuer: string): string {
+  const kinds = new Set(account.credentials.map((c) => c.kind));
+  const token = `${issuer}/oauth/token`;
+  const id = escapeHtml(account.id);
+  const res = escapeHtml(account.resource);
+  const parts: string[] = [];
+  if (kinds.has('public_key') || kinds.has('jwks_uri'))
+    parts.push(
+      '<h3>With a key (private_key_jwt, RFC 7523)</h3>' +
+        `<p class="section-text">Sign a JWT with your private key (ES256, EdDSA or RS256): <code>iss</code> and <code>sub</code> <code>${id}</code>, <code>aud</code> <code>${escapeHtml(token)}</code>, a fresh <code>jti</code>, <code>exp</code> at most five minutes ahead. Each JWT works once.</p>` +
+        `<pre><code>curl ${escapeHtml(token)} \\\n  -d grant_type=client_credentials \\\n  -d client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer \\\n  -d client_assertion=$JWT \\\n  -d resource=${res}</code></pre>`,
+    );
+  if (kinds.has('federated'))
+    parts.push(
+      '<h3>With your platform’s token (token exchange, RFC 8693)</h3>' +
+        '<p class="section-text">Your workload asks its platform for an OIDC token with the audience above and exchanges it. In GitHub Actions, give the job <code>permissions: id-token: write</code>.</p>' +
+        `<pre><code>curl ${escapeHtml(token)} \\\n  -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \\\n  -d subject_token_type=urn:ietf:params:oauth:token-type:jwt \\\n  -d subject_token=$PLATFORM_TOKEN \\\n  -d client_id=${id} \\\n  -d resource=${res}</code></pre>`,
+    );
+  if (kinds.has('secret'))
+    parts.push(
+      '<h3>With a secret</h3>' +
+        `<pre><code>curl ${escapeHtml(token)} \\\n  -u ${id}:$SECRET \\\n  -d grant_type=client_credentials \\\n  -d resource=${res}</code></pre>`,
+    );
+  return (
+    '<section class="section" aria-labelledby="howto-heading"><h2 id="howto-heading">Getting a token</h2>' +
+    '<p class="section-text">The answer is a 15-minute access token for the service, <code>Authorization: Bearer …</code>. Ask again when it ends; there is no refresh token. Add a <code>DPoP</code> proof (RFC 9449) to bind the token to a key.</p>' +
+    parts.join('') +
+    '</section>'
+  );
+}
+
+/** The list on Settings: each account with its credentials at a glance, and a form for a new one. */
+export function serviceAccountsSection(
+  base: string,
+  accounts: ServiceAccountView[],
+  newSecret: { id: string; secret: string } | undefined,
+  resources: { resource: string; label: string; scopes: string[] }[],
+  issuer: string,
+): string {
+  const rows = accounts
+    .map((a) => {
+      const kinds = [...new Set(a.credentials.map((c) => KIND_LABEL[c.kind]))].join(', ');
+      return (
+        '<li class="admin-row"><div class="app-main">' +
+        `<p class="app-name"><a href="${base}/service-accounts/${escapeHtml(a.id)}">${escapeHtml(a.name)}</a>` +
+        (a.status === 'disabled' ? ' <span class="tag tag-warn">Disabled</span>' : '') +
+        ` <span class="tag tag-muted">${escapeHtml(kinds || 'No credential')}</span></p>` +
+        `<p class="app-meta">Client ID <code>${escapeHtml(a.id)}</code> · for <code>${escapeHtml(a.resource)}</code></p>` +
+        `<p class="app-meta">${a.scopes.map((s) => `<code>${escapeHtml(s)}</code>`).join(' ')}</p>` +
+        `<p class="app-meta">Created ${formatDate(a.createdAt)} · ${a.lastUsedAt ? `last used ${formatDate(a.lastUsedAt)}` : 'never used'}</p>` +
+        '</div><div class="row-actions">' +
+        `<a class="button secondary small" href="${base}/service-accounts/${escapeHtml(a.id)}">Manage</a>` +
+        '</div></li>'
+      );
+    })
+    .join('');
+  const choices = resources
+    .map(
+      (r) =>
+        `<fieldset class="field"><legend>${escapeHtml(r.label)}</legend>` +
+        r.scopes
+          .map(
+            (scope) =>
+              `<label class="confirm"><input type="checkbox" name="scope" value="${escapeHtml(`${r.resource} ${scope}`)}"><span><code>${escapeHtml(scope)}</code></span></label>`,
+          )
+          .join('') +
+        '</fieldset>',
+    )
+    .join('');
+  return (
+    '<section class="section" aria-labelledby="sa-heading">' +
+    '<h2 id="sa-heading">Service accounts</h2>' +
+    `<p class="section-text">For your own servers and pipelines that call a 2earl service, such as KYC’s API. They get 15-minute access tokens at <code>${escapeHtml(issuer)}/oauth/token</code>: with a key (a signed JWT), with a token from GitHub Actions, GitLab, Google Cloud or Kubernetes (no secret stored anywhere), or with a secret. An account acts for the organization, never for a person, and can do only what you tick here. Add a new credential before removing the old one, and the client ID never changes.</p>` +
+    (newSecret
+      ? '<div class="secret-once" role="status"><p><strong>The new secret.</strong> Copy it now: it isn’t shown again.</p>' +
+        `<p>Client ID <code>${escapeHtml(newSecret.id)}</code></p>` +
+        `<p><code class="secret">${escapeHtml(newSecret.secret)}</code></p></div>`
+      : '') +
+    (rows ? `<ul class="admin-list">${rows}</ul>` : '') +
+    `<form method="post" action="${base}/service-accounts" class="stack-form cred-form">` +
+    hidden({ action: 'create' }) +
+    '<label class="field"><span>Name</span><input name="name" type="text" required maxlength="60" placeholder="Onboarding backend" autocomplete="off"></label>' +
+    choices +
+    credentialFields(issuer) +
+    '<label class="field"><span>Only from these networks (optional, CIDR, one per line)</span><textarea name="networks" rows="2" spellcheck="false" placeholder="203.0.113.0/24"></textarea></label>' +
+    '<button class="button secondary" type="submit">Create service account</button></form>' +
+    `<p class="note">Up to ${String(MAX_SERVICE_ACCOUNTS)} accounts, each for one service, each with up to ten credentials.</p>` +
+    '</section>'
+  );
+}
+
+/** One account: credentials, permissions, networks, and how to use it. */
+export function serviceAccountPage(params: {
+  org: Organization;
+  role: OrgRole;
+  account: ServiceAccountView;
+  scopes: string[];
+  serviceName: string;
+  issuer: string;
+  newSecret?: string | undefined;
+  notice?: string | undefined;
+  error?: string | undefined;
+}): string {
+  const { org, account: a } = params;
+  const base = `/orgs/${escapeHtml(org.id)}`;
+  const action = `${base}/service-accounts/${escapeHtml(a.id)}`;
+  const creds = a.credentials
+    .map((c) => credentialRow(base, a.id, c, a.credentials.length === 1))
+    .join('');
+  const scopeBoxes = params.scopes
+    .map(
+      (s) =>
+        `<label class="confirm"><input type="checkbox" name="scope" value="${escapeHtml(s)}"${a.scopes.includes(s) ? ' checked' : ''}><span><code>${escapeHtml(s)}</code></span></label>`,
+    )
+    .join('');
+  return page(
+    `${a.name}: service account`,
+    orgHeader(org, params.role, 'settings') +
+      flash(params) +
+      '<section class="section section-first" aria-labelledby="sa-name">' +
+      `<p class="note"><a href="${base}/settings#sa-heading">← Service accounts</a></p>` +
+      `<h2 id="sa-name">${escapeHtml(a.name)}${a.status === 'disabled' ? ' <span class="tag tag-warn">Disabled</span>' : ''}</h2>` +
+      `<p class="section-text">Client ID <code>${escapeHtml(a.id)}</code> · ${escapeHtml(params.serviceName)} <code>${escapeHtml(a.resource)}</code> · created ${formatDate(a.createdAt)} · ${a.lastUsedAt ? `last token ${formatDate(a.lastUsedAt)}` : 'no token yet'}</p>` +
+      (params.newSecret
+        ? '<div class="secret-once" role="status"><p><strong>The new secret.</strong> Copy it now: it isn’t shown again.</p>' +
+          `<p><code class="secret">${escapeHtml(params.newSecret)}</code></p></div>`
+        : '') +
+      '</section>' +
+      '<section class="section" aria-labelledby="cred-heading"><h2 id="cred-heading">Credentials</h2>' +
+      '<p class="section-text">Any one of them gets a token. To rotate: add the new one, switch your server to it, then remove the old one.</p>' +
+      `<ul class="admin-list">${creds}</ul>` +
+      `<details class="disclosure"><summary>Add a credential</summary><form method="post" action="${action}" class="stack-form cred-form">` +
+      hidden({ action: 'add_credential' }) +
+      credentialFields(params.issuer) +
+      '<button class="button secondary" type="submit">Add credential</button></form></details>' +
+      '</section>' +
+      '<section class="section" aria-labelledby="perm-heading"><h2 id="perm-heading">What it may do</h2>' +
+      `<form method="post" action="${action}" class="stack-form">` +
+      hidden({ action: 'update' }) +
+      '<label class="field"><span>Name</span>' +
+      `<input name="name" type="text" required maxlength="60" value="${escapeHtml(a.name)}"></label>` +
+      `<fieldset class="field"><legend>${escapeHtml(params.serviceName)}</legend>${scopeBoxes}</fieldset>` +
+      '<label class="field"><span>Only from these networks (CIDR, one per line; blank: anywhere)</span>' +
+      `<textarea name="networks" rows="2" spellcheck="false">${escapeHtml(a.networks.join('\n'))}</textarea></label>` +
+      '<button class="button secondary" type="submit">Save</button></form>' +
+      '<p class="note">Fewer permissions end its current tokens at once.</p></section>' +
+      howTo(a, params.issuer) +
+      '<section class="section danger-zone" aria-labelledby="sa-danger"><h2 id="sa-danger">Disable or delete</h2>' +
+      `<form method="post" action="${action}" class="inline-form">` +
+      hidden({ action: a.status === 'active' ? 'disable' : 'enable' }) +
+      `<button class="button secondary" type="submit">${a.status === 'active' ? 'Disable: end its tokens now' : 'Enable again'}</button></form>` +
+      `<form method="post" action="${base}/service-accounts" class="inline-form">` +
+      hidden({ action: 'delete', id: a.id }) +
+      '<button class="button secondary" type="submit">Delete the service account</button></form>' +
+      '</section>',
+  );
+}

@@ -198,8 +198,8 @@ describe('app teams', () => {
     const made = await createTeam(env.DB, T0, 'kyc', 'boss', nextId);
     if (!made.ok) throw new Error('no team');
     await env.DB.prepare(
-      `INSERT INTO service_accounts (id, org_id, name, client_id, resource, scopes, secret_hash, created_by, created_at)
-       VALUES ('sa_ops', ?, 'Ops', 'sa_ops', 'https://kyc.2earl.com', 'kyc:sessions.read', 'h', 'boss', 0)`,
+      `INSERT INTO service_accounts (id, org_id, name, client_id, resource, scopes, created_by, created_at)
+       VALUES ('sa_ops', ?, 'Ops', 'sa_ops', 'https://kyc.2earl.com', 'kyc:sessions.read', 'boss', 0)`,
     )
       .bind(made.orgId)
       .run();

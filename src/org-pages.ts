@@ -1,7 +1,8 @@
 import { serviceName } from './customers';
 import { icon, type IconName } from './icons';
 import { ZONES } from './authz/conditions';
-import { MAX_SERVICE_ACCOUNTS, type ServiceAccount } from './service-accounts';
+import type { ServiceAccountView } from './service-accounts';
+import { serviceAccountsSection } from './service-account-pages';
 import type { CustomRole } from './authz/store';
 import {
   ORG_NAME_MAX,
@@ -56,13 +57,13 @@ function firstLetter(text: string | null): string {
   return (Array.from((text ?? '?').trim())[0] ?? '?').toUpperCase();
 }
 
-function hidden(fields: Record<string, string>): string {
+export function hidden(fields: Record<string, string>): string {
   return Object.entries(fields)
     .map(([k, v]) => `<input type="hidden" name="${k}" value="${escapeHtml(v)}">`)
     .join('');
 }
 
-function flash(params: { notice?: string | undefined; error?: string | undefined }): string {
+export function flash(params: { notice?: string | undefined; error?: string | undefined }): string {
   return (
     (params.notice ? `<p class="notice" role="status">${escapeHtml(params.notice)}</p>` : '') +
     (params.error ? `<p class="warning" role="alert">${escapeHtml(params.error)}</p>` : '')
@@ -440,7 +441,7 @@ export function orgSettingsPage(params: {
   newKey?: string;
   issuer?: string;
   /** Owners: service accounts (DESIGN §4.33), a just-created secret, and what they can be for. */
-  serviceAccounts?: ServiceAccount[];
+  serviceAccounts?: ServiceAccountView[];
   newSecret?: { id: string; secret: string };
   serviceAccountResources?: { resource: string; label: string; scopes: string[] }[];
   notice?: string | undefined;
@@ -533,64 +534,6 @@ function apiKeysSection(
     '<label class="field"><span>Access</span><select name="access"><option value="read">Read</option><option value="write">Read and write</option></select></label>' +
     '<button class="button secondary" type="submit">Create key</button></form>' +
     `<p class="note">Up to ${String(MAX_KEYS)} keys. Every change made with a key is in the activity, with the key’s ID.</p>` +
-    '</section>'
-  );
-}
-
-/** Service accounts: the organization's backends (DESIGN §4.33). */
-function serviceAccountsSection(
-  base: string,
-  accounts: ServiceAccount[],
-  newSecret: { id: string; secret: string } | undefined,
-  resources: { resource: string; label: string; scopes: string[] }[],
-  issuer: string,
-): string {
-  const rows = accounts
-    .map(
-      (a) =>
-        '<li class="admin-row"><div class="app-main">' +
-        `<p class="app-name">${escapeHtml(a.name)} <span class="tag tag-muted">${a.auth === 'secret' ? 'Secret' : 'Key'}</span></p>` +
-        `<p class="app-meta">Client ID <code>${escapeHtml(a.id)}</code> · for <code>${escapeHtml(a.resource)}</code></p>` +
-        `<p class="app-meta">${a.scopes.map((s) => `<code>${escapeHtml(s)}</code>`).join(' ')}</p>` +
-        `<p class="app-meta">Created ${formatDate(a.createdAt)} · ${a.lastUsedAt ? `last used ${formatDate(a.lastUsedAt)}` : 'never used'}</p>` +
-        '</div><div class="row-actions">' +
-        `<form method="post" action="${base}/service-accounts">` +
-        hidden({ action: 'delete', id: a.id }) +
-        '<button class="button secondary small" type="submit">Delete</button></form>' +
-        '</div></li>',
-    )
-    .join('');
-  const choices = resources
-    .map(
-      (r) =>
-        `<fieldset class="field"><legend>${escapeHtml(r.label)}</legend>` +
-        r.scopes
-          .map(
-            (scope) =>
-              `<label class="confirm"><input type="checkbox" name="scope" value="${escapeHtml(`${r.resource} ${scope}`)}"><span><code>${escapeHtml(scope)}</code></span></label>`,
-          )
-          .join('') +
-        '</fieldset>',
-    )
-    .join('');
-  return (
-    '<section class="section" aria-labelledby="sa-heading">' +
-    '<h2 id="sa-heading">Service accounts</h2>' +
-    `<p class="section-text">For your own servers that call a 2earl service, such as KYC’s API. A server gets a 15-minute access token at <code>${escapeHtml(issuer)}/oauth/token</code> with <code>grant_type=client_credentials</code>, its client ID, and its secret or a JWT signed with its own key. It acts for the organization, never for a person, and can do only what you tick here.</p>` +
-    (newSecret
-      ? '<div class="secret-once" role="status"><p><strong>The new account’s secret.</strong> Copy it now: it isn’t shown again.</p>' +
-        `<p>Client ID <code>${escapeHtml(newSecret.id)}</code></p>` +
-        `<p><code class="secret">${escapeHtml(newSecret.secret)}</code></p></div>`
-      : '') +
-    (rows ? `<ul class="admin-list">${rows}</ul>` : '') +
-    `<form method="post" action="${base}/service-accounts" class="stack-form">` +
-    hidden({ action: 'create' }) +
-    '<label class="field"><span>Name</span><input name="name" type="text" required maxlength="60" placeholder="Onboarding backend" autocomplete="off"></label>' +
-    choices +
-    '<label class="field"><span>Public keys (optional): a JWK set for signed JWTs instead of a secret</span>' +
-    '<textarea name="jwks" rows="3" spellcheck="false" placeholder=\'{"keys":[{"kty":"EC","crv":"P-256","x":"…","y":"…"}]}\'></textarea></label>' +
-    '<button class="button secondary" type="submit">Create service account</button></form>' +
-    `<p class="note">Up to ${String(MAX_SERVICE_ACCOUNTS)} accounts, each for one service. Deleting one ends its tokens within a minute.</p>` +
     '</section>'
   );
 }
@@ -1236,6 +1179,12 @@ const ACTIVITY: Record<string, (e: ActivityEntry) => string> = {
     `created a service account (${str(e.detail.service_account, '')})`,
   'org.service_account_deleted': (e) =>
     `deleted a service account (${str(e.detail.service_account, '')})`,
+  'org.service_account_credential_added': (e) =>
+    `added a credential to a service account (${str(e.detail.service_account, '')})`,
+  'org.service_account_credential_removed': (e) =>
+    `removed a credential from a service account (${str(e.detail.service_account, '')})`,
+  'org.service_account_updated': (e) =>
+    `changed a service account (${str(e.detail.service_account, '')})`,
   'scim.user_created': () => 'provisioned a person',
   'scim.user_updated': () => 'updated a person',
   'scim.user_deleted': () => 'deprovisioned a person',
