@@ -292,20 +292,20 @@ describe('addresses that must use single sign-on', () => {
     await saveSaml();
   });
 
-  it('are offered single sign-on instead of a code, the same for every address there', async () => {
-    // Not yet required: a code, as before.
-    expect((await post(null, '/login/email', { email: 'bob@example.com' })).status).toBe(303);
-    await setRequireSso(env.DB, now, orgId, true);
+  it('are sent to single sign-on instead of a code, the same for every address there', async () => {
+    // A verified domain with single sign-on on: the form goes on to /login/sso, required or not.
     sent = [];
-    for (const email of ['bob@example.com', 'nobody@example.com', 'ada@example.com']) {
-      const response = await post(null, '/login/email', { email, return_to: '/account' });
-      expect(response.status, email).toBe(200);
-      const page = await response.text();
-      expect(page).toContain('Continue with single sign-on');
-      expect(page).toContain(`value="${email}"`);
+    for (const required of [false, true]) {
+      await setRequireSso(env.DB, now, orgId, required);
+      for (const email of ['bob@example.com', 'nobody@example.com', 'ada@example.com']) {
+        const response = await post(null, '/login/email', { email, return_to: '/account' });
+        expect(response.status, email).toBe(307);
+        expect(response.headers.get('Location'), email).toBe('/login/sso');
+      }
     }
     expect(sent).toHaveLength(0);
-    // An owner asks for a code anyway.
+    // Someone whose provider isn't working asks for a code anyway (offered on the SSO page).
+    expect(await (await call(app, '/login/sso')).text()).toContain('formaction="/login/email"');
     const code = await post(null, '/login/email', { email: 'ada@example.com', code: '1' });
     expect(code.headers.get('Location')).toBe('/login/email/code');
     expect(sent).toHaveLength(1);

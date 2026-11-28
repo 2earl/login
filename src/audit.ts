@@ -47,6 +47,7 @@ export type AuditEvent =
   | 'admin.resource_server_created'
   | 'admin.resource_server_deleted'
   | 'admin.signup_changed'
+  | 'admin.sign_in_method_changed'
   | 'admin.org_suspended'
   | 'admin.org_reactivated'
   | 'admin.org_deleted'

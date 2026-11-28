@@ -2519,5 +2519,282 @@ export const tr: Catalog = {
       'Bir tane oluşturun ya da yönetim sayfalarından birini kurum kurmaya davet edin.',
     'Accept an invitation someone sends you. Organizations are set up by invitation from 2earl.':
       'Size gönderilen bir daveti kabul edin. Kurumlar 2earl’ün davetiyle kurulur.',
+    // The guide (DESIGN §4.37) and sign-in methods (§4.36).
+    Guide: 'Kılavuz',
+    'Admin guide': 'Yönetim kılavuzu',
+    Help: 'Yardım',
+    'What each page of your account is for, and what happens when you change something there.':
+      'Hesabınızın her sayfasının ne işe yaradığı ve orada bir şeyi değiştirdiğinizde ne olduğu.',
+    'On this page': 'Bu sayfada',
+    'Words used here': 'Burada geçen kavramlar',
+    'When something happens': 'Bir şey olduğunda',
+    'What you can do': 'Neler yapabilirsiniz',
+    'Good to know': 'Bilmekte fayda var',
+    'Open this page': 'Bu sayfayı aç',
+    'Your 2earl account': '2earl hesabınız',
+    'One account signs you in to every 2earl service: Emanet, KYC, Prompt share and the apps you connect. You never get a password from 2earl.':
+      'Tek bir hesap, tüm 2earl hizmetlerine giriş yapmanızı sağlar: Emanet, KYC, Prompt share ve bağladığınız uygulamalar. 2earl size asla parola vermez.',
+    'Sign in with Google, with a code we email you, or with a passkey once you’ve added one.':
+      'Google ile, e-postayla gönderdiğimiz bir kodla ya da eklediğiniz bir geçiş anahtarıyla giriş yapın.',
+    'Type your work address on the sign-in page: if your organization connected its own sign-in, you go straight there.':
+      'Giriş sayfasına iş adresinizi yazın: kurumunuz kendi giriş sistemini bağladıysa doğrudan oraya yönlendirilirsiniz.',
+    'Use the menu on the left to move between the parts of your account; the Guide link at the top opens the part you’re on.':
+      'Hesabınızın bölümleri arasında soldaki menüyle gezinin; üstteki Kılavuz bağlantısı bulunduğunuz bölümü açar.',
+    'Signing in to one 2earl service signs you in to the others in the same browser.':
+      'Bir 2earl hizmetine giriş yaptığınızda, aynı tarayıcıda diğerlerine de giriş yapmış olursunuz.',
+    'If your organization manages your account, some settings are decided by it, and the page says so.':
+      'Hesabınızı kurumunuz yönetiyorsa bazı ayarları o belirler; sayfa bunu belirtir.',
+    'Your account at a glance. The security checkup at the top says in one line how safe the account is and lists what is left to do, most important first.':
+      'Bir bakışta hesabınız. Üstteki güvenlik kontrolü hesabın ne kadar güvende olduğunu tek satırda söyler ve yapılacakları en önemliden başlayarak listeler.',
+    'Follow a recommendation with its button: add a second factor, add a passkey, create new recovery codes, review your devices.':
+      'Bir öneriyi düğmesiyle uygulayın: ikinci doğrulama adımı ekleyin, geçiş anahtarı ekleyin, yeni kurtarma kodları oluşturun, cihazlarınızı inceleyin.',
+    'Open the cards below to go to your second factor, devices, connected apps and organizations.':
+      'İkinci doğrulama adımınıza, cihazlarınıza, bağlı uygulamalarınıza ve kurumlarınıza gitmek için alttaki kartları açın.',
+    'Red means do it now, amber means soon, blue is worth a look. Green means there is nothing to do.':
+      'Kırmızı hemen yapın, sarı yakında yapın, mavi göz atmaya değer demektir. Yeşil, yapılacak bir şey olmadığı anlamına gelir.',
+    'How you get into your account, and what stops someone else from doing so even if they get into your email or Google account.':
+      'Hesabınıza nasıl girdiğiniz ve e-postanıza ya da Google hesabınıza girse bile başkasının girmesini neyin engellediği.',
+    'Add another way to sign in (Google or an email address), or remove one you don’t use.':
+      'Başka bir giriş yolu ekleyin (Google ya da bir e-posta adresi) veya kullanmadığınızı kaldırın.',
+    'Add a passkey: your fingerprint, face, screen lock or a security key. It is the safest second factor and also signs you in on its own.':
+      'Geçiş anahtarı ekleyin: parmak iziniz, yüzünüz, ekran kilidiniz ya da bir güvenlik anahtarı. En güvenli ikinci doğrulama adımıdır ve tek başına da giriş yaptırır.',
+    'Set up an authenticator app that shows six-digit codes.':
+      'Altı haneli kodlar gösteren bir doğrulama uygulaması kurun.',
+    'Create new recovery codes, and read the recent activity of your account.':
+      'Yeni kurtarma kodları oluşturun ve hesabınızın son etkinliğini okuyun.',
+    'Keep your recovery codes somewhere safe, outside this browser: they get you in if you lose your passkey or phone.':
+      'Kurtarma kodlarınızı bu tarayıcının dışında güvenli bir yerde saklayın: geçiş anahtarınızı ya da telefonunuzu kaybederseniz sizi içeri alırlar.',
+    'Every browser where your account is signed in, with when it was last used.':
+      'Hesabınızın oturum açık olduğu her tarayıcı ve en son ne zaman kullanıldığı.',
+    'Sign out a device you don’t recognise, or all devices except this one.':
+      'Tanımadığınız bir cihazın ya da bu cihaz dışındaki tüm cihazların oturumunu kapatın.',
+    'Signing a device out doesn’t disconnect apps. Disconnect them under Connected apps.':
+      'Bir cihazın oturumunu kapatmak uygulamaların bağlantısını kesmez. Onları Bağlı uygulamalar bölümünden kesin.',
+    'If you see a device that isn’t yours, sign it out, then add a second factor.':
+      'Size ait olmayan bir cihaz görürseniz oturumunu kapatın, ardından ikinci doğrulama adımı ekleyin.',
+    'Apps you allowed to act for you, such as an AI assistant using the 2earl MCP gateway, and what each may do.':
+      'Sizin adınıza işlem yapmasına izin verdiğiniz uygulamalar (örneğin 2earl MCP geçidini kullanan bir yapay zekâ asistanı) ve her birinin neler yapabileceği.',
+    'Disconnect an app: its access ends within about a minute.':
+      'Bir uygulamanın bağlantısını kesin: erişimi yaklaşık bir dakika içinde sona erer.',
+    'An app only gets what you ticked on the page that asked you. A new permission means asking you again.':
+      'Bir uygulama yalnızca size soran sayfada işaretlediklerinizi alır. Yeni bir izin için size yeniden sorulur.',
+    'The companies and teams you belong to. An organization uses 2earl’s apps together, and its people have roles in it.':
+      'Üyesi olduğunuz şirketler ve ekipler. Bir kurum 2earl uygulamalarını birlikte kullanır ve kişilerinin kurumda rolleri vardır.',
+    'Members: invite people, change their role, remove them.':
+      'Üyeler: kişileri davet edin, rollerini değiştirin, çıkarın.',
+    'Activity: see what changed in the organization, and stream it to your own systems.':
+      'Etkinlik: kurumda neyin değiştiğini görün ve bunu kendi sistemlerinize aktarın.',
+    'Roles in apps: give people more than their role gives in an app, for good or for some days.':
+      'Uygulamalardaki roller: kişilere bir uygulamada rollerinin verdiğinden fazlasını kalıcı olarak ya da birkaç günlüğüne verin.',
+    'Domains &amp; SSO: verify your domain, manage your people’s accounts, connect your own sign-in and directory.':
+      'Alan adları ve SSO: alan adınızı doğrulayın, kişilerinizin hesaplarını yönetin, kendi giriş sisteminizi ve dizininizi bağlayın.',
+    'Settings: rename the organization, create API keys and service accounts, leave or delete it.':
+      'Ayarlar: kurumu yeniden adlandırın, API anahtarları ve hizmet hesapları oluşturun, kurumdan ayrılın ya da kurumu silin.',
+    'Owners can do everything. Admins manage members. Members use the apps. Auditors can look at everything and change nothing.':
+      'Sahipler her şeyi yapabilir. Yöneticiler üyeleri yönetir. Üyeler uygulamaları kullanır. Denetçiler her şeye bakabilir, hiçbir şeyi değiştiremez.',
+    'What you can do in an app (Emanet, KYC) comes from your role here; the Roles in apps page shows exactly what.':
+      'Bir uygulamada (Emanet, KYC) neler yapabileceğiniz buradaki rolünüzden gelir; Uygulamalardaki roller sayfası tam olarak neler olduğunu gösterir.',
+    'Download one file with your profile, sign-ins, devices, apps, organizations and what 2earl services hold about you.':
+      'Profiliniz, girişleriniz, cihazlarınız, uygulamalarınız, kurumlarınız ve 2earl hizmetlerinin sizinle ilgili tuttuklarıyla tek bir dosya indirin.',
+    'Delete your account here and in every 2earl service.':
+      'Hesabınızı burada ve tüm 2earl hizmetlerinde silin.',
+    'Deleting can’t be undone. You’ll confirm it on the next page.':
+      'Silme işlemi geri alınamaz. Bir sonraki sayfada onaylayacaksınız.',
+    Passkey: 'Geçiş anahtarı',
+    'A key that lives on your device and unlocks with your fingerprint, face or screen lock. It works only on login.2earl.com, so a fake site can’t use it.':
+      'Cihazınızda duran ve parmak iziniz, yüzünüz ya da ekran kilidinizle açılan bir anahtar. Yalnızca login.2earl.com’da çalışır; bu yüzden sahte bir site onu kullanamaz.',
+    'Something only you have, asked for after you sign in: a passkey or an authenticator app.':
+      'Giriş yaptıktan sonra istenen, yalnızca sizde olan bir şey: bir geçiş anahtarı ya da bir doğrulama uygulaması.',
+    'Ten one-time codes that replace your second factor if you lose it. Each works once.':
+      'İkinci doğrulama adımınızı kaybederseniz onun yerine geçen on tek kullanımlık kod. Her biri bir kez çalışır.',
+    'Connected app': 'Bağlı uygulama',
+    'An app you allowed to use your 2earl account, within what you allowed.':
+      '2earl hesabınızı, izin verdiğiniz kadarıyla kullanmasına izin verdiğiniz bir uygulama.',
+    'Single sign-on (SSO)': 'Çoklu oturum açma (SSO)',
+    'Signing in through your organization’s own system (Okta, Microsoft Entra ID, Google Workspace) instead of 2earl’s.':
+      '2earl’ün yerine kurumunuzun kendi sistemiyle (Okta, Microsoft Entra ID, Google Workspace) giriş yapmak.',
+    'An account at your company’s domain that your company can require its single sign-on for, deactivate or delete.':
+      'Şirketinizin alan adındaki, şirketinizin kendi çoklu oturum açmasını zorunlu kılabileceği, devre dışı bırakabileceği ya da silebileceği bir hesap.',
+    'I lost my phone or my security key.': 'Telefonumu ya da güvenlik anahtarımı kaybettim.',
+    'Sign in and use a recovery code when you’re asked for your second factor. Then remove the lost one under Sign-in &amp; security and add a new one.':
+      'Giriş yapın ve ikinci doğrulama adımınız istendiğinde bir kurtarma kodu kullanın. Ardından kaybolanı Giriş ve güvenlik bölümünden kaldırıp yenisini ekleyin.',
+    'I see a device I don’t know.': 'Tanımadığım bir cihaz görüyorum.',
+    'Sign it out under Devices, check your ways to sign in, and add a passkey.':
+      'Cihazlar bölümünden oturumunu kapatın, giriş yollarınızı kontrol edin ve bir geçiş anahtarı ekleyin.',
+    'My work address sends me to my company’s sign-in, and it isn’t working.':
+      'İş adresim beni şirketimin giriş sayfasına gönderiyor ve o çalışmıyor.',
+    'On the single sign-on page, choose “Send me a code by email instead”. Your organization’s rules decide whether that lets you in.':
+      'Çoklu oturum açma sayfasında “Bunun yerine e-postayla kod gönder” seçeneğini seçin. Bunun sizi içeri alıp almayacağına kurumunuzun kuralları karar verir.',
+    'How do I leave an organization?': 'Bir kurumdan nasıl ayrılırım?',
+    'Open it, go to Settings and choose Leave. If you’re its only owner, make someone else an owner first.':
+      'Kurumu açın, Ayarlar’a gidin ve Ayrıl’ı seçin. Tek sahibiyseniz önce başka birini sahip yapın.',
+    'Sign-in methods': 'Giriş yöntemleri',
+    'How 2earl is run from here: what each admin page is for, and what to do in the situations that come up.':
+      '2earl’ün buradan nasıl yönetildiği: her yönetim sayfasının ne işe yaradığı ve karşılaşılan durumlarda ne yapılacağı.',
+    'Start here. “Needs attention” lists what is waiting for staff; the numbers and the apps show how 2earl stands.':
+      'Buradan başlayın. “İlgilenilmesi gerekenler” personeli bekleyenleri listeler; sayılar ve uygulamalar 2earl’ün durumunu gösterir.',
+    'Open an item in “Needs attention” to go where it is handled.':
+      '“İlgilenilmesi gerekenler” içindeki bir maddeyi açarak işlendiği yere gidin.',
+    'See each app’s customers and team, the settings that matter and the latest security events.':
+      'Her uygulamanın müşterilerini ve ekibini, önemli ayarları ve son güvenlik olaylarını görün.',
+    'An empty “Needs attention” means nothing is waiting for you.':
+      'Boş bir “İlgilenilmesi gerekenler”, sizi bekleyen bir şey olmadığı anlamına gelir.',
+    'Everyone with a 2earl account.': '2earl hesabı olan herkes.',
+    'Find someone by email address or name.': 'Birini e-posta adresine ya da adına göre bulun.',
+    'Sign someone out everywhere: their sessions end and their apps are disconnected; they can sign in again.':
+      'Birinin her yerdeki oturumunu kapatın: oturumları sona erer ve uygulamalarının bağlantısı kesilir; yeniden giriş yapabilir.',
+    'Suspend an account so it can’t sign in, reactivate it, reset its second factor or delete it.':
+      'Bir hesabı giriş yapamaması için askıya alın, yeniden etkinleştirin, ikinci doğrulama adımını sıfırlayın ya da silin.',
+    'Support can sign people out; only admins and the owner suspend, reset and delete.':
+      'Destek kişilerin oturumunu kapatabilir; askıya alma, sıfırlama ve silmeyi yalnızca yöneticiler ve sahip yapar.',
+    'Every action is in the security log, and the person is told by email.':
+      'Her işlem güvenlik kaydında yer alır ve kişiye e-postayla bildirilir.',
+    'Who runs 2earl with you, and what each of them may do.':
+      '2earl’ü sizinle birlikte kimlerin yönettiği ve her birinin neler yapabileceği.',
+    'Make an existing account Admin or Support, or take that back.':
+      'Var olan bir hesabı Yönetici ya da Destek yapın veya bunu geri alın.',
+    'Give a staff member an app role (for example KYC finance), for good or for some days.':
+      'Bir personele kalıcı olarak ya da birkaç günlüğüne bir uygulama rolü verin (örneğin KYC finans).',
+    'Only the owner changes who is staff, and staff need a second factor.':
+      'Kimin personel olduğunu yalnızca sahip değiştirir ve personelin ikinci doğrulama adımı olmalıdır.',
+    'An app’s own staff (KYC’s reviewers, say) don’t need to be 2earl staff: put them in the app’s team instead (Organizations → App teams).':
+      'Bir uygulamanın kendi çalışanlarının (örneğin KYC’nin inceleyicileri) 2earl personeli olması gerekmez: onları bunun yerine uygulamanın ekibine ekleyin (Kurumlar → Uygulama ekipleri).',
+    'Every company or institution that uses 2earl’s apps, the invitations to set one up, and each app’s team.':
+      '2earl uygulamalarını kullanan her şirket ya da kurum, kurum kurma davetleri ve her uygulamanın ekibi.',
+    'Invite an organization: its future owner gets an email, signs in, names it and becomes its owner.':
+      'Bir kurumu davet edin: gelecekteki sahibi bir e-posta alır, giriş yapar, kuruma ad verir ve sahibi olur.',
+    'Turn an app on for an organization once its agreement is in place; suspend or turn it off later.':
+      'Sözleşmesi yapıldığında bir kurum için uygulamayı açın; daha sonra askıya alın ya da kapatın.',
+    'Suspend an organization (it freezes) or delete it.':
+      'Bir kurumu askıya alın (donar) ya da silin.',
+    'Make an app’s team: an organization whose members are that app’s staff.':
+      'Bir uygulamanın ekibini oluşturun: üyeleri o uygulamanın çalışanları olan bir kurum.',
+    'An organization has no rights in an app until the app is turned on for it.':
+      'Bir kurumun, uygulama onun için açılana kadar o uygulamada hiçbir hakkı yoktur.',
+    'Opening an organization’s page shows in its activity as “2earl staff”, without your name.':
+      'Bir kurumun sayfasını açmak, adınız olmadan “2earl personeli” olarak kurumun etkinliğinde görünür.',
+    'Switch sign-up between open to everyone and by invitation.':
+      'Kaydı herkese açık ile davetle arasında değiştirin.',
+    'Invite an address, or withdraw an invitation.':
+      'Bir adresi davet edin ya da bir daveti geri çekin.',
+    'Withdrawing an invitation doesn’t sign anyone out; suspend the user for that.':
+      'Bir daveti geri çekmek kimsenin oturumunu kapatmaz; bunun için kullanıcıyı askıya alın.',
+    'The ways people can sign in: Google, a code by email and passkeys, and the next ones.':
+      'Kişilerin giriş yapabileceği yollar: Google, e-postayla kod ve geçiş anahtarları ile sıradakiler.',
+    'Turn a way of signing in off or on for everyone, without a deploy.':
+      'Bir giriş yolunu dağıtım yapmadan herkes için kapatın ya da açın.',
+    'See whether a provider’s credentials are in place, and the redirect address to register with it.':
+      'Bir sağlayıcının kimlik bilgilerinin yerinde olup olmadığını ve ona kaydedilecek yönlendirme adresini görün.',
+    'You can’t turn off the last way in, or one that would leave you, the owner, without a way in.':
+      'Son giriş yolunu ya da sizi, sahibi, giriş yolu olmadan bırakacak bir yolu kapatamazsınız.',
+    'Company sign-ins (Okta, Entra ID) are set up by each organization; people who type an address at its domain go straight there.':
+      'Şirket giriş sistemlerini (Okta, Entra ID) her kurum kendisi kurar; o alan adında bir adres yazan kişiler doğrudan oraya gider.',
+    'The apps that use 2earl to sign people in, and what they may ask for.':
+      'Kişilerin girişi için 2earl’ü kullanan uygulamalar ve neler isteyebilecekleri.',
+    'Mark an app as verified after checking who publishes it, so the consent page says so.':
+      'Bir uygulamayı kimin yayımladığını kontrol ettikten sonra doğrulanmış olarak işaretleyin; izin sayfası bunu belirtir.',
+    'Register an app that can’t publish its own description, and create credentials for resource servers.':
+      'Kendi tanımını yayımlayamayan bir uygulamayı kaydedin ve kaynak sunucuları için kimlik bilgileri oluşturun.',
+    'Watch, then enforce, that each 2earl app’s own permissions are asked for only by that app.':
+      'Her 2earl uygulamasının kendi izinlerini yalnızca o uygulamanın istemesini önce izleyin, sonra zorunlu kılın.',
+    'Enforce the first-party permissions once only strangers are listed in the report.':
+      'Raporda yalnızca yabancılar kaldığında birinci taraf izinlerini zorunlu kılın.',
+    'Sign-ins, changes to accounts and organizations, and what staff did, for the last 90 days.':
+      'Son 90 güne ait girişler, hesaplarda ve kurumlarda yapılan değişiklikler ve personelin yaptıkları.',
+    'Filter by kind of event, and open the person or organization an event is about.':
+      'Olay türüne göre süzün ve bir olayın ilgili olduğu kişiyi ya da kurumu açın.',
+    'Times are in UTC. Addresses are shortened to their network, not kept whole.':
+      'Saatler UTC’dir. Adresler tam olarak tutulmaz, ağlarına kısaltılır.',
+    Customer: 'Müşteri',
+    'An organization that uses at least one of 2earl’s apps.':
+      '2earl uygulamalarından en az birini kullanan bir kurum.',
+    'An organization whose members are one app’s staff; its owners give them that app’s roles.':
+      'Üyeleri bir uygulamanın çalışanları olan kurum; sahipleri onlara o uygulamanın rollerini verir.',
+    'Staff role': 'Personel rolü',
+    'Owner, Admin or Support: what someone may do in this admin area and, by default, in each app.':
+      'Sahip, Yönetici ya da Destek: birinin bu yönetim alanında ve varsayılan olarak her uygulamada neler yapabileceği.',
+    'First-party permission': 'Birinci taraf izni',
+    'A permission that belongs to one 2earl app, which only that app may ask for.':
+      'Bir 2earl uygulamasına ait, yalnızca o uygulamanın isteyebileceği bir izin.',
+    'Someone can’t sign in any more.': 'Biri artık giriş yapamıyor.',
+    'Find them under Users. If they lost their second factor, reset it; they add a new one at their next sign-in. If they were suspended by mistake, reactivate them.':
+      'Kişiyi Kullanıcılar bölümünde bulun. İkinci doğrulama adımını kaybettiyse sıfırlayın; bir sonraki girişinde yenisini ekler. Yanlışlıkla askıya alındıysa yeniden etkinleştirin.',
+    'A sign-in looks suspicious.': 'Bir giriş şüpheli görünüyor.',
+    'Sign the person out everywhere under Users, then check the security log for what else that account did.':
+      'Kullanıcılar bölümünden kişinin her yerdeki oturumunu kapatın, ardından o hesabın başka neler yaptığını güvenlik kaydında kontrol edin.',
+    'A new company wants to use KYC or Emanet.':
+      'Yeni bir şirket KYC ya da Emanet kullanmak istiyor.',
+    'Organizations → Invite an organization with its future owner’s address. Once they’ve set it up and the agreement is signed, open it and turn the app on.':
+      'Kurumlar → Bir kurumu davet et ile gelecekteki sahibinin adresini girin. Kurumu kurduktan ve sözleşme imzalandıktan sonra kurumu açın ve uygulamayı açın.',
+    'A company wants its people to sign in with Okta or Entra ID.':
+      'Bir şirket kişilerinin Okta ya da Entra ID ile giriş yapmasını istiyor.',
+    'Its owner verifies the domain and connects the provider on the organization’s Domains &amp; SSO page. From then on their addresses go straight to it.':
+      'Sahibi, kurumun Alan adları ve SSO sayfasında alan adını doğrular ve sağlayıcıyı bağlar. Bundan sonra adresleri doğrudan oraya gider.',
+    'Someone asks for their data to be deleted.': 'Biri verilerinin silinmesini istiyor.',
+    'They can delete their account themselves under Your data. If they can’t sign in, delete it under Users after checking it’s them.':
+      'Hesabını Verileriniz bölümünden kendisi silebilir. Giriş yapamıyorsa, kendisi olduğunu doğruladıktan sonra Kullanıcılar bölümünden silin.',
+    'The ways people can sign in to 2earl. Turning one off takes effect at once, without a deploy.':
+      'Kişilerin 2earl’e giriş yapabileceği yollar. Birini kapatmak dağıtım gerektirmeden hemen etkili olur.',
+    'What the sign-in page offers everyone. A provider’s client ID is set in wrangler.jsonc and its secret as a Worker secret; this page shows whether they’re there and never holds them.':
+      'Giriş sayfasının herkese sunduğu yollar. Bir sağlayıcının istemci kimliği wrangler.jsonc’de, gizli anahtarı Worker gizli değeri olarak ayarlanır; bu sayfa yalnızca yerinde olup olmadıklarını gösterir, onları asla tutmaz.',
+    'Personal and Google Workspace accounts, through Google’s own sign-in page.':
+      'Kişisel ve Google Workspace hesapları, Google’ın kendi giriş sayfası üzerinden.',
+    'Set (Worker secret)': 'Ayarlı (Worker gizli değeri)',
+    'Not set': 'Ayarlı değil',
+    'Redirect URI to register at Google': 'Google’a kaydedilecek yönlendirme adresi',
+    'You, the owner, would have no way left to sign in. Add another way to your account first.':
+      'Siz, sahip olarak, giriş yapacak hiçbir yolunuz kalmazdı. Önce hesabınıza başka bir yol ekleyin.',
+    'It’s the last way to sign in that is on.': 'Açık olan son giriş yolu bu.',
+    'At least one way to sign in stays on.': 'En az bir giriş yolu açık kalır.',
+    'Any address: 2earl emails a six-digit code each time. No password.':
+      'Herhangi bir adres: 2earl her seferinde altı haneli bir kod e-postalar. Parola yok.',
+    'Its button disappears from the sign-in page and new sign-ins this way stop at once. People already signed in stay signed in.':
+      'Düğmesi giriş sayfasından kalkar ve bu yolla yeni girişler hemen durur. Oturumu açık olanların oturumu açık kalır.',
+    '<0>{0} account signs in only this way</0> and can’t sign in until it’s back on.':
+      '<0>{0} hesap yalnızca bu yolla giriş yapıyor</0> ve bu yol yeniden açılana kadar giriş yapamaz.',
+    '<0>{0} accounts sign in only this way</0> and can’t sign in until it’s back on.':
+      '<0>{0} hesap yalnızca bu yolla giriş yapıyor</0> ve bu yol yeniden açılana kadar giriş yapamaz.',
+    'Its button disappears from the sign-in page and new sign-ins this way stop at once. People already signed in stay signed in. <0>{0} account signs in only this way</0> and can’t sign in until it’s back on.':
+      'Düğmesi giriş sayfasından kalkar ve bu yolla yeni girişler hemen durur. Oturumu açık olanların oturumu açık kalır. <0>{0} hesap yalnızca bu yolla giriş yapıyor</0> ve bu yol yeniden açılana kadar giriş yapamaz.',
+    'Its button disappears from the sign-in page and new sign-ins this way stop at once. People already signed in stay signed in. <0>{0} accounts sign in only this way</0> and can’t sign in until it’s back on.':
+      'Düğmesi giriş sayfasından kalkar ve bu yolla yeni girişler hemen durur. Oturumu açık olanların oturumu açık kalır. <0>{0} hesap yalnızca bu yolla giriş yapıyor</0> ve bu yol yeniden açılana kadar giriş yapamaz.',
+    'Fingerprint, face, screen lock or a security key, once someone has added one.':
+      'Parmak izi, yüz, ekran kilidi ya da güvenlik anahtarı; kişi bir tane eklediğinde.',
+    'Organizations’ own sign-in': 'Kurumların kendi giriş sistemleri',
+    'Okta, Microsoft Entra ID and other company sign-ins are connected by each organization on its Domains &amp; SSO page, not here. Whoever types an address at one of its verified domains on the sign-in page is sent straight to it; everyone else gets a code by email.':
+      'Okta, Microsoft Entra ID ve diğer şirket giriş sistemlerini her kurum burada değil, kendi Alan adları ve SSO sayfasında bağlar. Giriş sayfasına kurumun doğrulanmış alan adlarından birinde bir adres yazan kişi doğrudan oraya gönderilir; diğer herkes e-postayla kod alır.',
+    '1 organization signs in with its own provider': '1 kurum kendi sağlayıcısıyla giriş yapıyor',
+    '{0} organizations sign in with their own provider':
+      '{0} kurum kendi sağlayıcısıyla giriş yapıyor',
+    'Coming next': 'Sırada',
+    Coming: 'Yakında',
+    Microsoft: 'Microsoft',
+    Apple: 'Apple',
+    'Personal Microsoft accounts and work accounts from any Entra ID tenant.':
+      'Kişisel Microsoft hesapları ve herhangi bir Entra ID kiracısındaki iş hesapları.',
+    'Needs an app registration in Microsoft Entra ID (accounts in any organization and personal accounts): its client ID in wrangler.jsonc and its secret as MICROSOFT_CLIENT_SECRET.':
+      'Microsoft Entra ID’de bir uygulama kaydı gerekir (herhangi bir kurumdaki hesaplar ve kişisel hesaplar): istemci kimliği wrangler.jsonc’de, gizli anahtarı MICROSOFT_CLIENT_SECRET olarak.',
+    'Apple Accounts, including “Hide my email” addresses.':
+      '“E-postamı gizle” adresleri dahil Apple hesapları.',
+    'Needs an Apple Developer membership: a Services ID, its Team ID and Key ID in wrangler.jsonc, and the .p8 key as APPLE_PRIVATE_KEY.':
+      'Apple Developer üyeliği gerekir: bir Services ID ile Team ID ve Key ID wrangler.jsonc’de, .p8 anahtarı APPLE_PRIVATE_KEY olarak.',
+    'Sign-in method turned on.': 'Giriş yöntemi açıldı.',
+    'Sign-in method turned off. Its button is gone from the sign-in page.':
+      'Giriş yöntemi kapatıldı. Düğmesi giriş sayfasından kaldırıldı.',
+    'Sign-in method switched': 'Giriş yöntemi değiştirildi',
+    'If your organization connected its sign-in to 2earl, enter your work address and we’ll send you there. On the sign-in page, typing a work address does the same.':
+      'Kurumunuz giriş sistemini 2earl’e bağladıysa iş adresinizi girin, sizi oraya yönlendirelim. Giriş sayfasına iş adresinizi yazmak da aynısını yapar.',
+    'Your organization’s sign-in isn’t working?': 'Kurumunuzun giriş sistemi çalışmıyor mu?',
+    'Send me a code by email instead': 'Bunun yerine e-postayla kod gönder',
+    'This way of signing in is turned off': 'Bu giriş yolu kapalı',
+    '2earl has turned this way of signing in off for now. Choose another one on the sign-in page.':
+      '2earl bu giriş yolunu şimdilik kapattı. Giriş sayfasında başka bir yol seçin.',
+    'Signing in with a code by email is turned off for now. Choose another way.':
+      'E-postayla kodla giriş şimdilik kapalı. Başka bir yol seçin.',
+    'None of the ways you can sign in is available right now. Sign in with your organization below, or write to us through the contact form on 2earl.com.':
+      'Giriş yapabileceğiniz yolların hiçbiri şu anda kullanılamıyor. Aşağıdan kurumunuzla giriş yapın ya da 2earl.com’daki iletişim formundan bize yazın.',
+    'Signing in with a passkey is turned off for now.': 'Geçiş anahtarıyla giriş şimdilik kapalı.',
+    'Whether anyone can create a 2earl account, or only the people you invite.':
+      'Herkesin mi, yoksa yalnızca davet ettiğiniz kişilerin mi 2earl hesabı oluşturabileceği.',
   },
 };

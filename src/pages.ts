@@ -12,6 +12,7 @@ import {
   ADMIN_NAV,
   NAV,
   adminNavFor,
+  guideHref,
   isShellPath,
   navFor,
   shellContext,
@@ -159,6 +160,9 @@ function appShell(shell: ShellContext, main: string): string {
     '<header class="topbar">' +
     `<div class="topbar-brand">${brand}</div>` +
     `<nav class="crumbs" aria-label="Breadcrumb"><a href="${home}">${area}</a>${active === 'overview' && !inAdmin ? '' : `<span class="crumb-sep" aria-hidden="true">/</span><span aria-current="page">${escapeHtml(here)}</span>`}</nav>` +
+    (path.endsWith('/guide')
+      ? ''
+      : `<a class="topbar-help" href="${guideHref(path)}">${icon('help')}<span>Guide</span></a>`) +
     '<details class="account-menu">' +
     `<summary aria-label="Account menu"><span class="avatar" aria-hidden="true">${escapeHtml(initial(viewer.name, viewer.email))}</span><span class="account-menu-name"${named}>${escapeHtml(who)}</span></summary>` +
     '<div class="account-menu-panel">' +
@@ -186,7 +190,9 @@ function adminLinks(path: string, role: StaffRole): string {
     team: staffCan.manageStaff,
     orgs: staffCan.view,
     invitations: staffCan.manageSignUp,
+    signin: staffCan.manageSignUp,
     apps: staffCan.manageApps,
+    guide: staffCan.view,
     log: staffCan.view,
   };
   let group = '';
@@ -225,13 +231,16 @@ export function signInPage(
     reauth?: { google: boolean; email: string | null; passkey?: boolean } | null;
     error?: string;
     email?: string;
+    /** The sign-in methods that are on (DESIGN §4.36); all when not given. */
+    methods?: ReadonlySet<string>;
   } = {},
 ): string {
   const returnTo = params.returnTo ?? null;
   const reauth = params.reauth ?? null;
-  const google = !reauth || reauth.google;
+  const on = (id: string) => !params.methods || params.methods.has(id);
+  const google = (!reauth || reauth.google) && on('google');
   const fixedEmail = reauth?.email ?? null;
-  const showEmail = !reauth || fixedEmail !== null;
+  const showEmail = (!reauth || fixedEmail !== null) && on('email');
   const emailForm = showEmail
     ? '<form method="post" action="/login/email" class="email-form" novalidate>' +
       returnField(returnTo) +
@@ -251,7 +260,8 @@ export function signInPage(
     ? `<a class="gsi" href="${escapeHtml(withReturn('/login/google', returnTo, reauth ? 'reauth=1' : ''))}">${GOOGLE_G}<span>Continue with Google</span></a>`
     : '';
   // A passkey signs in with one step (DESIGN §4.10). Without JavaScript the button stays hidden.
-  const passkey = !reauth || reauth.passkey === true;
+  const passkey = (!reauth || reauth.passkey === true) && on('passkey');
+  const none = !google && !showEmail && !passkey;
   const passkeyButton = passkey
     ? `<button class="button secondary wide passkey-button" type="button" hidden data-passkey="sign-in" data-status="passkey-status" data-return-to="${escapeHtml(returnTo ?? '')}"${reauth ? ' data-reauth="1"' : ''}>Sign in with a passkey</button>` +
       '<p class="passkey-status" id="passkey-status" role="status" aria-live="polite"></p>'
@@ -264,6 +274,12 @@ export function signInPage(
         '<p class="lede">Sign in again to continue. It keeps someone who finds your browser signed in from changing your account.</p>'
       : '<h1>Sign in or create your account</h1>' +
         '<p class="lede">One 2earl account for every 2earl service, and one place to decide which apps may act for you.</p>') +
+      (params.error && !showEmail
+        ? `<p class="warning" role="alert">${escapeHtml(params.error)}</p>`
+        : '') +
+      (none
+        ? '<p class="warning" role="status">None of the ways you can sign in is available right now. Sign in with your organization below, or write to us through the contact form on 2earl.com.</p>'
+        : '') +
       googleButton +
       (googleButton && emailForm ? '<p class="or" role="separator"><span>or</span></p>' : '') +
       emailForm +
@@ -1432,6 +1448,11 @@ export const MESSAGES = {
     body: 'This account is suspended. If you think that’s a mistake, write to us through the contact form on 2earl.com.',
     action: { href: 'https://2earl.com', label: 'Go to 2earl.com' },
   },
+  methodOff: {
+    title: 'This way of signing in is turned off',
+    body: '2earl has turned this way of signing in off for now. Choose another one on the sign-in page.',
+    action: { href: '/login', label: 'Back to sign-in' },
+  },
   tooManyAttempts: {
     title: 'Too many sign-in attempts',
     body: 'Sign-in is paused for this network for a minute. Wait, then try again.',
@@ -1554,7 +1575,7 @@ export function ssoPage(params: {
   return page(
     'Single sign-on',
     '<h1>Sign in with your organization</h1>' +
-      '<p class="lede">If your organization connected its sign-in to 2earl, enter your work address and we’ll send you there.</p>' +
+      '<p class="lede">If your organization connected its sign-in to 2earl, enter your work address and we’ll send you there. On the sign-in page, typing a work address does the same.</p>' +
       '<form method="post" action="/login/sso" class="email-form" novalidate>' +
       returnField(params.returnTo) +
       '<label class="field"><span>Work email address</span>' +
@@ -1563,32 +1584,10 @@ export function ssoPage(params: {
         ? `<p class="field-error" id="sso-error">${escapeHtml(params.error)}</p>`
         : '') +
       '<button class="button primary wide" type="submit">Continue</button>' +
+      // Someone whose organization's provider isn't working (an owner, say) can still ask for a
+      // code; the organization's rules decide whether it lets them in.
+      '<p class="note">Your organization’s sign-in isn’t working? <button class="link-button" type="submit" formaction="/login/email" formnovalidate name="code" value="1">Send me a code by email instead</button></p>' +
       '</form>' +
       `<p class="note"><a href="${escapeHtml(withReturn('/login', params.returnTo))}">Sign in another way</a></p>`,
-  );
-}
-
-/**
- * An address at a domain whose organization requires single sign-on (DESIGN §4.25): offered the
- * organization's sign-in first. The same for every address at the domain, so nothing about the
- * account is revealed; owners, who are exempt, can still ask for a code.
- */
-export function ssoFirstPage(params: { email: string; returnTo: string | null }): string {
-  const domain = params.email.slice(params.email.lastIndexOf('@') + 1);
-  return page(
-    'Single sign-on',
-    '<h1>Sign in with your organization</h1>' +
-      `<p class="lede">Accounts at ${escapeHtml(domain)} sign in through their organization’s single sign-on.</p>` +
-      '<form method="post" action="/login/sso" class="email-form">' +
-      returnField(params.returnTo) +
-      `<input type="hidden" name="email" value="${escapeHtml(params.email)}">` +
-      '<button class="button primary wide" type="submit">Continue with single sign-on</button>' +
-      '</form>' +
-      '<form method="post" action="/login/email" class="email-form">' +
-      returnField(params.returnTo) +
-      `<input type="hidden" name="email" value="${escapeHtml(params.email)}">` +
-      '<input type="hidden" name="code" value="1">' +
-      '<p class="note">An owner of the organization? <button class="link-button" type="submit">Send me a code instead</button></p>' +
-      '</form>',
   );
 }

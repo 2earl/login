@@ -32,14 +32,15 @@ import {
   emailLinkPage,
   messagePage,
   signInPage,
-  ssoFirstPage,
   welcomePage,
   type Message,
 } from './pages';
 import { safeReturnTo } from './return-to';
 import { signupMode } from './settings';
 import { finishDeletion, notifyLater, signInRefusal, startSession } from './sign-in';
-import { adoptNewAccount, ssoRequiredAtDomain } from './managed';
+import { adoptNewAccount } from './managed';
+import { ssoOrgForEmail } from './saml';
+import { enabledMethods, isMethodOn } from './sign-in-methods';
 import {
   accountWithEmail,
   addEmailIdentity,
@@ -115,15 +116,30 @@ export function registerEmailRoutes(app: Hono<AppEnv>, deps: Deps): void {
         signInPage({
           returnTo,
           mode: await signupMode(c.env),
+          methods: await enabledMethods(c.env),
           error: 'Enter an email address like name@example.com.',
           email: typed.slice(0, 254),
         }),
         400,
       );
     }
-    // A domain whose organization requires single sign-on: its sign-in first (DESIGN §4.25).
-    if (form.get('code') !== '1' && (await ssoRequiredAtDomain(c.env.DB, email))) {
-      return c.html(ssoFirstPage({ email, returnTo }));
+    // An address at a verified domain of an organization with single sign-on goes straight to
+    // its identity provider (DESIGN §4.25, §4.36): the form is posted on to /login/sso, which
+    // starts it. `code=1` (offered on the single sign-on pages) asks for a code instead.
+    if (form.get('code') !== '1' && (await ssoOrgForEmail(c.env.DB, email))) {
+      return c.redirect('/login/sso', 307);
+    }
+    if (!(await isMethodOn(c.env, 'email'))) {
+      return mfaHtml(
+        signInPage({
+          returnTo,
+          mode: await signupMode(c.env),
+          methods: await enabledMethods(c.env),
+          error: 'Signing in with a code by email is turned off for now. Choose another way.',
+          email: typed.slice(0, 254),
+        }),
+        403,
+      );
     }
     // The same answer whether or not the address has an account: nothing is revealed here.
     return sendCode(c, deps.now(), { email, purpose: 'sign_in', returnTo });

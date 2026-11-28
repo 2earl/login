@@ -20,6 +20,7 @@ import { MESSAGES, addEmailPage, messagePage, namePage } from './pages';
 import type { Session } from './sessions';
 import { notifyLater } from './sign-in';
 import { listIdentities, removeIdentity, setDisplayName } from './users';
+import { isMethodOn } from './sign-in-methods';
 
 /**
  * Sign-in methods on the account page (DESIGN §4.9): add Google, add an address, remove one
@@ -42,6 +43,7 @@ export function registerMethodRoutes(app: Hono<AppEnv>, deps: Deps): void {
     }
     const session = ready(c, '/account');
     if (session instanceof Response) return session;
+    if (!(await isMethodOn(c.env, 'google'))) return c.html(messagePage(MESSAGES.methodOff), 403);
     const now = deps.now();
     const tx = await createLoginTx(c.env.DB, c.env.SESSION_PEPPER, now, '/account', {
       purpose: 'link_google',
@@ -60,9 +62,10 @@ export function registerMethodRoutes(app: Hono<AppEnv>, deps: Deps): void {
     );
   });
 
-  app.get('/account/methods/email', (c) => {
+  app.get('/account/methods/email', async (c) => {
     const session = ready(c, '/account/methods/email');
     if (session instanceof Response) return session;
+    if (!(await isMethodOn(c.env, 'email'))) return c.html(messagePage(MESSAGES.methodOff), 403);
     return c.html(addEmailPage({}));
   });
 

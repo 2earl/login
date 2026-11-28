@@ -360,6 +360,8 @@ boundary → mitigations → residual risks. Re-review whenever a phase changes 
 | Z15 | A member gets a role by asking | Only an owner or admin who could give the role decides; never privileged or login roles; time-limited (tested) |
 | Z16 | An organization uses an app it has no agreement for | Enrolment by 2earl staff only; an unenrolled or suspended organization holds none of the app's permissions, its service accounts included (tested) |
 | Z17 | An app team's admin makes themselves or others powerful across 2earl | Only the app's platform roles, only what the giver holds, privileged ones by the team's owners; the 2earl owner makes teams and owns them first (tested) |
+| Z18 | Turning a sign-in method off locks everyone, or the owner, out | The last method and the owner's last way in can't be turned off; the page counts accounts that sign in only that way (tested) |
+| Z19 | Routing by email domain reveals which companies use single sign-on | Only verified domains with single sign-on on; it is what every enterprise sign-in does (home-realm discovery) and says nothing about whether the address has an account. Accepted |
 | Z10 | Login is unavailable | Every permission check fails closed (the app answers 503). Wider blast radius than sign-in alone; accepted |
 
 ### D — DPoP and pushed authorization requests (DESIGN §4.15, phase 9d)
