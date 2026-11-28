@@ -108,6 +108,18 @@ API over HTTP. Then `POST https://login.2earl.com/access/v1/evaluation` with HTT
 The answer is `{ "decision": true }` or `false`. Batches at `/access/v1/evaluations`, who holds
 a permission at `/access/v1/search/subject` (OpenID AuthZEN Authorization API 1.0).
 
+### Your customers and your team
+
+If your organizations are your customers, declare `customers: true` in your manifest (DESIGN
+§4.35). An organization then holds your permissions only while 2earl has enrolled it, so
+`permissionsOf` already answers "nothing" for one that isn't. To show "your organization doesn't
+use this app yet" instead of an empty page, ask `customer({ orgId })`: `{ status, name, since }`
+or `null`. `customers()` lists every organization enrolled with you, for back-office pages.
+
+Your staff can be the members of your team (an internal organization the 2earl owner makes). Ask
+`permissionsOf` without `orgId` as you do for 2earl staff: the answer includes what they hold in
+your team. Don't require a 2earl staff role (`StaffDirectory.roleOf`) before asking.
+
 ## 5. Testing
 
 Stub the binding in `@cloudflare/vitest-plugin` with an `Authorization` entrypoint that returns

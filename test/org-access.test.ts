@@ -1,3 +1,4 @@
+import { enrolInApps } from './enrol';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { makeStaff } from './staff-helpers';
@@ -83,6 +84,7 @@ beforeEach(async () => {
   await makeStaff(ada.session);
   const created = await post(ada, '/orgs', { name: 'Acme Bank' });
   orgId = /\/orgs\/([^?/]+)/.exec(created.headers.get('Location') ?? '')?.[1] ?? '';
+  await enrolInApps(orgId);
   for (const [who, role] of [
     [bob, 'admin'],
     [cy, 'member'],
@@ -103,7 +105,7 @@ describe('the roles-in-apps page', () => {
     expect(mine).toContain('What you may do in 2earl’s apps');
     expect(mine).not.toContain('Given roles');
     const html = await (await page(dee)).text();
-    expect(html).toContain('Emanet Kurumsal');
+    expect(html).toContain('Emanet');
     expect(html).toContain('Partner admin');
     // Auditors read; they get no forms.
     expect(html).not.toContain('>Give role</button>');

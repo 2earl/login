@@ -31,9 +31,18 @@ import {
   type AppEnv,
 } from './http';
 import { deliverDeletionNotices, pendingNotices } from './deletion-notices';
+import {
+  createTeam,
+  enrol,
+  isCustomerService,
+  setEnrolmentStatus,
+  teams,
+  unenrol,
+} from './customers';
 import { createResourceServer, deleteResourceServer, listResourceServers } from './introspection';
 import { allResources, serviceForResource, systemRole } from './services';
 import { isStepUpFresh } from './mfa';
+import { randomToken } from './crypto';
 import { setSignupMode, signupMode } from './settings';
 import { clientScopePolicy, setClientScopePolicy } from './authz/client-policy';
 import { authzenEnabled, setAuthzenEnabled } from './authz/authzen';
@@ -103,6 +112,20 @@ const NOTICES: Record<string, string> = {
   staff_revoked: 'Removed from staff. They were told by email.',
   platform_given: 'Role given. It applies from their next request.',
   platform_taken: 'Role taken back.',
+  app_enrolled: 'The organization can use the app now.',
+  app_suspended: 'The organization’s use of the app is suspended.',
+  app_resumed: 'The organization can use the app again.',
+  app_removed: 'The organization no longer uses the app.',
+};
+
+/** Errors a redirect names by code, so no text from the address bar is shown. */
+const ERRORS: Record<string, string> = {
+  app_unknown: 'Choose one of 2earl’s apps.',
+  app_enrolled: 'It already uses that app.',
+  app_not_customer: 'An app’s team can’t use apps as a customer.',
+  app_unchanged: 'Nothing to change.',
+  app_not_enrolled: 'It doesn’t use that app.',
+  confirm: 'Tick the box to confirm.',
 };
 
 function isLoopback(url: URL): boolean {
@@ -192,6 +215,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
   const flash = (c: AppContext, role: StaffRole): AdminView => ({
     role,
     notice: NOTICES[c.req.query('done') ?? ''],
+    error: ERRORS[c.req.query('error') ?? ''],
   });
   const oauth = (c: AppContext) => authorizationServer(c.env).getOAuthApi(c.env);
 
@@ -528,7 +552,10 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
               o.require_sso,
               (SELECT COUNT(*) FROM scim_tokens t WHERE t.org_id = o.id) AS directory_tokens,
               (SELECT require_factor || passkeys_only || COALESCE(session_hours, '') || methods || ip_ranges
-                 FROM org_policies p WHERE p.org_id = o.id) AS rules
+                 FROM org_policies p WHERE p.org_id = o.id) AS rules,
+              o.kind, o.internal_service,
+              (SELECT GROUP_CONCAT(s.service || ':' || s.status, ',') FROM org_services s
+                 WHERE s.org_id = o.id) AS apps
        FROM organizations o WHERE ?2 IS NULL OR o.id = ?2 ORDER BY o.created_at LIMIT 1000`,
     )
       .bind(deps.now(), onlyId ?? null)
@@ -548,6 +575,9 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         require_sso: number;
         directory_tokens: number;
         rules: string | null;
+        kind: 'customer' | 'internal';
+        internal_service: string | null;
+        apps: string | null;
       }>();
     return results.map((r) => ({
       id: r.id,
@@ -565,12 +595,20 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       directoryTokens: r.directory_tokens,
       // Rules saved and different from the defaults (DESIGN §4.19).
       rules: r.rules !== null && r.rules !== '00google,email,passkey',
+      team: r.kind === 'internal' ? r.internal_service : null,
+      apps: (r.apps ? r.apps.split(',') : [])
+        .map((entry) => {
+          const [service = '', status = ''] = entry.split(':');
+          return { service, status: status === 'active' ? 'active' : 'suspended' } as const;
+        })
+        .filter((a) => isCustomerService(a.service)),
     }));
   }
 
   const orgsHtml = async (c: AppContext, view: AdminView, form?: { email: string; name: string }) =>
     adminOrgsPage({
-      orgs: await listOrgs(c),
+      orgs: (await listOrgs(c)).filter((o) => o.team === null),
+      teams: await teams(c.env.DB),
       setup: await listSetupInvitations(c.env.DB, deps.now()),
       now: deps.now(),
       ...(form ? { form } : {}),
@@ -675,6 +713,29 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       return c.redirect('/admin/orgs?done=setup_withdrawn', 303);
     }
 
+    // ---- App teams (DESIGN §4.35): only the owner makes one, and becomes its first owner ----
+    if (action === 'team_create') {
+      if (!staffCan.manageStaff(role)) return fail('Only the 2earl owner makes an app’s team.');
+      const service = field('service');
+      const made = await createTeam(
+        c.env.DB,
+        now,
+        service,
+        session.user.id,
+        () => `org_${randomToken(12)}`,
+      );
+      if (!made.ok) {
+        return fail(
+          made.reason === 'exists'
+            ? 'That app already has its team.'
+            : 'That app has no roles across 2earl, so it has no team.',
+          409,
+        );
+      }
+      await record(c, session, 'admin.team_created', { org: made.orgId, service });
+      return c.redirect(`/orgs/${made.orgId}`, 303);
+    }
+
     // ---- Suspend, reactivate, delete ----
     if (!staffCan.manageOrgs(role)) return fail('Your role can’t do that. Ask an admin.');
     const orgId = form.get('org');
@@ -707,6 +768,51 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
   });
 
   /** One organization in detail, for helping it. Recorded where the organization sees it. */
+  // Which apps a customer organization uses (DESIGN §4.35).
+  app.post('/admin/orgs/:id/apps', async (c) => {
+    const orgId = c.req.param('id');
+    const back = `/admin/orgs/${encodeURIComponent(orgId)}`;
+    const who = await staffForChange(c, back, staffCan.manageOrgs);
+    if (who instanceof Response) return who;
+    const form = await c.req.raw.formData();
+    const action = form.get('action');
+    const raw = form.get('service');
+    const service = typeof raw === 'string' ? raw : '';
+    const now = deps.now();
+    const refuse = (code: keyof typeof ERRORS) => c.redirect(`${back}?error=${code}`, 303);
+    if (!isCustomerService(service)) return refuse('app_unknown');
+    let event: AuditEvent;
+    let done: string;
+    if (action === 'enrol') {
+      const result = await enrol(c.env.DB, now, orgId, service, who.session.user.id);
+      if (!result.ok) {
+        return refuse(result.reason === 'enrolled' ? 'app_enrolled' : 'app_not_customer');
+      }
+      event = 'admin.org_app_enrolled';
+      done = 'app_enrolled';
+    } else if (action === 'suspend' || action === 'resume') {
+      const changed = await setEnrolmentStatus(
+        c.env.DB,
+        now,
+        orgId,
+        service,
+        action === 'suspend' ? 'suspended' : 'active',
+      );
+      if (!changed) return refuse('app_unchanged');
+      event = action === 'suspend' ? 'admin.org_app_suspended' : 'admin.org_app_resumed';
+      done = action === 'suspend' ? 'app_suspended' : 'app_resumed';
+    } else if (action === 'remove') {
+      if (form.get('confirm') !== 'on') return refuse('confirm');
+      if (!(await unenrol(c.env.DB, orgId, service))) return refuse('app_not_enrolled');
+      event = 'admin.org_app_removed';
+      done = 'app_removed';
+    } else {
+      return refuse('app_unknown');
+    }
+    await record(c, who.session, event, { org: orgId, service });
+    return c.redirect(`${back}?done=${done}`, 303);
+  });
+
   app.get('/admin/orgs/:id', async (c) => {
     const who = await staff(c);
     if (who instanceof Response) return who;

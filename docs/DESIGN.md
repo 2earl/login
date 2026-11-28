@@ -1560,6 +1560,35 @@ a permission; the organization is a `resource` of type `organization`, or
 `resource.properties.organization` for one of its objects; `{ "type": "platform" }` asks about
 staff. Off until the owner turns it on (`/admin/apps`); rate-limited per address.
 
+### 4.35 Customers and app teams (phase 14)
+
+Decided by the owner on 2026-11-28: every company or institution that uses a 2earl app is one
+login organization, and the people the app's customer adds are that organization's members. Each
+app may also have a team of its own. Individuals (an Emanet field agent, a person verifying their
+identity in KYC) stay accounts without an organization.
+
+**Customers.** An app whose manifest says `customers: true` (Emanet, KYC) treats organizations as
+customers: an organization holds the app's permissions only while 2earl has enrolled it there
+(`org_services`, migration 0034) and the enrolment is active. 2earl staff with
+`login:orgs.manage` turn an app on, suspend it, resume it or turn it off on `/admin/orgs/:id`
+(turning off asks twice); each change is in the organization's activity (`admin.org_app_*`).
+Turning off keeps the organization's roles, which count again if the app is turned on again; the
+app keeps or deletes its own data by its own rules. The organization's "Roles in apps" page shows
+only the apps it uses. Apps ask `Authorization.customer({ orgId })` and `customers()` (§4.34);
+an organization 2earl suspended reads as suspended. Every organization that existed before
+migration 0034 was enrolled in Emanet, which it could use until then.
+
+**App teams.** An internal organization (`organizations.kind = 'internal'`, `internal_service`)
+is one app's team: its members are that app's staff without being 2earl staff. Their permissions
+across 2earl (`permissionsOf` without `orgId`) add up what their staff role gives (if any), the
+role their base role in the team implies (`teamDefaults`), and the app's platform roles given to
+them, their groups or the team's service accounts inside the team. Only the app's platform roles
+are given in a team, by its owners and admins under the same rules as anywhere (`mayGrant`:
+only what they hold, privileged ones by owners). A team defines no custom roles, is never a
+customer (a trigger refuses it), has no support access, and gives nothing at organization scope.
+Only the 2earl owner makes a team (`/admin/orgs`, one per app); they become its first owner.
+`/admin/team`'s platform roles for staff stay, for 2earl's own staff.
+
 ## 5. Protocol surface
 
 ### 5.1 Endpoints

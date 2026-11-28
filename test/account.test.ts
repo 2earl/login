@@ -249,7 +249,7 @@ describe('data export', () => {
         data: { service: 'Prompt share', securityLog: [], stand_in_for: userId },
       },
       emanet: {
-        service: 'Emanet Kurumsal',
+        service: 'Emanet',
         status: 'included',
         data: { service: 'Emanet', securityLog: [], stand_in_for: userId },
       },
