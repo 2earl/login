@@ -3,10 +3,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { assignRole } from '../src/authz/store';
 import { T0, member, org, owner, resetAuthz, staff, user } from './authz-fixtures';
 
-/** What Merkez admins hold: review, the old catch-all and the six areas split from it. */
+/** What Merkez admins hold: review and the six areas. */
 const MERKEZ_ADMIN = [
   'emanet:control.agents',
-  'emanet:control.change',
   'emanet:control.deliveries',
   'emanet:control.money',
   'emanet:control.partners',

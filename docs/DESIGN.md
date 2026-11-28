@@ -1424,8 +1424,7 @@ everything staff can change. It is split by area: `emanet:control.partners`, `.a
 an agent's bank account for payouts), `.deliveries`, `.money`, `.settings` and `.privacy`. The
 role `emanet:staff_finance` (privileged) holds review, money and deliveries, and not agents' bank
 accounts, so whoever sends payouts can't redirect them. `emanet:staff_admin` holds all of them, and
-the 2earl owner and admins keep it by default (`staffDefaults`). `emanet:control.change` stays in
-`staff_admin` until Emanet Merkez checks the six, then goes.
+the 2earl owner and admins keep it by default (`staffDefaults`). Merkez checks the six since emanet-merkez #31; `emanet:control.change` is gone.
 
 **KYC on login's roles** (owner, 2026-11-28). KYC's customers (tenants) become login
 organizations, and KYC's roles move here from its own `tenant_members` and `staff_members`.
