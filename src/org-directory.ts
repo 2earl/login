@@ -9,17 +9,22 @@ import type { OrgRole } from './orgs';
  * Suspended organizations and suspended accounts are left out, as if they weren't there.
  */
 export class OrganizationDirectory extends WorkerEntrypoint<Env> {
-  /** The active organizations an active account belongs to. */
-  async membershipsOf(userId: string): Promise<{ orgId: string; name: string; role: OrgRole }[]> {
+  /**
+   * The active organizations an active account belongs to. `kind` tells a customer organization
+   * from an app's team (DESIGN §4.35), which an app must never offer as a customer.
+   */
+  async membershipsOf(
+    userId: string,
+  ): Promise<{ orgId: string; name: string; role: OrgRole; kind: 'customer' | 'internal' }[]> {
     const { results } = await this.env.DB.prepare(
-      `SELECT o.id AS orgId, o.name, m.role
+      `SELECT o.id AS orgId, o.name, m.role, o.kind
        FROM org_members m
        JOIN organizations o ON o.id = m.org_id AND o.status = 'active'
        JOIN users u ON u.id = m.user_id AND u.status = 'active'
        WHERE m.user_id = ? ORDER BY o.id`,
     )
       .bind(userId)
-      .all<{ orgId: string; name: string; role: OrgRole }>();
+      .all<{ orgId: string; name: string; role: OrgRole; kind: 'customer' | 'internal' }>();
     return results;
   }
 

@@ -403,7 +403,7 @@ describe('for services and apps', () => {
     await join(bob, orgId);
     expect(await exports.OrganizationDirectory.roleOf(orgId, bob.id)).toBe('member');
     expect(await exports.OrganizationDirectory.membershipsOf(ada.id)).toEqual([
-      { orgId, name: 'Acme Research', role: 'owner' },
+      { orgId, name: 'Acme Research', role: 'owner', kind: 'customer' },
     ]);
     expect(await exports.OrganizationDirectory.members(orgId)).toHaveLength(2);
 
