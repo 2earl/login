@@ -122,7 +122,11 @@ test('the owner’s whole journey', async ({ page }) => {
   await test.step('adds a passkey and is shown recovery codes once', async () => {
     await page.locator('.glance-row', { hasText: 'Second factor' }).getByRole('link').click();
     await page.getByLabel('Name (optional)').fill('Virtual key');
-    await page.getByRole('button', { name: 'Add a passkey' }).click();
+    // Chromium on Linux: the Google passkey comes first, as the primary button.
+    await expect(page.locator('[data-passkey-choices] .button.primary')).toHaveText(
+      'Add a Google passkey',
+    );
+    await page.getByRole('button', { name: 'Add a Google passkey' }).click();
     await expect(page).toHaveURL('/account/security/recovery-codes');
     await expect(page.locator('.codes li')).toHaveCount(10);
     await page.getByRole('link', { name: 'I’ve saved them' }).click();
@@ -170,8 +174,12 @@ test('the owner’s whole journey', async ({ page }) => {
   await test.step('signs in with Google and passes the second step with the passkey', async () => {
     await page.getByRole('link', { name: 'Continue with Google' }).click();
     await expect(page).toHaveURL(/\/mfa\?return_to=/);
+    // The passkey request starts by itself; the other ways wait folded away behind a link.
+    await expect(page.getByRole('button', { name: 'Use another way' })).toBeVisible();
+    // Nobody touched the passkey for the request the page started, so open it again with a
+    // touch: no click needed.
     await touch(true);
-    await page.getByRole('button', { name: 'Use a passkey' }).click();
+    await page.reload({ waitUntil: 'commit' }).catch(() => null);
     await expect(page).toHaveURL('/account');
   });
 

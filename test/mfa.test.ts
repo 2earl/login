@@ -478,3 +478,150 @@ describe('the security page', () => {
     expect(html).toContain('Signed in with Google');
   });
 });
+
+describe('Apple and Google passkeys', () => {
+  async function addPasskey(
+    authenticator: SoftAuthenticator,
+    provider: 'apple' | 'google' | 'any',
+    extra: Record<string, unknown> = {},
+  ) {
+    const options = await postJson('/account/security/passkeys/options', {
+      provider,
+      where: 'here',
+    });
+    const body = await options.json<{
+      challenge: string;
+      excludeCredentials: { id: string }[];
+      hints?: string[];
+    }>();
+    const added = await postJson('/account/security/passkeys', {
+      response: await authenticator.register(body),
+      ...extra,
+    });
+    return { options: body, added };
+  }
+
+  it('records where each passkey lives and names it so', async () => {
+    const { added } = await addPasskey(SoftAuthenticator.of('apple'), 'apple');
+    expect(added.status).toBe(200);
+    const row = await env.DB.prepare(
+      'SELECT label, webauthn_provider, webauthn_aaguid FROM mfa_factors',
+    ).first<{ label: string; webauthn_provider: string; webauthn_aaguid: string }>();
+    expect(row).toEqual({
+      label: 'iCloud Keychain',
+      webauthn_provider: 'apple',
+      webauthn_aaguid: 'fbfc3007-154e-4ecc-8c0b-6e020557d7bd',
+    });
+  });
+
+  it('asking for an Apple passkey excludes only Apple ones, so a Google one doesn’t block it', async () => {
+    const googleKey = SoftAuthenticator.of('google');
+    await addPasskey(googleKey, 'google');
+
+    const apple = await addPasskey(SoftAuthenticator.of('apple'), 'apple');
+    expect(apple.options.excludeCredentials).toEqual([]);
+    // On this device: the browser is told so (hints and authenticatorAttachment).
+    expect(apple.options.hints).toEqual(['client-device']);
+    expect(apple.added.status).toBe(200);
+
+    const options = await postJson('/account/security/passkeys/options', { provider: 'google' });
+    const google = await options.json<{ excludeCredentials: { id: string }[] }>();
+    expect(google.excludeCredentials.map((c) => c.id)).toEqual([googleKey.id]);
+    const any = await postJson('/account/security/passkeys/options', {});
+    expect((await any.json<{ excludeCredentials: unknown[] }>()).excludeCredentials).toHaveLength(
+      2,
+    );
+
+    const page = await (await call(app, '/account/security', { cookies: cookie() })).text();
+    expect(page).toContain('Add an Apple passkey');
+    expect(page).toContain('Add a Google passkey');
+    expect(page).toContain('<p class="app-name">iCloud Keychain</p>');
+    expect(page).toContain('<p class="app-name">Google Password Manager</p>');
+  });
+
+  it('says so when the browser saved it somewhere else than asked', async () => {
+    await addPasskey(SoftAuthenticator.of('google'), 'google');
+    // Chrome on a Mac saves to Google Password Manager unless iCloud Keychain is picked.
+    const { added } = await addPasskey(SoftAuthenticator.of('google'), 'apple');
+    expect(await added.json()).toEqual({ redirect: '/account/security?done=saved_google' });
+    const page = await (
+      await call(app, '/account/security?done=saved_google', { cookies: cookie() })
+    ).text();
+    expect(page).toContain('saved it in Google Password Manager, not iCloud Keychain');
+  });
+
+  it('falls back to the device the browser names when the AAGUID is all zeros', async () => {
+    const safari = new SoftAuthenticator(undefined, undefined, undefined, 'platform');
+    await addPasskey(safari, 'apple', { platform: 'apple' });
+    const key = new SoftAuthenticator(undefined, undefined, undefined, 'cross-platform');
+    await addPasskey(key, 'any', { platform: 'apple', label: 'YubiKey' });
+    const { results } = await env.DB.prepare(
+      'SELECT label, webauthn_provider FROM mfa_factors ORDER BY created_at, rowid',
+    ).all<{ label: string; webauthn_provider: string }>();
+    expect(results).toEqual([
+      { label: 'iCloud Keychain', webauthn_provider: 'apple' },
+      { label: 'YubiKey', webauthn_provider: 'other' },
+    ]);
+  });
+
+  it('the challenge tries this device’s own kind first, then every passkey', async () => {
+    const apple = SoftAuthenticator.of('apple');
+    const googleKey = SoftAuthenticator.of('google');
+    await addPasskey(apple, 'apple');
+    await addPasskey(googleKey, 'google');
+
+    const first = await postJson('/mfa/passkey/options', { prefer: 'apple' });
+    const narrowed = await first.json<{
+      allowCredentials: { id: string }[];
+      narrowed: boolean;
+      hints?: string[];
+    }>();
+    expect(narrowed.allowCredentials.map((c) => c.id)).toEqual([apple.id]);
+    expect(narrowed.narrowed).toBe(true);
+    expect(narrowed.hints).toEqual(['client-device']);
+
+    const all = await (
+      await postJson('/mfa/passkey/options', { prefer: 'any' })
+    ).json<{
+      allowCredentials: unknown[];
+      narrowed: boolean;
+    }>();
+    expect(all.allowCredentials).toHaveLength(2);
+    expect(all.narrowed).toBe(false);
+
+    // Without one of that kind, every passkey is allowed from the start.
+    await env.DB.prepare("DELETE FROM mfa_factors WHERE webauthn_provider = 'apple'").run();
+    const none = await (
+      await postJson('/mfa/passkey/options', { prefer: 'apple' })
+    ).json<{
+      allowCredentials: { id: string }[];
+      narrowed: boolean;
+    }>();
+    expect(none.allowCredentials.map((c) => c.id)).toEqual([googleKey.id]);
+    expect(none.narrowed).toBe(false);
+  });
+
+  it('the challenge page starts the passkey by itself, unless a code was just tried', async () => {
+    await addPasskey(SoftAuthenticator.of('apple'), 'apple');
+    await enrolTotpExtra();
+    const fresh = await newSession();
+    const page = await (await call(app, '/mfa', { cookies: cookie(fresh) })).text();
+    expect(page).toContain('data-auto="1"');
+    expect(page).toContain('data-other-ways');
+    expect(page).toContain('Use another passkey or a phone');
+
+    const wrong = await post('/mfa/totp', { code: '000000', return_to: '/account' }, fresh);
+    const html = await wrong.text();
+    expect(html).toContain('data-passkey="authenticate"');
+    expect(html).not.toContain('data-auto="1"');
+  });
+});
+
+/** Adds an authenticator app next to an existing factor (within the 5-minute step-up). */
+async function enrolTotpExtra(): Promise<void> {
+  const secret = await openTotpSetup();
+  const turnOn = await post('/account/security/totp', {
+    code: await totpCode(secret, totpStep(now)),
+  });
+  expect(turnOn.status).toBe(303);
+}

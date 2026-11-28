@@ -294,6 +294,22 @@ whether the user passed 2-step verification, so we cannot rely on Google for thi
   verification preferred (a security key without a PIN still counts: it is the *second* factor).
   The browser side is `public/passkey.js`, the only script in the service, loaded only on
   `/account/security` and `/mfa` under `MFA_CSP` (`script-src 'self'; connect-src 'self'`).
+- Apple and Google passkeys (`src/passkey-providers.ts`, migration 0036): a site can't choose
+  where the browser saves a passkey (Safari: iCloud Keychain; Chrome: Google Password Manager
+  unless iCloud Keychain is picked in its window). `/account/security` offers *Add an Apple
+  passkey* and *Add a Google passkey* (this device's own first, as the primary button) and
+  *a security key or another password manager*. A request for one provider puts only that
+  provider's passkeys in `excludeCredentials` (Chrome refuses any new passkey once it holds an
+  excluded one), and asks for this device (`client-device`) or a phone by QR code (`hybrid`)
+  when this browser can't save to that provider. The provider is read from the AAGUID at
+  registration (a zero AAGUID from a platform authenticator falls back to the platform the
+  browser names: a label only) and stored with it; a passkey saved elsewhere than asked gets a
+  notice saying where it went. Passkeys from before 0036 have no provider.
+- Challenge: `/mfa` starts the passkey request as it opens (Safari allows one request per page
+  without a click), allowing only this device's provider's passkeys (and those without a
+  provider) when there are any, so the browser goes straight to Touch ID or its PIN. The app
+  code and recovery code stay folded away until that is cancelled or fails; then *Use another
+  passkey or a phone* allows every passkey. After a wrong code the page doesn't start it again.
 - Authenticator app: RFC 6238 (SHA-1, 6 digits, 30 s, ±1 step), `src/totp.ts`. The secret is
   encrypted with AES-256-GCM under a key derived from `MFA_ENCRYPTION_KEY`, bound to the user ID.
   The last accepted step is stored and the update is conditional, so a code works once even under
