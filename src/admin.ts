@@ -1134,7 +1134,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!org) return c.html(notFoundPage(), 404);
     const now = deps.now();
     const db = c.env.DB;
-    const [members, invitations, domains, activity] = await Promise.all([
+    const [members, invitations, domains, activity, origin, enrolments] = await Promise.all([
       db
         .prepare(
           `SELECT m.user_id, m.role, m.joined_at, u.primary_email, u.display_name, u.managed_by
@@ -1172,6 +1172,32 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         )
         .bind(orgId)
         .all<{ at: number; event: string; primary_email: string | null }>(),
+      db
+        .prepare(
+          `SELECT e.at, json_extract(e.detail, '$.via') AS via, u.primary_email FROM audit_events e
+           LEFT JOIN users u ON u.id = e.actor_user_id
+           WHERE e.event = 'org.created' AND json_extract(e.detail, '$.org') = ?
+           ORDER BY e.at LIMIT 1`,
+        )
+        .bind(orgId)
+        .first<{ at: number; via: string | null; primary_email: string | null }>(),
+      db
+        .prepare(
+          `SELECT s.service, s.enrolled_at, u.primary_email,
+                  (SELECT json_extract(e.detail, '$.via') FROM audit_events e
+                    WHERE e.event = 'admin.org_app_enrolled'
+                      AND json_extract(e.detail, '$.org') = s.org_id
+                      AND json_extract(e.detail, '$.service') = s.service
+                    ORDER BY e.at DESC LIMIT 1) AS via
+           FROM org_services s LEFT JOIN users u ON u.id = s.enrolled_by WHERE s.org_id = ?`,
+        )
+        .bind(orgId)
+        .all<{
+          service: string;
+          enrolled_at: number;
+          primary_email: string | null;
+          via: string | null;
+        }>(),
     ]);
     // The organization sees that 2earl looked, at most once an hour per staff member (§4.29).
     const seen = await db
@@ -1206,6 +1232,13 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         at: e.at,
         event: e.event,
         actor: e.event.startsWith('admin.') ? '2earl' : e.primary_email,
+      })),
+      origin: origin ? { at: origin.at, via: origin.via, by: origin.primary_email } : null,
+      enrolments: enrolments.results.map((e) => ({
+        service: e.service,
+        at: e.enrolled_at,
+        by: e.primary_email,
+        via: e.via,
       })),
     };
     return c.html(adminOrgPage({ detail, ...flash(c, who.role) }));

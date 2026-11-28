@@ -2813,5 +2813,13 @@ export const tr: Catalog = {
     'Signed in nowhere.': 'Hiçbir yerde oturum açık değil.',
     'Nothing in the last 90 days.': 'Son 90 günde bir şey yok.',
     'Last used {0} UTC': 'Son kullanım {0} UTC',
+    'Turned on {0}': '{0} tarihinde açıldı',
+    'By {0}': 'Açan: {0}',
+    'when the organization was created': 'kurum oluşturulurken',
+    'by the app’s staff': 'uygulamanın ekibi tarafından',
+    'Created on login.2earl.com': 'login.2earl.com üzerinde oluşturuldu',
+    'Created from an invitation to set one up': 'Kurum kurma davetiyle oluşturuldu',
+    'Created when signing up on {0}': '{0} üzerinde kaydolurken oluşturuldu',
+    'Created on {0}’s invitation': '{0} davetiyle oluşturuldu',
   },
 };
