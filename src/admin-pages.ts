@@ -3,6 +3,7 @@ import type { PendingNotices } from './deletion-notices';
 import type { ResourceServer } from './introspection';
 import type { SetupInvitation } from './org-setup';
 import { escapeHtml, formatDate, page } from './pages';
+import { CUSTOMER_SERVICES, TEAM_SERVICES, serviceName, type Team } from './customers';
 import { STAFF_LABEL, staffCan, type StaffMember, type StaffRole } from './staff';
 
 /**
@@ -292,6 +293,10 @@ export interface AdminOrg {
   sso: 'off' | 'on' | 'required';
   directoryTokens: number;
   rules: boolean;
+  /** The app whose team this is (DESIGN §4.35), or null for a customer. */
+  team: string | null;
+  /** The apps a customer is enrolled in. */
+  apps: { service: string; status: 'active' | 'suspended' }[];
 }
 
 function orgRow(org: AdminOrg, viewer: StaffRole): string {
@@ -304,6 +309,16 @@ function orgRow(org: AdminOrg, viewer: StaffRole): string {
   ]
     .filter(Boolean)
     .join(' · ');
+  const uses = org.team
+    ? `<span class="tag">${escapeHtml(serviceName(org.team))} team</span> its members are ${escapeHtml(serviceName(org.team))}’s staff`
+    : org.apps.length > 0
+      ? `uses ${org.apps
+          .map(
+            (a) =>
+              escapeHtml(serviceName(a.service)) + (a.status === 'suspended' ? ' (suspended)' : ''),
+          )
+          .join(', ')}`
+      : 'uses no app yet';
   const company = [
     org.domains > 0
       ? `domains: ${String(org.verifiedDomains)} verified of ${String(org.domains)}, ${String(org.managedDomains)} managed`
@@ -319,7 +334,7 @@ function orgRow(org: AdminOrg, viewer: StaffRole): string {
     '<li class="admin-row">' +
     `<div class="app-main"><p class="app-name"><a href="/admin/orgs/${escapeHtml(org.id)}">${escapeHtml(org.name)}</a>` +
     (org.status === 'suspended' ? '<span class="tag tag-alert">Suspended</span>' : '') +
-    `</p><p class="app-meta">${meta}</p><p class="app-meta">${company}</p></div>` +
+    `</p><p class="app-meta">${uses}</p><p class="app-meta">${meta}</p><p class="app-meta">${company}</p></div>` +
     (staffCan.manageOrgs(viewer)
       ? '<div class="row-actions">' +
         (org.status === 'suspended'
@@ -376,9 +391,34 @@ function setupRow(inv: SetupInvitation, viewer: StaffRole, now: number): string 
   );
 }
 
+/** Each app's own team (DESIGN §4.35). Only the 2earl owner makes one. */
+function teamsSection(list: Team[], viewer: StaffRole): string {
+  const rows = TEAM_SERVICES.map((service) => {
+    const team = list.find((t) => t.service === service.id);
+    return (
+      '<li class="admin-row"><div class="app-main">' +
+      (team
+        ? `<p class="app-name"><a href="/admin/orgs/${escapeHtml(team.orgId)}">${escapeHtml(team.name)}</a></p>` +
+          `<p class="app-meta">${String(team.members)} ${team.members === 1 ? 'member' : 'members'} · ${escapeHtml(service.name)}’s staff</p>`
+        : `<p class="app-name">${escapeHtml(service.name)}</p><p class="app-meta">No team yet: its staff are given roles on Staff.</p>`) +
+      '</div>' +
+      (!team && staffCan.manageStaff(viewer)
+        ? `<div class="row-actions">${actionForm('/admin/orgs', { action: 'team_create', service: service.id }, 'Make the team')}</div>`
+        : '') +
+      '</li>'
+    );
+  }).join('');
+  return (
+    '<section class="section" aria-labelledby="teams-heading"><h2 id="teams-heading">App teams</h2>' +
+    '<p class="section-text">Each app can have one team: an organization whose members are the app’s staff. Its owners invite people and give them the app’s roles there, without making them 2earl staff.</p>' +
+    `<ul class="admin-list">${rows}</ul></section>`
+  );
+}
+
 export function adminOrgsPage(
   params: AdminView & {
     orgs: AdminOrg[];
+    teams?: Team[];
     setup: SetupInvitation[];
     now: number;
     form?: { email: string; name: string };
@@ -405,6 +445,7 @@ export function adminOrgsPage(
         ? `<ul class="admin-list">${params.setup.map((i) => setupRow(i, params.role, params.now)).join('')}</ul>`
         : '<p class="empty">No invitations yet.</p>') +
       '</section>' +
+      teamsSection(params.teams ?? [], params.role) +
       '<section class="section" aria-labelledby="orgs-heading">' +
       '<h2 id="orgs-heading">Organizations</h2>' +
       `<p class="section-text">${String(params.orgs.length)} ${params.orgs.length === 1 ? 'organization' : 'organizations'}. Open one to see its members and setup. Suspending one freezes it: members can only leave, and 2earl services stop seeing it.</p>` +
@@ -429,6 +470,51 @@ export interface AdminOrgDetail {
   invitations: { email: string; role: string; expiresAt: number }[];
   domains: { domain: string; verified: boolean; managed: boolean }[];
   activity: { at: number; event: string; actor: string | null }[];
+}
+
+/** Which of 2earl's apps the organization uses, and the switches (DESIGN §4.35). */
+function appsSection(org: AdminOrg, viewer: StaffRole): string {
+  if (org.team) {
+    return (
+      '<section class="section" aria-labelledby="apps-heading"><h2 id="apps-heading">Apps</h2>' +
+      `<p class="section-text">This is ${escapeHtml(serviceName(org.team))}’s team: its members are the app’s staff. Its owners and admins give them the app’s roles on the organization’s <a href="/orgs/${escapeHtml(org.id)}/access">Roles in apps</a> page. A team is never a customer.</p></section>`
+    );
+  }
+  const can = staffCan.manageOrgs(viewer);
+  const base = `/admin/orgs/${escapeHtml(org.id)}/apps`;
+  const rows = CUSTOMER_SERVICES.map((service) => {
+    const enrolment = org.apps.find((a) => a.service === service.id);
+    const status = enrolment
+      ? enrolment.status === 'active'
+        ? '<span class="tag tag-good">In use</span>'
+        : '<span class="tag tag-alert">Suspended</span>'
+      : '<span class="tag tag-muted">Not used</span>';
+    const actions = !can
+      ? ''
+      : !enrolment
+        ? actionForm(base, { action: 'enrol', service: service.id }, `Turn on ${service.name}`)
+        : (enrolment.status === 'active'
+            ? actionForm(base, { action: 'suspend', service: service.id }, 'Suspend')
+            : actionForm(base, { action: 'resume', service: service.id }, 'Resume')) +
+          '<details class="confirm-delete"><summary>Turn off…</summary>' +
+          `<form method="post" action="${base}">` +
+          '<input type="hidden" name="action" value="remove">' +
+          `<input type="hidden" name="service" value="${escapeHtml(service.id)}">` +
+          `<label class="confirm"><input type="checkbox" name="confirm" value="on" required><span>${escapeHtml(org.name)} stops using ${escapeHtml(service.name)}: its people lose every permission there at once. Their roles stay, and count again if you turn it back on.</span></label>` +
+          '<button class="button danger small" type="submit">Turn off</button></form></details>';
+    return (
+      '<li class="admin-row"><div class="app-main">' +
+      `<p class="app-name">${escapeHtml(service.name)}${status}</p>` +
+      '</div>' +
+      (actions ? `<div class="row-actions">${actions}</div>` : '') +
+      '</li>'
+    );
+  }).join('');
+  return (
+    '<section class="section" aria-labelledby="apps-heading"><h2 id="apps-heading">Apps</h2>' +
+    '<p class="section-text">Turn an app on once the agreement with the organization is in place. While it’s on, the organization’s people have the app’s roles; suspended, they have none until you resume it.</p>' +
+    `<ul class="admin-list">${rows}</ul></section>`
+  );
 }
 
 /** One organization, for helping it (§4.29). Opening it is in the organization's own activity. */
@@ -459,6 +545,7 @@ export function adminOrgPage(params: AdminView & { detail: AdminOrgDetail }): st
     '<p class="crumb"><a href="/admin/orgs">Organizations</a></p>' +
       `<ul class="admin-list">${orgRow(d.org, params.role)}</ul>` +
       '<p class="note">The organization sees in its activity that 2earl staff opened this page (not who).</p>' +
+      appsSection(d.org, params.role) +
       '<section class="section" aria-labelledby="members-heading">' +
       `<h2 id="members-heading">Members <span class="count">${String(d.members.length)}</span></h2>` +
       (members ? `<ul class="admin-list">${members}</ul>` : '<p class="empty">No members.</p>') +
@@ -889,6 +976,11 @@ const EVENT_LABEL: Record<AuditEvent, string> = {
   'admin.org_setup_invited': 'Invited someone to set up an organization',
   'admin.org_setup_resent': 'Organization setup invitation sent again',
   'admin.org_setup_withdrawn': 'Organization setup invitation withdrawn',
+  'admin.org_app_enrolled': 'Organization started using an app',
+  'admin.org_app_suspended': 'Organization’s use of an app suspended',
+  'admin.org_app_resumed': 'Organization’s use of an app resumed',
+  'admin.org_app_removed': 'Organization stopped using an app',
+  'admin.team_created': 'App team created',
   'admin.user_signed_out': 'User signed out everywhere by staff',
   'admin.staff_granted': 'Staff role given',
   'admin.staff_revoked': 'Staff role removed',

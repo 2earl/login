@@ -3,7 +3,7 @@ import { orgName } from '../orgs';
 import { staffRoleOf } from '../staff';
 import { authzOf, systemRole } from '../services';
 import { parseCondition, type Condition } from './conditions';
-import { resourceKey } from './engine';
+import { effective, resourceKey } from './engine';
 import { NEVER_ASSIGNABLE } from './login-manifest';
 import { CUSTOM_ROLE_PATTERN, serviceOf } from './types';
 
@@ -296,6 +296,15 @@ export type AssignResult =
     };
 
 /** The permissions of a role: system or the organization's custom one. Null if it isn't one. */
+/** The app whose team (internal organization, DESIGN §4.35) this is, or null for a customer. */
+export async function teamServiceOf(db: D1Database, orgId: string): Promise<string | null> {
+  const row = await db
+    .prepare("SELECT internal_service FROM organizations WHERE id = ? AND kind = 'internal'")
+    .bind(orgId)
+    .first<{ internal_service: string }>();
+  return row?.internal_service ?? null;
+}
+
 async function roleInfo(
   db: D1Database,
   orgId: string | null,
@@ -374,7 +383,10 @@ export async function assignRole(
   const { orgId, principal } = input;
   const info = await roleInfo(db, orgId, input.role);
   if (!info) return { ok: false, reason: 'unknown_role' };
-  if (info.assignable !== (orgId === null ? 'platform' : 'org')) {
+  // In an app's team (DESIGN §4.35) roles are that app's platform roles, given there.
+  const team = orgId === null ? null : await teamServiceOf(db, orgId);
+  const expected = orgId === null || team !== null ? 'platform' : 'org';
+  if (info.assignable !== expected || (team !== null && info.service !== team)) {
     return { ok: false, reason: 'wrong_scope' };
   }
   if (info.permissions.some((p) => NEVER_ASSIGNABLE.has(p))) {
@@ -385,7 +397,7 @@ export async function assignRole(
   if (input.resource) {
     const key = resourceKey(input.resource);
     const types = authzOf(info.service)?.resourceTypes ?? [];
-    if (orgId === null || !key || !types.includes(input.resource.type)) {
+    if (orgId === null || team !== null || !key || !types.includes(input.resource.type)) {
       return { ok: false, reason: 'invalid_resource' };
     }
     resource = key;
@@ -407,7 +419,17 @@ export async function assignRole(
     }
     const exclusive = authzOf(info.service)?.exclusive ?? [];
     if (exclusive.length > 0) {
-      const held = await rolesHeld(db, env, info.service, orgId, principal.id);
+      const held =
+        team !== null
+          ? new Set(
+              (
+                await effective(env, {
+                  subject: { type: 'user', id: principal.id },
+                  service: info.service,
+                })
+              ).roles,
+            )
+          : await rolesHeld(db, env, info.service, orgId, principal.id);
       for (const [a, b] of exclusive) {
         if ((input.role === a && held.has(b)) || (input.role === b && held.has(a))) {
           return { ok: false, reason: 'exclusive' };

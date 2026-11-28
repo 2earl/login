@@ -299,7 +299,7 @@ describe('app roles for staff (DESIGN §4.32)', () => {
     await post(owner, '/admin/team', { action: 'grant', email: ada.email, role: 'support' });
     const page = await (await get(owner, '/admin/team')).text();
     expect(page).toContain('Roles in 2earl’s apps');
-    expect(page).toContain('Emanet Kurumsal: Merkez admin');
+    expect(page).toContain('Emanet: Merkez admin');
 
     const perms = async () =>
       [
@@ -515,6 +515,80 @@ describe('the organization’s view of staff', () => {
     const viewed = records.find((r) => r.event === 'admin.org_viewed');
     expect(viewed?.actor).toEqual({ id: '2earl', email: null });
     expect(viewed?.ip_prefix).toBeNull();
+  });
+});
+
+describe('customers and app teams (DESIGN §4.35)', () => {
+  it('staff turn an app on, suspend and turn it off; the organization sees it', async () => {
+    await giveFactor(owner);
+    await makeOrgOwnedBy(ada);
+    const orgId =
+      (
+        await env.DB.prepare('SELECT org_id FROM org_members WHERE user_id = ?')
+          .bind(ada.id)
+          .first<{ org_id: string }>()
+      )?.org_id ?? '';
+    const roles = async () =>
+      [
+        ...(
+          await effective(env, {
+            subject: { type: 'user', id: ada.id },
+            service: 'kyc',
+            orgId,
+            context: { now },
+          })
+        ).permissions,
+      ].length;
+    expect(await roles()).toBe(0);
+    const page = await (await get(owner, `/admin/orgs/${orgId}`)).text();
+    expect(page).toContain('Turn on 2earl KYC');
+    const on = await post(owner, `/admin/orgs/${orgId}/apps`, { action: 'enrol', service: 'kyc' });
+    expect(on.headers.get('Location')).toBe(`/admin/orgs/${orgId}?done=app_enrolled`);
+    expect(await roles()).toBeGreaterThan(0);
+    await post(owner, `/admin/orgs/${orgId}/apps`, { action: 'suspend', service: 'kyc' });
+    expect(await roles()).toBe(0);
+    // Turning off needs the box ticked.
+    const unticked = await post(owner, `/admin/orgs/${orgId}/apps`, {
+      action: 'remove',
+      service: 'kyc',
+    });
+    expect(unticked.headers.get('Location')).toBe(`/admin/orgs/${orgId}?error=confirm`);
+    const listed = await (await get(owner, `/admin/orgs/${orgId}?error=confirm`)).text();
+    expect(listed).toContain('Tick the box to confirm.');
+    await post(owner, `/admin/orgs/${orgId}/apps`, {
+      action: 'remove',
+      service: 'kyc',
+      confirm: 'on',
+    });
+    expect(await count('org_services', "service = 'kyc'")).toBe(0);
+    const activity = await (await get(ada, `/orgs/${orgId}/activity`)).text();
+    expect(activity).toContain('turned on 2earl KYC for the organization');
+    expect(activity).toContain('turned off 2earl KYC for the organization');
+    // Support can't.
+    await env.DB.prepare(
+      "INSERT INTO staff (user_id, role, granted_by, granted_at) VALUES (?, 'support', NULL, 0)",
+    )
+      .bind(bob.id)
+      .run();
+    const refused = await post(bob, `/admin/orgs/${orgId}/apps`, {
+      action: 'enrol',
+      service: 'kyc',
+    });
+    expect(refused.status).not.toBe(303);
+  });
+
+  it('only the owner makes an app’s team, and becomes its owner', async () => {
+    await giveFactor(owner);
+    const made = await post(owner, '/admin/orgs', { action: 'team_create', service: 'emanet' });
+    expect(made.status).toBe(303);
+    const team = /\/orgs\/(org_[^?/]+)/.exec(made.headers.get('Location') ?? '')?.[1] ?? '';
+    const page = await (await get(owner, `/orgs/${team}`)).text();
+    expect(page).toContain('Emanet team');
+    const again = await post(owner, '/admin/orgs', { action: 'team_create', service: 'emanet' });
+    expect(again.status).toBe(409);
+    const list = await (await get(owner, '/admin/orgs')).text();
+    expect(list).toContain('App teams');
+    expect(list).toContain('Make the team');
   });
 });
 

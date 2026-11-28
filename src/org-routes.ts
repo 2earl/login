@@ -35,6 +35,7 @@ import {
   revokeAssignment,
 } from './authz/store';
 import { serviceForResource, systemRole } from './services';
+import { activeServicesOf, teamOf } from './customers';
 import {
   createServiceAccount,
   deleteServiceAccount,
@@ -635,6 +636,14 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const found = await membership(c.env.DB, orgId, session.user.id);
     if (!found) return c.html(notFoundPage(), 404);
     const now = deps.now();
+    // Which apps' roles belong here (DESIGN §4.35): a customer's, the apps it is enrolled in; an
+    // app team's, that app's roles across 2earl.
+    const team = await teamOf(c.env.DB, orgId);
+    const active = team === null ? await activeServicesOf(c.env.DB, orgId) : new Set<string>();
+    const visible = ASSIGNABLE_SERVICES.filter((s) =>
+      team !== null ? s.id === team : !s.authz.customers || active.has(s.id),
+    );
+    const scope = team === null ? 'org' : 'platform';
     if (!orgRoleCan(found.role, 'login:access.read')) {
       // Members see what they may do, and ask for more (phase 13e).
       const [custom, mine] = await Promise.all([
@@ -648,11 +657,11 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
           org: found.org,
           role: found.role,
           mine: await Promise.all(
-            ASSIGNABLE_SERVICES.map(async (service) => {
+            visible.map(async (service) => {
               const held = await effective(c.env, {
                 subject: { type: 'user', id: session.user.id },
                 service: service.id,
-                orgId,
+                orgId: team === null ? orgId : null,
               });
               return {
                 service: service.name,
@@ -660,9 +669,9 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
               };
             }),
           ),
-          askable: ASSIGNABLE_SERVICES.flatMap((service) => [
+          askable: visible.flatMap((service) => [
             ...Object.entries(service.authz.roles)
-              .filter(([, r]) => r.assignable === 'org' && !r.privileged)
+              .filter(([, r]) => r.assignable === scope && !r.privileged)
               .map(([id, r]) => ({ id, label: `${service.name}: ${r.name}` })),
             ...custom
               .filter((r) => r.service === service.id)
@@ -711,7 +720,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
       orgAccessPage({
         org: found.org,
         role: found.role,
-        services: ASSIGNABLE_SERVICES.map((service) => ({
+        services: visible.map((service) => ({
           id: service.id,
           name: service.name,
           permissions: Object.entries(service.authz.permissions).map(([id, label]) => ({
@@ -719,15 +728,17 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
             label,
           })),
           systemRoles: Object.entries(service.authz.roles)
-            .filter(([, r]) => r.assignable === 'org')
+            .filter(([, r]) => r.assignable === scope)
             .map(([id, r]) => ({
               id,
               name: r.name,
               permissions: [...r.permissions],
               privileged: r.privileged === true,
             })),
-          customRoles: custom.filter((r) => r.service === service.id),
-          defaults: Object.entries(service.authz.orgDefaults ?? {}).map(([base, roleId]) => ({
+          customRoles: team === null ? custom.filter((r) => r.service === service.id) : [],
+          defaults: Object.entries(
+            (team === null ? service.authz.orgDefaults : service.authz.teamDefaults) ?? {},
+          ).map(([base, roleId]) => ({
             base: ROLE_LABEL[base as OrgRole].toLowerCase(),
             role: roleName(roleId),
           })),
@@ -759,7 +770,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         })),
         serviceAccounts: accounts.map((a) => ({ id: a.id, label: a.name })),
         canAssign: orgRoleCan(found.role, 'login:access.assign'),
-        canManageRoles: orgRoleCan(found.role, 'login:roles.manage'),
+        canManageRoles: team === null && orgRoleCan(found.role, 'login:roles.manage'),
         requests: requests.map((r) => ({
           id: r.id,
           who: memberLabel.get(r.requester) ?? r.requester,
@@ -774,10 +785,12 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
           reason: g.reason,
           expiresAt: g.expiresAt,
         })),
-        supportServices: ASSIGNABLE_SERVICES.filter((sv) => sv.authz.supportRole).map((sv) => ({
-          id: sv.id,
-          name: sv.name,
-        })),
+        supportServices: (team === null ? visible : [])
+          .filter((sv) => sv.authz.supportRole)
+          .map((sv) => ({
+            id: sv.id,
+            name: sv.name,
+          })),
         canGrantSupport: orgRoleCan(found.role, 'login:support.grant'),
         ...flash,
       }),

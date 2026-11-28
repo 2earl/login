@@ -1,3 +1,4 @@
+import { serviceName } from './customers';
 import { ZONES } from './authz/conditions';
 import { MAX_SERVICE_ACCOUNTS, type ServiceAccount } from './service-accounts';
 import type { CustomRole } from './authz/store';
@@ -74,7 +75,9 @@ export function orgHeader(org: Organization, role: OrgRole, tab: OrgTab): string
   return (
     '<header class="org-head">' +
     '<p class="crumb"><a href="/account/orgs">Organizations</a></p>' +
-    `<div class="org-title"><h1>${escapeHtml(org.name)}</h1><span class="role-badge role-${role}">${escapeHtml(ROLE_LABEL[role])}</span></div>` +
+    `<div class="org-title"><h1>${escapeHtml(org.name)}</h1><span class="role-badge role-${role}">${escapeHtml(ROLE_LABEL[role])}</span>` +
+    (org.team ? `<span class="tag">${escapeHtml(serviceName(org.team))} team</span>` : '') +
+    '</div>' +
     (org.status === 'active'
       ? ''
       : '<p class="warning" role="alert">This organization is suspended by 2earl. Nothing in it can be changed, and 2earl services don’t see it. Write to us through the contact form on 2earl.com if you think that’s a mistake.</p>') +
@@ -813,7 +816,8 @@ export function orgAccessPage(params: {
       requestsSection +
       `<p class="note"><a href="${base}/access/review">Access review and why someone may do something</a></p>` +
       '<p class="section-text section-first">What your people may do in 2earl’s apps. Each person’s role in the organization gives them a starting set; here you give more, to people, groups or service accounts, for good or for a number of days. You can give only roles whose permissions you hold yourself.</p>' +
-      sections +
+      (sections ||
+        '<p class="empty">This organization doesn’t use any of 2earl’s apps yet. 2earl turns an app on for an organization once the agreement is in place; then its roles appear here.</p>') +
       groupsSection +
       supportSection,
     { section: 'Organization' },
@@ -1010,6 +1014,7 @@ export interface ActivityEntry {
 }
 
 const str = (value: unknown, fallback: string) => (typeof value === 'string' ? value : fallback);
+const appName = (value: unknown) => (typeof value === 'string' ? serviceName(value) : 'an app');
 
 const METHOD_WORD: Record<string, string> = {
   google: 'Google',
@@ -1069,6 +1074,12 @@ const ACTIVITY: Record<string, (e: ActivityEntry) => string> = {
   'authz.access_request_decided': (e) =>
     `${e.detail.approved === true ? 'approved' : 'denied'} a request for ${str(e.detail.role, 'a role')}`,
   'admin.org_suspended': () => 'suspended the organization',
+  'admin.org_app_enrolled': (e) => `turned on ${appName(e.detail.service)} for the organization`,
+  'admin.org_app_suspended': (e) =>
+    `suspended the organization’s use of ${appName(e.detail.service)}`,
+  'admin.org_app_resumed': (e) => `let the organization use ${appName(e.detail.service)} again`,
+  'admin.org_app_removed': (e) => `turned off ${appName(e.detail.service)} for the organization`,
+  'admin.team_created': (e) => `made this ${appName(e.detail.service)}’s team`,
   'admin.org_reactivated': () => 'reactivated the organization',
   'org.renamed': () => 'renamed the organization',
   'org.invited': (e) => `invited someone as ${str(e.detail.role, 'member')}`,

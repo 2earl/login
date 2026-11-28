@@ -1,3 +1,4 @@
+import { enrolInApps } from './enrol';
 import { env, exports } from 'cloudflare:workers';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -46,6 +47,7 @@ beforeEach(async () => {
   await makeStaff(session);
   const created = await post('/orgs', { name: 'Acme Bank' });
   orgId = /\/orgs\/([^?/]+)/.exec(created.headers.get('Location') ?? '')?.[1] ?? '';
+  await enrolInApps(orgId);
 });
 
 function post(path: string, body: Record<string, string | string[]>) {

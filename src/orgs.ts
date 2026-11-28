@@ -133,6 +133,8 @@ export interface Organization {
   name: string;
   status: 'active' | 'suspended';
   createdAt: number;
+  /** The app whose team this is (DESIGN §4.35); absent for a customer. */
+  team?: string | null;
 }
 
 /** The organization and the account's role in it; null if it isn't a member. */
@@ -143,7 +145,7 @@ export async function membership(
 ): Promise<{ org: Organization; role: OrgRole } | null> {
   const row = await db
     .prepare(
-      `SELECT o.id, o.name, o.status, o.created_at, m.role
+      `SELECT o.id, o.name, o.status, o.created_at, o.internal_service, m.role
        FROM organizations o JOIN org_members m ON m.org_id = o.id
        WHERE o.id = ? AND m.user_id = ?`,
     )
@@ -153,11 +155,18 @@ export async function membership(
       name: string;
       status: 'active' | 'suspended';
       created_at: number;
+      internal_service: string | null;
       role: OrgRole;
     }>();
   if (!row) return null;
   return {
-    org: { id: row.id, name: row.name, status: row.status, createdAt: row.created_at },
+    org: {
+      id: row.id,
+      name: row.name,
+      status: row.status,
+      createdAt: row.created_at,
+      team: row.internal_service,
+    },
     role: row.role,
   };
 }

@@ -1,3 +1,4 @@
+import { enrolInApps } from './enrol';
 import { env } from 'cloudflare:workers';
 
 /** Plain rows for authorization tests (DESIGN §4.32), without going through the pages. */
@@ -52,6 +53,7 @@ export async function org(id: string, status: 'active' | 'suspended' = 'active')
   )
     .bind(id, `Org ${id}`, status, T0, T0)
     .run();
+  await enrolInApps(id, T0);
   return id;
 }
 
