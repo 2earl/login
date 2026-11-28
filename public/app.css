@@ -2541,6 +2541,11 @@ details.panel[open] > .panel-summary::before {
   margin-left: 0;
 }
 
+.summary-origin {
+  margin: 0.75rem 0 0;
+  font-size: 0.875rem;
+}
+
 .summary-id {
   margin: 0.5rem 0 0;
   color: var(--muted);
