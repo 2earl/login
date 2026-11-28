@@ -3,6 +3,7 @@ import type { PendingNotices } from './deletion-notices';
 import type { ResourceServer } from './introspection';
 import type { SetupInvitation } from './org-setup';
 import { escapeHtml, formatDate, page } from './pages';
+import { authzOf } from './services';
 import { CUSTOMER_SERVICES, TEAM_SERVICES, serviceName, type Team } from './customers';
 import { STAFF_LABEL, staffCan, type StaffMember, type StaffRole } from './staff';
 
@@ -13,15 +14,6 @@ import { STAFF_LABEL, staffCan, type StaffMember, type StaffRole } from './staff
 
 export type AdminTab = 'users' | 'invitations' | 'orgs' | 'apps' | 'log' | 'team';
 
-const TABS: [AdminTab, string, string, (role: StaffRole) => boolean][] = [
-  ['users', 'Users', '/admin/users', staffCan.view],
-  ['orgs', 'Organizations', '/admin/orgs', staffCan.view],
-  ['invitations', 'Sign-up', '/admin/invitations', staffCan.manageSignUp],
-  ['apps', 'Apps', '/admin/apps', staffCan.manageApps],
-  ['log', 'Security log', '/admin/log', staffCan.view],
-  ['team', 'Staff', '/admin/team', staffCan.manageStaff],
-];
-
 /** Who is looking, and the flash message. */
 export interface AdminView {
   role: StaffRole;
@@ -29,23 +21,42 @@ export interface AdminView {
   error?: string | undefined;
 }
 
-function adminPage(tab: AdminTab, title: string, body: string, flash: AdminView): string {
-  const nav =
-    '<nav class="tabs" aria-label="Admin">' +
-    TABS.filter(([, , , allowed]) => allowed(flash.role))
-      .map(
-        ([key, label, href]) =>
-          `<a href="${href}"${key === tab ? ' aria-current="page"' : ''}>${label}</a>`,
-      )
-      .join('') +
-    `<span class="tag tag-muted admin-role">${STAFF_LABEL[flash.role]}</span>` +
-    '</nav>';
+/** What sits in an admin page's head besides its title. */
+interface Head {
+  /** One sentence under the title: what the page is for. */
+  lead?: string;
+  /** Where the page sits, for pages one level down. */
+  crumb?: { href: string; label: string };
+  /** Small facts beside the title (status chips), already escaped. */
+  chips?: string;
+}
+
+/**
+ * An admin page: the admin navigation is in the side rail (pages.ts), so the page has one head
+ * (crumb, title, lead) and its flash message where the reader looks first.
+ */
+function adminPage(
+  _tab: AdminTab,
+  title: string,
+  body: string,
+  flash: AdminView,
+  head: Head = {},
+): string {
   return page(
     `${title} · Admin`,
-    nav +
-      (flash.notice ? `<p class="notice" role="status">${escapeHtml(flash.notice)}</p>` : '') +
-      (flash.error ? `<p class="warning" role="alert">${escapeHtml(flash.error)}</p>` : '') +
-      `<h1>${escapeHtml(title)}</h1>` +
+    '<header class="page-head">' +
+      (head.crumb
+        ? `<p class="crumb"><a href="${escapeHtml(head.crumb.href)}">${escapeHtml(head.crumb.label)}</a></p>`
+        : '') +
+      `<div class="page-title"><h1>${escapeHtml(title)}</h1>${head.chips ?? ''}</div>` +
+      (head.lead ? `<p class="lead">${escapeHtml(head.lead)}</p>` : '') +
+      '</header>' +
+      (flash.notice
+        ? `<p class="message message-good" role="status">${escapeHtml(flash.notice)}</p>`
+        : '') +
+      (flash.error
+        ? `<p class="message message-alert" role="alert">${escapeHtml(flash.error)}</p>`
+        : '') +
       body,
     { wide: true, section: 'Admin' },
   );
@@ -75,6 +86,120 @@ function actionForm(
   );
 }
 
+// ---- Overview -------------------------------------------------------------------------------
+
+export interface AdminOverview {
+  users: number;
+  suspendedUsers: number;
+  customers: number;
+  suspendedOrgs: number;
+  unusedOrgs: number;
+  staff: number;
+  apps: { service: string; name: string; active: number; suspended: number; team: string | null }[];
+  waitingSetups: number;
+  pendingNotices: number;
+  signup: 'open' | 'invite';
+  scopePolicy: 'report' | 'enforce';
+  scopeReports: number;
+  recent: AdminLogEvent[];
+}
+
+function tile(label: string, value: number, href: string, note?: string): string {
+  return (
+    `<a class="stat" href="${escapeHtml(href)}">` +
+    `<span class="stat-label">${escapeHtml(label)}</span>` +
+    `<span class="stat-value">${String(value)}</span>` +
+    (note ? `<span class="stat-note">${escapeHtml(note)}</span>` : '') +
+    '</a>'
+  );
+}
+
+/** The admin home: what needs someone now, then 2earl at a glance. */
+export function adminOverviewPage(params: AdminView & AdminOverview): string {
+  const role = params.role;
+  const todo: string[] = [];
+  if (params.pendingNotices > 0) {
+    todo.push(
+      `<li><a href="/admin/users">${String(params.pendingNotices)} account deletions not yet confirmed by an app</a></li>`,
+    );
+  }
+  if (params.unusedOrgs > 0 && staffCan.manageOrgs(role)) {
+    todo.push(
+      `<li><a href="/admin/orgs">${String(params.unusedOrgs)} ${params.unusedOrgs === 1 ? 'organization uses' : 'organizations use'} no app yet</a></li>`,
+    );
+  }
+  if (params.waitingSetups > 0) {
+    todo.push(
+      `<li><a href="/admin/orgs">${String(params.waitingSetups)} setup ${params.waitingSetups === 1 ? 'invitation is' : 'invitations are'} waiting</a></li>`,
+    );
+  }
+  if (params.scopePolicy === 'report' && staffCan.manageApps(role)) {
+    todo.push(
+      `<li><a href="/admin/apps">First-party permissions are only reported${params.scopeReports > 0 ? ` (${String(params.scopeReports)} reports this week)` : ''}: enforce them when only strangers are listed</a></li>`,
+    );
+  }
+  const apps = params.apps
+    .map(
+      (a) =>
+        '<li class="admin-row"><div class="app-main">' +
+        `<p class="app-name">${escapeHtml(a.name)}</p>` +
+        facts([
+          `${String(a.active)} ${a.active === 1 ? 'customer' : 'customers'}`,
+          a.suspended > 0 ? `<span class="warn">${String(a.suspended)} suspended</span>` : null,
+          a.team ? `<a href="/admin/orgs/${escapeHtml(a.team)}">Its team</a>` : 'No team yet',
+        ]) +
+        '</div></li>',
+    )
+    .join('');
+  const recent = params.recent
+    .map(
+      (e) =>
+        '<li class="activity-line">' +
+        `<span class="activity-when">${dateTime(e.at)}</span>` +
+        `<span>${eventCell(e.event)}</span>` +
+        `<span class="activity-who">${escapeHtml(e.account ?? '–')}</span>` +
+        '</li>',
+    )
+    .join('');
+  return adminPage(
+    'users',
+    'Overview',
+    (todo.length
+      ? `<section class="callout" aria-labelledby="todo-heading"><h2 id="todo-heading">Needs attention</h2><ul>${todo.join('')}</ul></section>`
+      : '<p class="message message-good" role="status">Nothing needs attention.</p>') +
+      '<div class="stats">' +
+      tile(
+        'Accounts',
+        params.users,
+        '/admin/users',
+        params.suspendedUsers > 0 ? `${String(params.suspendedUsers)} suspended` : undefined,
+      ) +
+      tile(
+        'Customer organizations',
+        params.customers,
+        '/admin/orgs',
+        params.suspendedOrgs > 0 ? `${String(params.suspendedOrgs)} suspended` : undefined,
+      ) +
+      (staffCan.manageStaff(role) ? tile('Staff', params.staff, '/admin/team') : '') +
+      '</div>' +
+      '<section class="section" aria-labelledby="apps-heading">' +
+      '<h2 id="apps-heading">2earl’s apps</h2>' +
+      `<ul class="admin-list">${apps}</ul></section>` +
+      '<section class="section" aria-labelledby="settings-heading">' +
+      '<h2 id="settings-heading">Settings</h2>' +
+      '<ul class="admin-list">' +
+      `<li class="admin-row"><div class="app-main"><p class="app-name">Sign-up${params.signup === 'open' ? chip('Anyone', 'good') : chip('By invitation', 'wait')}</p></div>${staffCan.manageSignUp(role) ? '<div class="row-actions"><a class="button secondary small" href="/admin/invitations">Change</a></div>' : ''}</li>` +
+      `<li class="admin-row"><div class="app-main"><p class="app-name">First-party permissions${params.scopePolicy === 'enforce' ? chip('Enforced', 'good') : chip('Reporting', 'wait')}</p></div>${staffCan.manageApps(role) ? '<div class="row-actions"><a class="button secondary small" href="/admin/apps">Change</a></div>' : ''}</li>` +
+      '</ul></section>' +
+      '<section class="section" aria-labelledby="recent-heading">' +
+      '<h2 id="recent-heading">Latest in the security log</h2>' +
+      (recent ? `<ul class="activity-lines">${recent}</ul>` : '<p class="empty">No events.</p>') +
+      '<p><a href="/admin/log">The whole log</a></p></section>',
+    params,
+    { lead: 'What needs you now, and 2earl at a glance.' },
+  );
+}
+
 // ---- Users ----------------------------------------------------------------------------------
 
 export interface AdminUser {
@@ -94,69 +219,87 @@ export interface AdminUser {
   deactivatedByOrg: boolean;
 }
 
+/** A short status word for a list row; the colour only repeats what the word says. */
+function chip(text: string, tone: 'good' | 'wait' | 'alert' | 'muted' | 'brand' = 'muted'): string {
+  return `<span class="chip chip-${tone}">${escapeHtml(text)}</span>`;
+}
+
+/** Facts about a row, as a quiet list. Values are escaped by the caller. */
+function facts(items: (string | null | false)[]): string {
+  const shown = items.filter((x): x is string => typeof x === 'string' && x !== '');
+  return shown.length ? `<ul class="facts">${shown.map((x) => `<li>${x}</li>`).join('')}</ul>` : '';
+}
+
+/** Less frequent or destructive actions, behind one "More" button so the row stays readable. */
+function moreMenu(inner: string): string {
+  return inner
+    ? `<details class="row-more"><summary class="button secondary small">More</summary><div class="row-more-panel">${inner}</div></details>`
+    : '';
+}
+
 function userRow(user: AdminUser, viewer: StaffRole): string {
   const who = escapeHtml(user.email ?? user.id);
-  const meta = [
-    user.name ? escapeHtml(user.name) : null,
-    `Joined ${formatDate(user.createdAt)}`,
-    user.methods.length
-      ? `signs in with ${user.methods.map((m) => (m === 'google' ? 'Google' : 'email code')).join(' and ')}`
-      : null,
-    user.lastSignInAt ? `last sign-in ${dateTime(user.lastSignInAt)} UTC` : 'never signed in',
-    user.factors > 0 ? `second factor: ${String(user.factors)}` : 'no second factor',
-    user.managedBy ? `managed by ${escapeHtml(user.managedBy)}` : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const title = user.name ? escapeHtml(user.name) : who;
+  const methods = user.methods.map((m) => (m === 'google' ? 'Google' : 'email code')).join(' and ');
   const badges =
-    (user.staff ? `<span class="tag">${STAFF_LABEL[user.staff]}</span>` : '') +
+    (user.staff ? chip(STAFF_LABEL[user.staff], 'brand') : '') +
     (user.status === 'suspended'
-      ? user.deactivatedByOrg
-        ? '<span class="tag tag-alert">Deactivated by its organization</span>'
-        : '<span class="tag tag-alert">Suspended</span>'
+      ? chip(user.deactivatedByOrg ? 'Deactivated by its organization' : 'Suspended', 'alert')
       : '') +
-    (user.managedBy ? '<span class="tag tag-muted">Managed</span>' : '');
+    (user.managedBy ? chip('Managed') : '');
+  const meta = facts([
+    methods ? `Signs in with ${escapeHtml(methods)}` : null,
+    user.factors > 0
+      ? `<span class="ok">Second factor on</span>`
+      : `<span class="warn">No second factor</span>`,
+    user.lastSignInAt ? `Last sign-in ${dateTime(user.lastSignInAt)} UTC` : 'Never signed in',
+    `Joined ${formatDate(user.createdAt)}`,
+    user.managedBy ? `Managed by <code>${escapeHtml(user.managedBy)}</code>` : null,
+  ]);
 
   let actions: string;
   if (user.staff === 'owner') {
     actions =
       viewer === 'owner'
-        ? '<p class="row-note">Manage your own account on the account page.</p>'
+        ? '<p class="row-note">You: change your account on <a href="/account">its own pages</a>.</p>'
         : '<p class="row-note">Only the owner changes the owner’s account.</p>';
   } else if (!staffCan.actOn(viewer, user.staff)) {
     actions = '<p class="row-note">Staff accounts are managed by the owner.</p>';
   } else {
     const manage = staffCan.manageUsers(viewer);
+    const more = manage
+      ? (user.status === 'suspended'
+          ? actionForm('/admin/users', { action: 'reactivate', user: user.id }, 'Reactivate')
+          : actionForm('/admin/users', { action: 'suspend', user: user.id }, 'Suspend')) +
+        (user.factors > 0
+          ? actionForm(
+              '/admin/users',
+              { action: 'reset_mfa', user: user.id },
+              'Reset second factor',
+            )
+          : '') +
+        '<details class="confirm-delete"><summary>Delete…</summary>' +
+        '<form method="post" action="/admin/users">' +
+        '<input type="hidden" name="action" value="delete">' +
+        `<input type="hidden" name="user" value="${escapeHtml(user.id)}">` +
+        `<label class="confirm"><input type="checkbox" name="confirm" value="on" required><span>Delete ${who} and disconnect their apps. This can’t be undone.</span></label>` +
+        '<button class="button danger small" type="submit">Delete account</button></form></details>'
+      : '';
     actions =
       '<div class="row-actions">' +
       (user.status === 'active'
         ? actionForm('/admin/users', { action: 'sign_out', user: user.id }, 'Sign out everywhere')
         : '') +
-      (manage
-        ? (user.status === 'suspended'
-            ? actionForm('/admin/users', { action: 'reactivate', user: user.id }, 'Reactivate')
-            : actionForm('/admin/users', { action: 'suspend', user: user.id }, 'Suspend')) +
-          (user.factors > 0
-            ? actionForm(
-                '/admin/users',
-                { action: 'reset_mfa', user: user.id },
-                'Reset second factor',
-              )
-            : '') +
-          '<details class="confirm-delete"><summary>Delete…</summary>' +
-          '<form method="post" action="/admin/users">' +
-          '<input type="hidden" name="action" value="delete">' +
-          `<input type="hidden" name="user" value="${escapeHtml(user.id)}">` +
-          `<label class="confirm"><input type="checkbox" name="confirm" value="on" required><span>Delete ${who} and disconnect their apps. This can’t be undone.</span></label>` +
-          '<button class="button danger small" type="submit">Delete account</button></form></details>'
-        : '') +
+      moreMenu(more) +
       '</div>';
   }
 
   return (
     '<li class="admin-row">' +
-    `<div class="app-main"><p class="app-name">${who}${badges}</p>` +
-    `<p class="app-meta">${meta}</p></div>` +
+    `<div class="app-main"><p class="app-name">${title}${badges}</p>` +
+    (user.name ? `<p class="app-sub">${who}</p>` : '') +
+    meta +
+    '</div>' +
     actions +
     '</li>'
   );
@@ -169,22 +312,23 @@ export function adminUsersPage(
   return adminPage(
     'users',
     'Users',
-    '<form method="get" action="/admin/users" class="inline-form" role="search">' +
-      '<label class="field"><span>Find by email address or name</span>' +
-      `<input name="q" type="search" maxlength="254" autocomplete="off" spellcheck="false" value="${escapeHtml(query)}"></label>` +
+    '<form method="get" action="/admin/users" class="search-bar" role="search">' +
+      '<label class="field"><span class="visually-hidden">Find by email address or name</span>' +
+      `<input name="q" type="search" maxlength="254" autocomplete="off" spellcheck="false" placeholder="Find by email address or name" value="${escapeHtml(query)}"></label>` +
       '<button class="button secondary" type="submit">Find</button>' +
       (query ? '<a class="button secondary" href="/admin/users">Show all</a>' : '') +
       '</form>' +
-      `<p class="section-text">${String(params.users.length)} ${params.users.length === 1 ? 'account' : 'accounts'}${query ? ' found' : ''}. ` +
-      (staffCan.manageUsers(params.role)
-        ? 'Suspending signs the user out everywhere and disconnects their apps; reactivating lets them sign in again.'
-        : 'Signing someone out everywhere ends every session and disconnects their apps; they can sign in again at once. Ask an admin to suspend or delete an account.') +
-      '</p>' +
+      `<p class="list-count">${String(params.users.length)} ${params.users.length === 1 ? 'account' : 'accounts'}${query ? ` matching “${escapeHtml(query)}”` : ''}</p>` +
       (params.users.length > 0
         ? `<ul class="admin-list">${params.users.map((u) => userRow(u, params.role)).join('')}</ul>`
         : '<p class="empty">No account matches.</p>') +
       pendingSection(params.pending),
     params,
+    {
+      lead: staffCan.manageUsers(params.role)
+        ? 'Everyone with a 2earl account. Signing someone out ends their sessions and disconnects their apps; suspending also stops them signing in again.'
+        : 'Everyone with a 2earl account. Signing someone out ends their sessions and disconnects their apps; they can sign in again at once. Admins suspend and delete accounts.',
+    },
   );
 }
 
@@ -234,12 +378,13 @@ export function adminInvitationsPage(
     .map((inv) => {
       const label =
         inv.kind === 'email'
-          ? `${escapeHtml(inv.value)}<span class="tag tag-muted">${inv.used ? 'Signed in with email' : 'Not signed in yet'}</span>`
-          : `${escapeHtml(inv.accountEmail ?? `Google account ${inv.value}`)}<span class="tag tag-muted">Signed in</span>`;
+          ? `${escapeHtml(inv.value)}${inv.used ? chip('Signed in', 'good') : chip('Not signed in yet', 'wait')}`
+          : `${escapeHtml(inv.accountEmail ?? `Google account ${inv.value}`)}${chip('Signed in', 'good')}`;
       return (
         '<li class="admin-row">' +
         `<div class="app-main"><p class="app-name">${label}</p>` +
-        `<p class="app-meta">Invited ${formatDate(inv.createdAt)}</p></div>` +
+        facts([`Invited ${formatDate(inv.createdAt)}`]) +
+        '</div>' +
         (inv.isOwner
           ? '<p class="row-note">Your own invitation</p>'
           : `<div class="row-actions">${actionForm('/admin/invitations', { action: 'remove', id: inv.id }, 'Withdraw')}</div>`) +
@@ -250,28 +395,32 @@ export function adminInvitationsPage(
   return adminPage(
     'invitations',
     'Sign-up',
-    '<section class="section" aria-labelledby="signup-heading">' +
-      '<h2 id="signup-heading">Sign-up</h2>' +
-      `<p class="section-text">${
+    '<div class="summary-card summary-split">' +
+      `<div><p class="summary-label">Who can create an account</p><p class="summary-value">${
+        params.locked ? chip('By invitation', 'wait') : chip('Anyone', 'good')
+      }</p><p class="app-sub">${
         params.locked
-          ? '<strong>By invitation.</strong> New accounts need an invitation below. Accounts that already exist keep working.'
-          : '<strong>Open.</strong> Anyone can create an account with Google or an email code. Invitations below are not checked.'
-      }</p>` +
+          ? 'New accounts need an invitation below. Accounts that already exist keep working.'
+          : 'Anyone can create an account with Google or an email code. Invitations below aren’t checked.'
+      }</p></div>` +
       actionForm(
         '/admin/invitations',
         { action: 'signup', mode: params.locked ? 'open' : 'invite' },
-        params.locked ? 'Open sign-up' : 'Close sign-up (invitation only)',
+        params.locked ? 'Open sign-up to everyone' : 'Close sign-up (invitation only)',
       ) +
-      '</section>' +
-      '<h2>Invitations</h2>' +
-      '<p class="section-text">An invitation names a Google account’s address, or an address that signs in with email codes. At the first Google sign-in it is pinned to that Google account. Withdrawing one doesn’t sign anyone out; suspend the user for that.</p>' +
-      '<form method="post" action="/admin/invitations" class="inline-form">' +
+      '</div>' +
+      '<section class="section" aria-labelledby="invite-heading">' +
+      `<h2 id="invite-heading">Invitations <span class="count">${String(params.invitations.length)}</span></h2>` +
+      '<form method="post" action="/admin/invitations" class="search-bar">' +
       '<input type="hidden" name="action" value="add">' +
-      '<label class="field"><span>Invite by email address</span>' +
-      '<input name="email" type="email" required maxlength="254" autocomplete="off" spellcheck="false"></label>' +
+      '<label class="field"><span class="visually-hidden">Email address to invite</span>' +
+      '<input name="email" type="email" required maxlength="254" autocomplete="off" spellcheck="false" placeholder="Email address to invite"></label>' +
       '<button class="button primary" type="submit">Invite</button></form>' +
-      `<ul class="admin-list">${rows}</ul>`,
+      '<p class="hint">A Google address is pinned to that Google account at its first sign-in. Withdrawing an invitation doesn’t sign anyone out; suspend the user for that.</p>' +
+      (rows ? `<ul class="admin-list">${rows}</ul>` : '<p class="empty">No invitations.</p>') +
+      '</section>',
     params,
+    { lead: 'Whether anyone can make a 2earl account, or only the people you invite.' },
   );
 }
 
@@ -299,55 +448,66 @@ export interface AdminOrg {
   apps: { service: string; status: 'active' | 'suspended' }[];
 }
 
-function orgRow(org: AdminOrg, viewer: StaffRole): string {
-  const meta = [
+/** The organization's chips: suspended, its team, the apps it uses. */
+function orgChips(org: AdminOrg): string {
+  return (
+    (org.status === 'suspended' ? chip('Suspended', 'alert') : '') +
+    (org.team ? chip(`${serviceName(org.team)} team`, 'brand') : '') +
+    org.apps
+      .map((a) =>
+        chip(
+          `${serviceName(a.service)}${a.status === 'suspended' ? ' (suspended)' : ''}`,
+          a.status === 'active' ? 'good' : 'wait',
+        ),
+      )
+      .join('')
+  );
+}
+
+/** Suspend, reactivate and delete an organization; behind "More" on lists. */
+function orgManageForms(org: AdminOrg): string {
+  return (
+    (org.status === 'suspended'
+      ? actionForm('/admin/orgs', { action: 'reactivate', org: org.id }, 'Reactivate')
+      : actionForm('/admin/orgs', { action: 'suspend', org: org.id }, 'Suspend')) +
+    '<details class="confirm-delete"><summary>Delete…</summary>' +
+    '<form method="post" action="/admin/orgs">' +
+    '<input type="hidden" name="action" value="delete">' +
+    `<input type="hidden" name="org" value="${escapeHtml(org.id)}">` +
+    `<label class="confirm"><input type="checkbox" name="confirm" value="on" required><span>Delete ${escapeHtml(org.name)}, its memberships and invitations. Members keep their accounts. This can’t be undone.</span></label>` +
+    '<button class="button danger small" type="submit">Delete organization</button></form></details>'
+  );
+}
+
+function orgFacts(org: AdminOrg): string {
+  return facts([
     `${String(org.members)} ${org.members === 1 ? 'member' : 'members'}`,
-    org.invitations > 0 ? `${String(org.invitations)} open invitations` : null,
-    org.owners.length > 0 ? `owners: ${org.owners.map(escapeHtml).join(', ')}` : null,
-    `created ${formatDate(org.createdAt)}`,
-    `<code>${escapeHtml(org.id)}</code>`,
-  ]
-    .filter(Boolean)
-    .join(' · ');
-  const uses = org.team
-    ? `<span class="tag">${escapeHtml(serviceName(org.team))} team</span> its members are ${escapeHtml(serviceName(org.team))}’s staff`
-    : org.apps.length > 0
-      ? `uses ${org.apps
-          .map(
-            (a) =>
-              escapeHtml(serviceName(a.service)) + (a.status === 'suspended' ? ' (suspended)' : ''),
-          )
-          .join(', ')}`
-      : 'uses no app yet';
-  const company = [
+    org.invitations > 0
+      ? `${String(org.invitations)} open ${org.invitations === 1 ? 'invitation' : 'invitations'}`
+      : null,
+    org.owners.length > 0 ? `Owners: ${org.owners.map(escapeHtml).join(', ')}` : 'No owner',
     org.domains > 0
-      ? `domains: ${String(org.verifiedDomains)} verified of ${String(org.domains)}, ${String(org.managedDomains)} managed`
-      : 'no domains',
+      ? `${String(org.verifiedDomains)} of ${String(org.domains)} domains verified`
+      : 'No domains',
     org.managedAccounts > 0 ? `${String(org.managedAccounts)} managed accounts` : null,
-    org.sso === 'off' ? 'SSO off' : org.sso === 'required' ? 'SSO required' : 'SSO on',
-    org.directoryTokens > 0 ? `directory sync: ${String(org.directoryTokens)} tokens` : null,
-    org.rules ? 'security rules set' : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+    org.sso === 'off' ? null : org.sso === 'required' ? 'SSO required' : 'SSO on',
+    org.directoryTokens > 0 ? 'Directory sync' : null,
+    org.rules ? 'Security rules set' : null,
+    `Created ${formatDate(org.createdAt)}`,
+  ]);
+}
+
+function orgRow(org: AdminOrg, viewer: StaffRole): string {
   return (
     '<li class="admin-row">' +
-    `<div class="app-main"><p class="app-name"><a href="/admin/orgs/${escapeHtml(org.id)}">${escapeHtml(org.name)}</a>` +
-    (org.status === 'suspended' ? '<span class="tag tag-alert">Suspended</span>' : '') +
-    `</p><p class="app-meta">${uses}</p><p class="app-meta">${meta}</p><p class="app-meta">${company}</p></div>` +
-    (staffCan.manageOrgs(viewer)
-      ? '<div class="row-actions">' +
-        (org.status === 'suspended'
-          ? actionForm('/admin/orgs', { action: 'reactivate', org: org.id }, 'Reactivate')
-          : actionForm('/admin/orgs', { action: 'suspend', org: org.id }, 'Suspend')) +
-        '<details class="confirm-delete"><summary>Delete…</summary>' +
-        '<form method="post" action="/admin/orgs">' +
-        '<input type="hidden" name="action" value="delete">' +
-        `<input type="hidden" name="org" value="${escapeHtml(org.id)}">` +
-        `<label class="confirm"><input type="checkbox" name="confirm" value="on" required><span>Delete ${escapeHtml(org.name)}, its memberships and invitations. Members keep their accounts. This can’t be undone.</span></label>` +
-        '<button class="button danger small" type="submit">Delete organization</button></form></details>' +
-        '</div>'
-      : '') +
+    `<div class="app-main"><p class="app-name"><a href="/admin/orgs/${escapeHtml(org.id)}">${escapeHtml(org.name)}</a>${orgChips(org)}</p>` +
+    (org.team === null && org.apps.length === 0 ? '<p class="app-sub">Uses no app yet</p>' : '') +
+    orgFacts(org) +
+    '</div>' +
+    '<div class="row-actions">' +
+    `<a class="button secondary small" href="/admin/orgs/${escapeHtml(org.id)}">Open</a>` +
+    (staffCan.manageOrgs(viewer) ? moreMenu(orgManageForms(org)) : '') +
+    '</div>' +
     '</li>'
   );
 }
@@ -399,8 +559,9 @@ function teamsSection(list: Team[], viewer: StaffRole): string {
       '<li class="admin-row"><div class="app-main">' +
       (team
         ? `<p class="app-name"><a href="/admin/orgs/${escapeHtml(team.orgId)}">${escapeHtml(team.name)}</a></p>` +
-          `<p class="app-meta">${String(team.members)} ${team.members === 1 ? 'member' : 'members'} · ${escapeHtml(service.name)}’s staff</p>`
-        : `<p class="app-name">${escapeHtml(service.name)}</p><p class="app-meta">No team yet: its staff are given roles on Staff.</p>`) +
+          facts([`${String(team.members)} ${team.members === 1 ? 'member' : 'members'}`])
+        : `<p class="app-name">${escapeHtml(service.name)}${chip('No team')}</p>` +
+          '<p class="app-sub">Its staff are 2earl staff with roles given on Staff.</p>') +
       '</div>' +
       (!team && staffCan.manageStaff(viewer)
         ? `<div class="row-actions">${actionForm('/admin/orgs', { action: 'team_create', service: service.id }, 'Make the team')}</div>`
@@ -425,35 +586,45 @@ export function adminOrgsPage(
   },
 ): string {
   const canCreate = staffCan.createOrgs(params.role);
+  const waiting = params.setup.filter((i) => i.usedAt === null && i.expiresAt > params.now);
+  const invite = canCreate
+    ? `<details class="panel"${params.form || params.error ? ' open' : ''}>` +
+      '<summary class="panel-summary"><span>Invite an organization</span></summary>' +
+      '<div class="panel-body">' +
+      '<p class="section-text">The person you invite signs in with that address (or creates an account with it), names the organization and becomes its owner. Then turn on the apps it has an agreement for.</p>' +
+      '<form method="post" action="/admin/orgs" class="stack-form">' +
+      '<input type="hidden" name="action" value="setup_invite">' +
+      '<label class="field"><span>Email address of its future owner</span>' +
+      `<input name="email" type="email" required maxlength="254" autocomplete="off" spellcheck="false" value="${escapeHtml(params.form?.email ?? '')}"></label>` +
+      '<label class="field"><span>Organization name (optional; they can change it)</span>' +
+      `<input name="name" type="text" maxlength="60" autocomplete="off" value="${escapeHtml(params.form?.name ?? '')}"></label>` +
+      '<div class="action-row"><button class="button primary" type="submit">Send invitation</button>' +
+      '<a class="button secondary" href="/orgs/new">Make one yourself instead</a></div></form></div></details>'
+    : '';
   return adminPage(
     'orgs',
     'Organizations',
-    '<section class="section section-first" aria-labelledby="setup-heading">' +
-      '<h2 id="setup-heading">Invite an organization</h2>' +
+    invite +
+      '<section class="section section-first" aria-labelledby="orgs-heading">' +
+      `<h2 id="orgs-heading">Customers <span class="count">${String(params.orgs.length)}</span></h2>` +
+      (params.orgs.length > 0
+        ? `<ul class="admin-list">${params.orgs.map((o) => orgRow(o, params.role)).join('')}</ul>`
+        : '<p class="empty">No organizations yet. Invite the first one above.</p>') +
+      '</section>' +
+      '<section class="section" aria-labelledby="setup-heading">' +
+      `<h2 id="setup-heading">Setup invitations <span class="count">${String(waiting.length)} waiting</span></h2>` +
       (canCreate
-        ? '<p class="section-text">Organizations are set up by invitation. The person you invite signs in with the address (or creates an account with it), names the organization and becomes its owner: its top admin, who adds the other admins and members.</p>' +
-          '<form method="post" action="/admin/orgs" class="stack-form">' +
-          '<input type="hidden" name="action" value="setup_invite">' +
-          '<label class="field"><span>Email address</span>' +
-          `<input name="email" type="email" required maxlength="254" autocomplete="off" spellcheck="false" value="${escapeHtml(params.form?.email ?? '')}"></label>` +
-          '<label class="field"><span>Organization name (optional; they can change it)</span>' +
-          `<input name="name" type="text" maxlength="60" autocomplete="off" value="${escapeHtml(params.form?.name ?? '')}"></label>` +
-          '<div class="consent-actions"><button class="button primary" type="submit">Send invitation</button>' +
-          '<a class="button secondary" href="/orgs/new">Create one yourself</a></div></form>'
-        : '<p class="section-text">Owners and admins of 2earl invite organizations. You can send an invitation that is still waiting again.</p>') +
+        ? ''
+        : '<p class="section-text">Owners and admins of 2earl invite organizations. You can send one that is still waiting again.</p>') +
       (params.setup.length > 0
         ? `<ul class="admin-list">${params.setup.map((i) => setupRow(i, params.role, params.now)).join('')}</ul>`
         : '<p class="empty">No invitations yet.</p>') +
       '</section>' +
-      teamsSection(params.teams ?? [], params.role) +
-      '<section class="section" aria-labelledby="orgs-heading">' +
-      '<h2 id="orgs-heading">Organizations</h2>' +
-      `<p class="section-text">${String(params.orgs.length)} ${params.orgs.length === 1 ? 'organization' : 'organizations'}. Open one to see its members and setup. Suspending one freezes it: members can only leave, and 2earl services stop seeing it.</p>` +
-      (params.orgs.length > 0
-        ? `<ul class="admin-list">${params.orgs.map((o) => orgRow(o, params.role)).join('')}</ul>`
-        : '<p class="empty">No organizations yet.</p>') +
-      '</section>',
+      teamsSection(params.teams ?? [], params.role),
     params,
+    {
+      lead: 'Every company or institution that uses 2earl’s apps is one organization. Suspending one freezes it: members can only leave, and the apps stop seeing it.',
+    },
   );
 }
 
@@ -486,9 +657,9 @@ function appsSection(org: AdminOrg, viewer: StaffRole): string {
     const enrolment = org.apps.find((a) => a.service === service.id);
     const status = enrolment
       ? enrolment.status === 'active'
-        ? '<span class="tag tag-good">In use</span>'
-        : '<span class="tag tag-alert">Suspended</span>'
-      : '<span class="tag tag-muted">Not used</span>';
+        ? chip('In use', 'good')
+        : chip('Suspended', 'alert')
+      : chip('Not used');
     const actions = !can
       ? ''
       : !enrolment
@@ -524,8 +695,9 @@ export function adminOrgPage(params: AdminView & { detail: AdminOrgDetail }): st
     .map(
       (m) =>
         '<li class="admin-row"><div class="app-main">' +
-        `<p class="app-name">${escapeHtml(m.email ?? m.userId)}<span class="tag">${escapeHtml(m.role)}</span>${m.managed ? '<span class="tag tag-muted">Managed</span>' : ''}</p>` +
-        `<p class="app-meta">${m.name ? `${escapeHtml(m.name)} · ` : ''}joined ${formatDate(m.joinedAt)}</p>` +
+        `<p class="app-name">${escapeHtml(m.name ?? m.email ?? m.userId)}${chip(m.role.charAt(0).toUpperCase() + m.role.slice(1), m.role === 'owner' ? 'brand' : 'muted')}${m.managed ? chip('Managed') : ''}</p>` +
+        (m.name && m.email ? `<p class="app-sub">${escapeHtml(m.email)}</p>` : '') +
+        facts([`Joined ${formatDate(m.joinedAt)}`]) +
         '</div></li>',
     )
     .join('');
@@ -539,12 +711,16 @@ export function adminOrgPage(params: AdminView & { detail: AdminOrgDetail }): st
         '</tr>',
     )
     .join('');
+  const manage = staffCan.manageOrgs(params.role);
   return adminPage(
     'orgs',
     d.org.name,
-    '<p class="crumb"><a href="/admin/orgs">Organizations</a></p>' +
-      `<ul class="admin-list">${orgRow(d.org, params.role)}</ul>` +
-      '<p class="note">The organization sees in its activity that 2earl staff opened this page (not who).</p>' +
+    '<div class="summary-card">' +
+      orgFacts(d.org) +
+      `<p class="summary-id">ID <code>${escapeHtml(d.org.id)}</code></p>` +
+      (manage ? `<div class="action-row">${orgManageForms(d.org)}</div>` : '') +
+      '</div>' +
+      '<p class="note">Opening this page shows in the organization’s activity as 2earl staff (not who).</p>' +
       appsSection(d.org, params.role) +
       '<section class="section" aria-labelledby="members-heading">' +
       `<h2 id="members-heading">Members <span class="count">${String(d.members.length)}</span></h2>` +
@@ -554,7 +730,7 @@ export function adminOrgPage(params: AdminView & { detail: AdminOrgDetail }): st
           d.invitations
             .map(
               (i) =>
-                `<li class="admin-row"><div class="app-main"><p class="app-name">${escapeHtml(i.email)}<span class="tag tag-muted">${escapeHtml(i.role)}</span></p><p class="app-meta">until ${formatDate(i.expiresAt)}</p></div></li>`,
+                `<li class="admin-row"><div class="app-main"><p class="app-name">${escapeHtml(i.email)}${chip(i.role)}</p>${facts([`Until ${formatDate(i.expiresAt)}`])}</div></li>`,
             )
             .join('') +
           '</ul>'
@@ -567,7 +743,7 @@ export function adminOrgPage(params: AdminView & { detail: AdminOrgDetail }): st
           d.domains
             .map(
               (x) =>
-                `<li class="admin-row"><div class="app-main"><p class="app-name">${escapeHtml(x.domain)}${x.verified ? '<span class="tag">Verified</span>' : '<span class="tag tag-muted">Not verified</span>'}${x.managed ? '<span class="tag">Managed</span>' : ''}</p></div></li>`,
+                `<li class="admin-row"><div class="app-main"><p class="app-name">${escapeHtml(x.domain)}${x.verified ? chip('Verified', 'good') : chip('Not verified', 'wait')}${x.managed ? chip('Managed') : ''}</p></div></li>`,
             )
             .join('') +
           '</ul>'
@@ -581,6 +757,10 @@ export function adminOrgPage(params: AdminView & { detail: AdminOrgDetail }): st
         : '<p class="empty">No activity.</p>') +
       '</section>',
     params,
+    {
+      crumb: { href: '/admin/orgs', label: 'Organizations' },
+      chips: orgChips(d.org),
+    },
   );
 }
 
@@ -605,13 +785,19 @@ export interface PlatformRoleView {
 /** Platform roles in 2earl's apps for staff (DESIGN §4.32, phase 13b). */
 function platformRolesSection(view: PlatformRoleView | undefined): string {
   if (!view || view.roles.length === 0) return '';
+  const permissionLabel = (permission: string) =>
+    authzOf(permission.slice(0, permission.indexOf(':')))?.permissions[permission] ?? permission;
   const held = view.held.length
     ? `<ul class="admin-list">${view.held
         .map(
           (h) =>
             '<li class="admin-row"><div class="app-main">' +
-            `<p class="app-name">${escapeHtml(h.person)} <span class="tag">${escapeHtml(h.role)}</span></p>` +
-            `<p class="app-meta">${escapeHtml(h.service)}${h.expiresAt ? ` · until ${formatDate(h.expiresAt)}` : ''}${h.reason ? ` · ${escapeHtml(h.reason)}` : ''}</p>` +
+            `<p class="app-name">${escapeHtml(h.person)}${chip(h.role, 'brand')}</p>` +
+            facts([
+              escapeHtml(h.service),
+              h.expiresAt ? `Until ${formatDate(h.expiresAt)}` : 'Until taken back',
+              h.reason ? `“${escapeHtml(h.reason)}”` : null,
+            ]) +
             '</div><div class="row-actions">' +
             actionForm('/admin/team', { action: 'platform_revoke', id: h.id }, 'Take back') +
             '</div></li>',
@@ -621,28 +807,37 @@ function platformRolesSection(view: PlatformRoleView | undefined): string {
   return (
     '<section class="section" aria-labelledby="platform-heading">' +
     '<h2 id="platform-heading">Roles in 2earl’s apps</h2>' +
-    '<p class="section-text">Admins and support get each app’s default staff role. Give more here, for one app: what it allows is listed with each role. A role ends when it runs out, when you take it back, or when the person leaves staff.</p>' +
+    '<p class="section-text">Admins and support get each app’s default staff role. Give more here, for one app. A role ends when it runs out, when you take it back, or when the person leaves staff.</p>' +
     held +
+    '<details class="panel"><summary class="panel-summary"><span>Give an app role</span></summary><div class="panel-body">' +
     '<form method="post" action="/admin/team" class="stack-form">' +
     '<input type="hidden" name="action" value="platform_grant">' +
     `<label class="field"><span>Who</span><select name="user" required>${view.people
       .map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.label)}</option>`)
       .join('')}</select></label>` +
-    `<label class="field"><span>Role</span><select name="role" required>${view.roles
+    `<label class="field"><span>Role</span><select name="role" required>${[
+      ...new Set(view.roles.map((r) => r.service)),
+    ]
       .map(
-        (r) =>
-          `<option value="${escapeHtml(r.id)}">${escapeHtml(`${r.service}: ${r.name}`)}</option>`,
+        (service) =>
+          `<optgroup label="${escapeHtml(service)}">${view.roles
+            .filter((r) => r.service === service)
+            .map((r) => `<option value="${escapeHtml(r.id)}">${escapeHtml(r.name)}</option>`)
+            .join('')}</optgroup>`,
       )
       .join('')}</select></label>` +
-    '<label class="field"><span>For how many days (empty: until taken back)</span><input name="days" type="number" min="1" max="365" inputmode="numeric"></label>' +
+    '<label class="field field-narrow"><span>For how many days (empty: until taken back)</span><input name="days" type="number" min="1" max="365" inputmode="numeric"></label>' +
     '<label class="field"><span>Why (optional, kept with the role)</span><input name="reason" type="text" maxlength="300" autocomplete="off"></label>' +
-    '<button class="button secondary" type="submit">Give role</button></form>' +
-    `<ul class="admin-list">${view.roles
+    '<div class="action-row"><button class="button primary" type="submit">Give role</button></div></form></div></details>' +
+    '<details class="disclosure"><summary>What each role allows</summary>' +
+    `<ul class="role-list">${view.roles
       .map(
         (r) =>
-          `<li class="admin-row"><div class="app-main"><p class="app-name">${escapeHtml(`${r.service}: ${r.name}`)}</p><p class="app-meta">${r.permissions.map((p) => escapeHtml(p)).join(' · ')}</p></div></li>`,
+          `<li><p class="app-name"><span translate="no">${escapeHtml(r.service)}</span> · ${escapeHtml(r.name)}</p><ul class="permission-list">${r.permissions
+            .map((p) => `<li>${escapeHtml(permissionLabel(p))}</li>`)
+            .join('')}</ul></li>`,
       )
-      .join('')}</ul>` +
+      .join('')}</ul></details>` +
     '</section>'
   );
 }
@@ -658,19 +853,25 @@ export function adminTeamPage(
     .map(
       (m) =>
         '<li class="admin-row"><div class="app-main">' +
-        `<p class="app-name">${escapeHtml(m.email ?? m.userId)}<span class="tag">${STAFF_LABEL[m.role]}</span></p>` +
-        `<p class="app-meta">${m.name ? `${escapeHtml(m.name)} · ` : ''}since ${formatDate(m.grantedAt)}${m.grantedBy ? ` · given by ${escapeHtml(m.grantedBy)}` : ''}</p>` +
+        `<p class="app-name">${escapeHtml(m.name ?? m.email ?? m.userId)}${chip(STAFF_LABEL[m.role], 'brand')}</p>` +
+        (m.name && m.email ? `<p class="app-sub">${escapeHtml(m.email)}</p>` : '') +
+        facts([
+          `Since ${formatDate(m.grantedAt)}`,
+          m.grantedBy ? `Given by ${escapeHtml(m.grantedBy)}` : null,
+        ]) +
         '</div><div class="row-actions">' +
         actionForm(
           '/admin/team',
           { action: 'grant_user', user: m.userId, role: m.role === 'admin' ? 'support' : 'admin' },
           m.role === 'admin' ? 'Make support' : 'Make admin',
         ) +
-        actionForm(
-          '/admin/team',
-          { action: 'revoke', user: m.userId },
-          'Remove from staff',
-          'danger',
+        moreMenu(
+          '<details class="confirm-delete"><summary>Remove from staff…</summary>' +
+            '<form method="post" action="/admin/team">' +
+            '<input type="hidden" name="action" value="revoke">' +
+            `<input type="hidden" name="user" value="${escapeHtml(m.userId)}">` +
+            `<p class="section-text">${escapeHtml(m.name ?? m.email ?? 'This person')} loses the admin area and every app role given as staff. They keep their account and are told by email.</p>` +
+            '<button class="button danger small" type="submit">Remove from staff</button></form></details>',
         ) +
         '</div></li>',
     )
@@ -678,18 +879,27 @@ export function adminTeamPage(
   return adminPage(
     'team',
     'Staff',
-    '<p class="section-text"><strong>Admins</strong> run 2earl: users, sign-up, organizations and their invitations, apps. They can’t give or take staff roles or act on other staff. <strong>Support</strong> helps people and organizations: sees users, organizations and the security log, signs a person out everywhere, sends a waiting organization invitation again. Only you, the owner, change who is staff. Staff need a second factor.</p>' +
-      '<form method="post" action="/admin/team" class="inline-form">' +
+    '<dl class="role-guide">' +
+      '<div><dt>Admin</dt><dd>Runs 2earl: users, sign-up, organizations and their apps, registered apps. Can’t change who is staff or act on other staff.</dd></div>' +
+      '<div><dt>Support</dt><dd>Helps people and organizations: sees users, organizations and the security log, signs a person out everywhere, sends a waiting invitation again.</dd></div>' +
+      '</dl>' +
+      '<section class="section" aria-labelledby="staff-heading">' +
+      `<h2 id="staff-heading">Staff <span class="count">${String(params.staff.length)}</span></h2>` +
+      '<form method="post" action="/admin/team" class="search-bar">' +
       '<input type="hidden" name="action" value="grant">' +
-      '<label class="field"><span>Email address of an existing account</span>' +
-      `<input name="email" type="email" required maxlength="254" autocomplete="off" spellcheck="false" value="${escapeHtml(params.form?.email ?? '')}"></label>` +
-      '<label class="field"><span>Role</span><select name="role"><option value="support">Support</option><option value="admin">Admin</option></select></label>' +
+      '<label class="field"><span class="visually-hidden">Email address of an existing account</span>' +
+      `<input name="email" type="email" required maxlength="254" autocomplete="off" spellcheck="false" placeholder="Email address of an existing account" value="${escapeHtml(params.form?.email ?? '')}"></label>` +
+      '<label class="field field-narrow"><span class="visually-hidden">Role</span><select name="role"><option value="support">Support</option><option value="admin">Admin</option></select></label>' +
       '<button class="button primary" type="submit">Add to staff</button></form>' +
       (rows
         ? `<ul class="admin-list">${rows}</ul>`
         : '<p class="empty">No staff besides you.</p>') +
+      '</section>' +
       platformRolesSection(params.platform),
     params,
+    {
+      lead: 'Who runs 2earl with you. Only you, the owner, change who is staff; staff need a second factor. An app’s own staff can instead be members of its team (Organizations → App teams).',
+    },
   );
 }
 
@@ -706,6 +916,15 @@ export interface AdminRegisteredApp {
   name: string | null;
   redirectUris: string[];
   createdAt: number | null;
+}
+
+/** An app's address, as people recognise it: the host of its client ID when that is a URL. */
+function hostOf(clientId: string): string {
+  try {
+    return new URL(clientId).host;
+  } catch {
+    return clientId;
+  }
 }
 
 function scopePolicySection(
@@ -730,17 +949,16 @@ function scopePolicySection(
   return (
     '<section class="section" aria-labelledby="first-party-heading">' +
     '<h2 id="first-party-heading">First-party permissions</h2>' +
-    '<p class="section-text">Each 2earl app’s own sign-in permission is for that app only. ' +
+    `<p class="section-text">${enforcing ? chip('Enforced', 'good') : chip('Reporting', 'wait')} Each 2earl app’s own sign-in permission is for that app only. ` +
     (enforcing
-      ? '<strong>Enforced:</strong> any other app asking for one is refused.'
-      : '<strong>Reporting:</strong> nothing is refused yet; apps that would be are listed below. Enforce once only strangers are listed.') +
+      ? 'Any other app asking for one is refused.'
+      : 'Nothing is refused yet; apps that would be are listed below. Enforce once only strangers are listed.') +
     '</p>' +
     reports +
     actionForm(
       '/admin/apps',
       { action: 'scope_policy', mode: enforcing ? 'report' : 'enforce' },
       enforcing ? 'Go back to reporting' : 'Enforce',
-      enforcing ? undefined : 'danger',
     ) +
     '</section>'
   );
@@ -787,16 +1005,20 @@ export function adminAppsPage(
               '</li>',
           )
           .join('')}</ul>`) +
+    '<details class="panel"><summary class="panel-summary"><span>Create resource server credentials</span></summary><div class="panel-body">' +
     '<form method="post" action="/admin/apps" class="stack-form">' +
     '<input type="hidden" name="action" value="rs_create">' +
     '<label class="field"><span>Name</span>' +
     '<input name="name" type="text" required maxlength="100" autocomplete="off" placeholder="e.g. Prompt share backup server"></label>' +
     '<label class="field"><span>Checks tokens for</span><select name="resource" required>' +
     (params.resources ?? [])
-      .map((r) => `<option value="${escapeHtml(r.resource)}">${escapeHtml(r.label)}</option>`)
+      .map(
+        (r) =>
+          `<option value="${escapeHtml(r.resource)}" translate="no">${escapeHtml(r.label)}</option>`,
+      )
       .join('') +
     '</select></label>' +
-    '<button class="button secondary" type="submit">Create credentials</button></form>';
+    '<div class="action-row"><button class="button primary" type="submit">Create credentials</button></div></form></div></details>';
   const trusted =
     params.trusted.length === 0
       ? '<p class="empty">No verified apps.</p>'
@@ -804,8 +1026,13 @@ export function adminAppsPage(
           .map(
             (app) =>
               '<li class="admin-row">' +
-              `<div class="app-main"><p class="app-name"><code>${escapeHtml(app.clientId)}</code></p>` +
-              `<p class="app-meta">${app.note ? `${escapeHtml(app.note)} · ` : ''}Verified ${formatDate(app.createdAt)}</p></div>` +
+              `<div class="app-main"><p class="app-name">${escapeHtml(hostOf(app.clientId))}${chip('Verified', 'good')}</p>` +
+              `<p class="app-sub"><code>${escapeHtml(app.clientId)}</code></p>` +
+              facts([
+                app.note ? escapeHtml(app.note) : null,
+                `Verified ${formatDate(app.createdAt)}`,
+              ]) +
+              '</div>' +
               `<div class="row-actions">${actionForm('/admin/apps', { action: 'untrust', client_id: app.clientId }, 'Remove verification')}</div>` +
               '</li>',
           )
@@ -838,25 +1065,27 @@ export function adminAppsPage(
       '<h2 id="verified-heading">Verified apps</h2>' +
       '<p class="section-text">The consent page shows these as verified instead of “This app named itself”. Verify only apps whose publisher you have checked.</p>' +
       trusted +
+      '<details class="panel"><summary class="panel-summary"><span>Verify an app</span></summary><div class="panel-body">' +
       '<form method="post" action="/admin/apps" class="stack-form">' +
       '<input type="hidden" name="action" value="trust">' +
       '<label class="field"><span>Client ID (the app’s metadata URL, or a registered client ID)</span>' +
       '<input name="client_id" type="text" required maxlength="2000" autocomplete="off" spellcheck="false" placeholder="https://app.example/oauth/client.json"></label>' +
       '<label class="field"><span>Note (optional)</span>' +
       '<input name="note" type="text" maxlength="200" autocomplete="off" placeholder="e.g. Checked with the publisher on …"></label>' +
-      '<button class="button secondary" type="submit">Mark as verified</button></form>' +
+      '<div class="action-row"><button class="button primary" type="submit">Mark as verified</button></div></form></div></details>' +
       '</section>' +
       '<section class="section" aria-labelledby="registered-heading">' +
       '<h2 id="registered-heading">Registered apps</h2>' +
       '<p class="section-text">For apps that can’t publish a client metadata document. Public clients only: they use PKCE and have no secret.</p>' +
       registered +
+      '<details class="panel"><summary class="panel-summary"><span>Register an app</span></summary><div class="panel-body">' +
       '<form method="post" action="/admin/apps" class="stack-form">' +
       '<input type="hidden" name="action" value="register">' +
       '<label class="field"><span>App name</span>' +
       '<input name="name" type="text" required maxlength="100" autocomplete="off"></label>' +
       '<label class="field"><span>Redirect URIs, one per line (https, or http on localhost)</span>' +
       '<textarea name="redirect_uris" rows="3" required spellcheck="false"></textarea></label>' +
-      '<button class="button secondary" type="submit">Register app</button></form>' +
+      '<div class="action-row"><button class="button primary" type="submit">Register app</button></div></form></div></details>' +
       '</section>' +
       scopePolicySection(params.scopePolicy) +
       '<section class="section" aria-labelledby="rs-heading">' +
@@ -1070,7 +1299,11 @@ function detailCell(detail: string | null): string {
       return Object.entries(parsed as Record<string, unknown>)
         .map(
           ([key, value]) =>
-            `<span class="kv"><span class="k">${escapeHtml(key)}</span> ${escapeHtml(typeof value === 'string' ? value : JSON.stringify(value))}</span>`,
+            `<span class="kv"><span class="k">${escapeHtml(key)}</span> ${
+              key === 'org' && typeof value === 'string' && /^org_[\w-]+$/.test(value)
+                ? `<a href="/admin/orgs/${escapeHtml(value)}"><code>${escapeHtml(value)}</code></a>`
+                : escapeHtml(typeof value === 'string' ? value : JSON.stringify(value))
+            }</span>`,
         )
         .join('');
     }
@@ -1083,37 +1316,38 @@ function detailCell(detail: string | null): string {
 export function adminLogPage(
   params: AdminView & { events: AdminLogEvent[]; filter: string; limit: number },
 ): string {
-  const options = LOG_FILTERS.map(
+  const filters = LOG_FILTERS.map(
     ([value, label]) =>
-      `<option value="${value}"${value === params.filter ? ' selected' : ''}>${label}</option>`,
+      `<a class="filter" href="/admin/log${value ? `?event=${encodeURIComponent(value)}` : ''}"${value === params.filter ? ' aria-current="true"' : ''}>${escapeHtml(label)}</a>`,
   ).join('');
   const rows = params.events
     .map(
       (e) =>
         '<tr>' +
-        `<td class="nowrap">${dateTime(e.at)}</td>` +
-        `<td>${eventCell(e.event)}</td>` +
-        `<td>${escapeHtml(e.account ?? '–')}</td>` +
-        `<td class="clip">${appCell(e.clientId)}</td>` +
-        `<td class="nowrap">${escapeHtml(e.ipPrefix ?? '–')}</td>` +
-        `<td class="clip">${detailCell(e.detail)}</td>` +
+        `<td class="nowrap" data-label="Time">${dateTime(e.at)}</td>` +
+        `<td data-label="Event">${eventCell(e.event)}</td>` +
+        `<td data-label="Account">${escapeHtml(e.account ?? '–')}</td>` +
+        `<td class="clip" data-label="App">${appCell(e.clientId)}</td>` +
+        `<td class="nowrap" data-label="Network">${escapeHtml(e.ipPrefix ?? '–')}</td>` +
+        `<td class="clip" data-label="Detail">${detailCell(e.detail)}</td>` +
         '</tr>',
     )
     .join('');
   return adminPage(
     'log',
     'Security log',
-    '<form method="get" action="/admin/log" class="inline-form">' +
-      `<label class="field"><span>Show</span><select name="event">${options}</select></label>` +
-      '<button class="button secondary" type="submit">Filter</button></form>' +
-      `<p class="section-text">The latest ${String(params.limit)} events, times in UTC. Entries are kept for 90 days.</p>` +
+    `<nav class="filters" aria-label="Show">${filters}</nav>` +
+      `<p class="list-count">The latest ${String(params.events.length)} of at most ${String(params.limit)} events, times in UTC</p>` +
       (params.events.length === 0
         ? '<p class="empty">No events.</p>'
-        : '<div class="table-wrap"><table class="log"><thead><tr>' +
+        : '<div class="table-wrap"><table class="log log-cards"><thead><tr>' +
           '<th scope="col">Time</th><th scope="col">Event</th><th scope="col">Account</th>' +
           '<th scope="col">App</th><th scope="col">Network</th><th scope="col">Detail</th>' +
           `</tr></thead><tbody>${rows}</tbody></table></div>`),
     params,
+    {
+      lead: 'Sign-ins, changes to accounts and organizations, and what staff did. Kept for 90 days.',
+    },
   );
 }
 

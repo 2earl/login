@@ -33,6 +33,14 @@ import type { AuditStream } from './org-audit';
 import { MAX_KEYS, type ApiKeyInfo } from './org-api';
 import { dateValue } from './sso-upkeep';
 
+/** The organization roles a default is for, as the page names them. */
+const DEFAULT_BASE: Record<string, string> = {
+  owner: 'Owners',
+  admin: 'Admins',
+  member: 'Members',
+  auditor: 'Auditors',
+};
+
 /** Server-rendered pages for organizations (DESIGN §4.14). Every value is escaped. */
 
 const ROLE_HELP: Record<OrgRole, string> = {
@@ -610,9 +618,13 @@ export function orgAccessPage(params: {
         ),
       ].join('');
       const defaults = service.defaults.length
-        ? `<p class="note">Without anything below, ${service.defaults
-            .map((d) => `${escapeHtml(d.base)}s are ${escapeHtml(d.role)}`)
-            .join(', ')}.</p>`
+        ? '<p class="hint">Everyone starts with what their role in the organization gives; roles given here add to it.</p>' +
+          `<dl class="defaults">${service.defaults
+            .map(
+              (d) =>
+                `<div><dt>${escapeHtml(DEFAULT_BASE[d.base] ?? d.base)}</dt><dd>${escapeHtml(d.role)}</dd></div>`,
+            )
+            .join('')}</dl>`
         : '';
       const held = params.assignments.filter((a) => a.service === service.id);
       const heldRows = held
@@ -671,7 +683,7 @@ export function orgAccessPage(params: {
             '<label class="field"><span>To</span><input name="cond_to" type="time"></label>' +
             `<label class="field"><span>Time zone</span><select name="cond_tz">${ZONES.map((z) => `<option value="${z}">${z}</option>`).join('')}</select></label>` +
             '</fieldset></details>' +
-            '<button class="button secondary" type="submit">Give role</button></form>'
+            '<div class="action-row"><button class="button primary" type="submit">Give role</button></div></form>'
           : '';
       const defineForm =
         active && params.canManageRoles
@@ -690,16 +702,20 @@ export function orgAccessPage(params: {
             '</fieldset><button class="button secondary" type="submit">Create role</button></form></details>'
           : '';
       return (
-        `<section class="section" aria-labelledby="svc-${escapeHtml(service.id)}">` +
-        `<h2 id="svc-${escapeHtml(service.id)}">${escapeHtml(service.name)}</h2>` +
+        `<section class="app-section" aria-labelledby="svc-${escapeHtml(service.id)}">` +
+        `<header class="app-section-head"><h2 id="svc-${escapeHtml(service.id)}">${escapeHtml(service.name)}</h2>` +
+        `<span class="count">${String(held.length)} ${held.length === 1 ? 'role given' : 'roles given'}</span></header>` +
         defaults +
-        `<h3>Roles</h3><ul class="admin-list">${roleRows}</ul>` +
-        defineForm +
-        `<h3>Given roles</h3>` +
         (heldRows
           ? `<ul class="admin-list">${heldRows}</ul>`
-          : '<p class="empty">Nobody has been given a role here.</p>') +
-        assignForm +
+          : '<p class="empty">Nobody has been given a role here yet: everyone has what their role in the organization gives.</p>') +
+        (assignForm
+          ? `<details class="panel"><summary class="panel-summary"><span>Give a role in ${escapeHtml(service.name)}</span></summary><div class="panel-body">${assignForm}</div></details>`
+          : '') +
+        `<details class="disclosure"><summary>${escapeHtml(service.name)}’s roles and what they allow</summary>` +
+        `<ul class="admin-list">${roleRows}</ul>` +
+        defineForm +
+        '</details>' +
         '</section>'
       );
     })
@@ -744,10 +760,11 @@ export function orgAccessPage(params: {
           .join('')}</ul>`
       : '<p class="empty">No groups made here.</p>') +
     (active && params.canAssign
-      ? `<form method="post" action="${base}/access/groups" class="inline-form">` +
+      ? '<details class="panel"><summary class="panel-summary"><span>Make a group</span></summary><div class="panel-body">' +
+        `<form method="post" action="${base}/access/groups" class="inline-form">` +
         hidden({ action: 'create' }) +
         '<label class="field"><span>New group</span><input name="name" type="text" required maxlength="60" autocomplete="off"></label>' +
-        '<button class="button secondary" type="submit">Create group</button></form>'
+        '<button class="button primary" type="submit">Create group</button></form></div></details>'
       : '') +
     '</section>';
   const requestsSection = (params.requests ?? []).length
@@ -797,7 +814,8 @@ export function orgAccessPage(params: {
               .join('')}</ul>`
           : '<p class="empty">Nobody from 2earl can see your data now.</p>') +
         (active && params.canGrantSupport
-          ? `<form method="post" action="${base}/access/support" class="stack-form">` +
+          ? '<details class="panel"><summary class="panel-summary"><span>Let 2earl in</span></summary><div class="panel-body">' +
+            `<form method="post" action="${base}/access/support" class="stack-form">` +
             hidden({ action: 'grant' }) +
             `<label class="field"><span>App</span><select name="service">${(
               params.supportServices ?? []
@@ -806,7 +824,7 @@ export function orgAccessPage(params: {
               .join('')}</select></label>` +
             '<label class="field"><span>For how many hours (1 to 72)</span><input name="hours" type="number" min="1" max="72" value="24" required></label>' +
             '<label class="field"><span>What they should help with</span><input name="reason" type="text" required minlength="3" maxlength="300"></label>' +
-            '<button class="button secondary" type="submit">Let 2earl in</button></form>'
+            '<div class="action-row"><button class="button primary" type="submit">Let 2earl in</button></div></form></div></details>'
           : '') +
         '</section>';
   return page(
@@ -814,8 +832,8 @@ export function orgAccessPage(params: {
     orgHeader(org, role, 'access') +
       flash(params) +
       requestsSection +
-      `<p class="note"><a href="${base}/access/review">Access review and why someone may do something</a></p>` +
-      '<p class="section-text section-first">What your people may do in 2earl’s apps. Each person’s role in the organization gives them a starting set; here you give more, to people, groups or service accounts, for good or for a number of days. You can give only roles whose permissions you hold yourself.</p>' +
+      '<div class="page-intro"><p class="section-text">What your people may do in the 2earl apps your organization uses. Give more to people, groups or service accounts, for good or for some days; you can give only what you hold yourself.</p>' +
+      `<a class="button secondary small" href="${base}/access/review">Access review and “why can they?”</a></div>` +
       (sections ||
         '<p class="empty">This organization doesn’t use any of 2earl’s apps yet. 2earl turns an app on for an organization once the agreement is in place; then its roles appear here.</p>') +
       groupsSection +

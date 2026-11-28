@@ -178,6 +178,7 @@ test('the owner’s whole journey', async ({ page }) => {
   let clientId = '';
   await test.step('registers an app in the admin area', async () => {
     await page.goto('/admin/apps');
+    await page.getByText('Register an app', { exact: true }).click();
     await page.getByLabel('App name').fill('E2E client');
     await page.getByLabel(/Redirect URIs/).fill(APP_REDIRECT);
     await page.getByRole('button', { name: 'Register app' }).click();

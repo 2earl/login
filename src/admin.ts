@@ -11,6 +11,7 @@ import {
   adminNeedsFactorPage,
   adminOrgPage,
   adminOrgsPage,
+  adminOverviewPage,
   adminTeamPage,
   adminUsersPage,
   type AdminOrgDetail,
@@ -32,6 +33,7 @@ import {
 } from './http';
 import { deliverDeletionNotices, pendingNotices } from './deletion-notices';
 import {
+  CUSTOMER_SERVICES,
   createTeam,
   enrol,
   isCustomerService,
@@ -219,7 +221,104 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
   });
   const oauth = (c: AppContext) => authorizationServer(c.env).getOAuthApi(c.env);
 
-  app.get('/admin', (c) => c.redirect('/admin/users', 303));
+  // What needs attention, and the state of 2earl at a glance (DESIGN §4.6).
+  app.get('/admin', async (c) => {
+    const who = await staff(c);
+    if (who instanceof Response) return who;
+    const db = c.env.DB;
+    const now = deps.now();
+    const [counts, perApp, team, setup, pending, mode, policy, reports, recent] = await Promise.all(
+      [
+        db
+          .prepare(
+            `SELECT (SELECT COUNT(*) FROM users) AS users,
+                  (SELECT COUNT(*) FROM users WHERE status = 'suspended') AS suspended,
+                  (SELECT COUNT(*) FROM organizations WHERE kind = 'customer') AS customers,
+                  (SELECT COUNT(*) FROM organizations WHERE kind = 'customer' AND status = 'suspended') AS suspended_orgs,
+                  (SELECT COUNT(*) FROM organizations o WHERE o.kind = 'customer'
+                     AND NOT EXISTS (SELECT 1 FROM org_services s WHERE s.org_id = o.id)) AS unused,
+                  (SELECT COUNT(*) FROM staff) AS staff`,
+          )
+          .first<{
+            users: number;
+            suspended: number;
+            customers: number;
+            suspended_orgs: number;
+            unused: number;
+            staff: number;
+          }>(),
+        db
+          .prepare(
+            `SELECT service, SUM(status = 'active') AS active, SUM(status = 'suspended') AS suspended
+           FROM org_services GROUP BY service`,
+          )
+          .all<{ service: string; active: number; suspended: number }>(),
+        teams(db),
+        listSetupInvitations(db, now),
+        pendingNotices(db),
+        signupMode(c.env),
+        clientScopePolicy(db),
+        db
+          .prepare(
+            `SELECT COUNT(*) AS n FROM audit_events
+           WHERE event = 'authz.scope_policy_would_refuse' AND at > ?`,
+          )
+          .bind(now - 7 * 86400)
+          .first<{ n: number }>(),
+        db
+          .prepare(
+            `SELECT e.at, e.event, e.client_id, e.ip_prefix, e.detail, e.actor_user_id, u.primary_email
+           FROM audit_events e LEFT JOIN users u ON u.id = e.actor_user_id
+           ORDER BY e.at DESC, e.id LIMIT 8`,
+          )
+          .all<{
+            at: number;
+            event: string;
+            client_id: string | null;
+            ip_prefix: string | null;
+            detail: string | null;
+            actor_user_id: string | null;
+            primary_email: string | null;
+          }>(),
+      ],
+    );
+    return c.html(
+      adminOverviewPage({
+        ...flash(c, who.role),
+        users: counts?.users ?? 0,
+        suspendedUsers: counts?.suspended ?? 0,
+        customers: counts?.customers ?? 0,
+        suspendedOrgs: counts?.suspended_orgs ?? 0,
+        unusedOrgs: counts?.unused ?? 0,
+        staff: counts?.staff ?? 0,
+        apps: CUSTOMER_SERVICES.map((service) => {
+          const row = perApp.results.find((r) => r.service === service.id);
+          return {
+            service: service.id,
+            name: service.name,
+            active: row?.active ?? 0,
+            suspended: row?.suspended ?? 0,
+            team: team.find((t) => t.service === service.id)?.orgId ?? null,
+          };
+        }),
+        waitingSetups: setup.filter((i) => i.usedAt === null && i.expiresAt > now).length,
+        pendingNotices: pending.reduce((sum, p) => sum + p.count, 0),
+        signup: mode,
+        scopePolicy: policy,
+        scopeReports: reports?.n ?? 0,
+        recent: recent.results.map((row) => ({
+          at: row.at,
+          event: row.event,
+          account:
+            row.primary_email ??
+            (row.actor_user_id?.startsWith('deleted:') ? 'deleted account' : row.actor_user_id),
+          clientId: row.client_id,
+          ipPrefix: row.ip_prefix,
+          detail: row.detail,
+        })),
+      }),
+    );
+  });
 
   // ---- Users --------------------------------------------------------------------------------
 

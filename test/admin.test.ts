@@ -153,7 +153,7 @@ describe('users', () => {
     const html = await (await call(app, '/admin/users', { cookies: as(owner) })).text();
     expect(html).toContain('other@example.com');
     expect(html).toContain('Owner');
-    expect(html).toContain('Manage your own account on the account page.');
+    expect(html).toContain('its own pages</a>');
     expect(html.match(/name="action" value="suspend"/g)).toHaveLength(1);
   });
 
@@ -230,7 +230,7 @@ describe('invitations', () => {
 
   it('switches sign-up open and closed without a deploy', async () => {
     const page = await (await call(app, '/admin/invitations', { cookies: as(owner) })).text();
-    expect(page).toContain('<strong>By invitation.</strong>');
+    expect(page).toContain('chip-wait">By invitation</span>');
     expect((await signIn(app, google, { claims: OTHER })).callback.status).toBe(403);
 
     const opened = await post('/admin/invitations', { action: 'signup', mode: 'open' });
@@ -312,7 +312,7 @@ describe('apps', () => {
       .run();
     const page = await call(app, '/admin/apps', { cookies: { '__Host-session': owner } });
     const html = await page.text();
-    expect(html).toContain('Reporting:');
+    expect(html).toContain('Reporting</');
     expect(html).toContain('https://stranger.example/c.json');
     const switched = await post('/admin/apps', { action: 'scope_policy', mode: 'enforce' });
     expect(switched.headers.get('Location')).toBe('/admin/apps?done=scope_policy_enforce');
@@ -408,7 +408,7 @@ describe('organizations in /admin (DESIGN §4.14)', () => {
 
     const list = await (await call(app, '/admin/orgs', { cookies: as(owner) })).text();
     expect(list).toContain('Other’s team');
-    expect(list).toContain('owners: other@example.com');
+    expect(list).toContain('Owners: other@example.com');
 
     expect((await post('/admin/orgs', { action: 'suspend', org: orgId })).status).toBe(303);
     expect(await count('organizations', "status = 'suspended'")).toBe(1);

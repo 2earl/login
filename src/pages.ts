@@ -8,7 +8,17 @@ import { ASSET_URLS } from './assets.generated';
 import type { SignupMode } from './settings';
 import type { DeviceSession } from './sessions';
 import type { Identity } from './users';
-import { NAV, isShellPath, navFor, shellContext, type ShellContext } from './shell';
+import {
+  ADMIN_NAV,
+  NAV,
+  adminNavFor,
+  isShellPath,
+  navFor,
+  shellContext,
+  type AdminNavKey,
+  type ShellContext,
+} from './shell';
+import { STAFF_LABEL, staffCan, type StaffRole } from './staff';
 import { languageSwitcher } from './i18n';
 import { organizationsSection, type SetupOffer } from './org-pages';
 import type { OrgSummary, OwnershipPlan } from './orgs';
@@ -111,17 +121,24 @@ export function page(
 function appShell(shell: ShellContext, main: string): string {
   const { viewer, path } = shell;
   const active = navFor(path);
-  const links = NAV.filter((item) => !item.staffOnly || viewer.staff !== null)
-    .map(
-      (item) =>
-        `<a class="nav-link${item.staffOnly ? ' nav-admin' : ''}" href="${item.href}"${item.key === active ? ' aria-current="page"' : ''}>${escapeHtml(item.label)}</a>`,
-    )
-    .join('');
+  const links =
+    active === 'admin' && viewer.staff !== null
+      ? adminLinks(path, viewer.staff)
+      : NAV.filter((item) => !item.staffOnly || viewer.staff !== null)
+          .map(
+            (item) =>
+              `<a class="nav-link${item.staffOnly ? ' nav-admin' : ''}" href="${item.href}"${item.key === active ? ' aria-current="page"' : ''}>${escapeHtml(item.label)}</a>`,
+          )
+          .join('');
+  const label =
+    active === 'admin'
+      ? (ADMIN_NAV.find((item) => item.key === adminNavFor(path))?.label ?? 'Admin')
+      : (NAV.find((item) => item.key === active)?.label ?? 'Menu');
   const who = viewer.name ?? viewer.email ?? 'Your account';
   return (
     '<body class="app-body"><div class="shell">' +
     '<header class="topbar">' +
-    `<a class="brand" href="/account">${MARK}<span class="brand-name">2earl</span><span class="brand-sub">Account</span></a>` +
+    `<a class="brand" href="${active === 'admin' ? '/admin' : '/account'}">${MARK}<span class="brand-name">2earl</span><span class="brand-sub">${active === 'admin' ? 'Admin' : 'Account'}</span></a>` +
     '<details class="account-menu">' +
     `<summary><span class="avatar" aria-hidden="true">${escapeHtml(initial(viewer.name, viewer.email))}</span><span class="account-menu-name"${(viewer.name ?? viewer.email) ? ' translate="no"' : ''}>${escapeHtml(who)}</span></summary>` +
     '<div class="account-menu-panel">' +
@@ -130,14 +147,39 @@ function appShell(shell: ShellContext, main: string): string {
     '</div></details>' +
     '</header>' +
     `<div class="app-frame${active === 'admin' ? ' app-frame-wide' : ''}">` +
-    `<nav class="side-nav" aria-label="Account">${links}</nav>` +
-    `<details class="nav-mobile"><summary>${escapeHtml(NAV.find((item) => item.key === active)?.label ?? 'Menu')}</summary>` +
-    `<nav class="nav-mobile-links" aria-label="Account">${links}</nav></details>` +
+    `<nav class="side-nav" aria-label="${active === 'admin' ? 'Admin' : 'Account'}">${links}</nav>` +
+    `<details class="nav-mobile"><summary>${escapeHtml(label)}</summary>` +
+    `<nav class="nav-mobile-links" aria-label="${active === 'admin' ? 'Admin' : 'Account'}">${links}</nav></details>` +
     `<main class="app-main" id="main">${main}</main>` +
     '</div>' +
     legalLinks() +
     '</div></body>'
   );
+}
+
+/** The admin area's navigation: grouped, only what the viewer's staff role opens (§4.29). */
+function adminLinks(path: string, role: StaffRole): string {
+  const current = adminNavFor(path);
+  const allowed: Record<AdminNavKey, (r: StaffRole) => boolean> = {
+    overview: staffCan.view,
+    users: staffCan.view,
+    team: staffCan.manageStaff,
+    orgs: staffCan.view,
+    invitations: staffCan.manageSignUp,
+    apps: staffCan.manageApps,
+    log: staffCan.view,
+  };
+  let group = '';
+  let html = '<a class="nav-link nav-back" href="/account">Your account</a>';
+  for (const item of ADMIN_NAV) {
+    if (!allowed[item.key](role)) continue;
+    if (item.group !== group) {
+      group = item.group;
+      if (group) html += `<p class="nav-group">${escapeHtml(group)}</p>`;
+    }
+    html += `<a class="nav-link" href="${item.href}"${item.key === current ? ' aria-current="page"' : ''}>${escapeHtml(item.label)}</a>`;
+  }
+  return html + `<p class="nav-role">You are <strong>${escapeHtml(STAFF_LABEL[role])}</strong></p>`;
 }
 
 /** Hidden return_to, so each way of signing in comes back to where the user was going. */
