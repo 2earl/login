@@ -106,3 +106,73 @@ describe('KycDirectory.profiles', () => {
     expect(await dir().profiles([])).toEqual([]);
   });
 });
+
+describe('KycDirectory.searchOrganizations', () => {
+  beforeEach(resetDatabase);
+
+  async function org(
+    id: string,
+    name: string,
+    members: [string, 'owner' | 'admin' | 'member'][],
+    opts: { status?: string; kind?: 'customer' | 'internal' } = {},
+  ) {
+    const kind = opts.kind ?? 'customer';
+    await env.DB.prepare(
+      `INSERT INTO organizations (id, name, status, kind, internal_service, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 100, 100)`,
+    )
+      .bind(id, name, opts.status ?? 'active', kind, kind === 'internal' ? 'kyc' : null)
+      .run();
+    for (const [userId, role] of members)
+      await env.DB.prepare(
+        'INSERT INTO org_members (org_id, user_id, role, joined_at) VALUES (?, ?, ?, 0)',
+      )
+        .bind(id, userId, role)
+        .run();
+  }
+
+  it('finds customer organizations by name, ID or an owner address, with owners and size', async () => {
+    await user('o1', 'owner@bank.example', { name: 'Olga' });
+    await user('a1', 'admin@bank.example');
+    await user('o2', 'boss@leasing.example');
+    await org('org_bankAAAAAAAA', 'Örnek Bank', [
+      ['o1', 'owner'],
+      ['a1', 'admin'],
+    ]);
+    await org('org_leaseBBBBBBB', 'Leasing Co', [['o2', 'owner']]);
+    expect(await dir().searchOrganizations('bank')).toEqual([
+      {
+        orgId: 'org_bankAAAAAAAA',
+        name: 'Örnek Bank',
+        createdAt: 100,
+        members: 2,
+        owners: ['owner@bank.example'],
+      },
+    ]);
+    expect((await dir().searchOrganizations('org_leaseBBBBBBB')).map((o) => o.name)).toEqual([
+      'Leasing Co',
+    ]);
+    expect((await dir().searchOrganizations('boss@')).map((o) => o.orgId)).toEqual([
+      'org_leaseBBBBBBB',
+    ]);
+    // An admin's address does not find the organization; only owners' do.
+    expect(await dir().searchOrganizations('admin@bank')).toEqual([]);
+  });
+
+  it('leaves out suspended organizations, app teams, short queries and wildcards', async () => {
+    await org('org_goneCCCCCCCC', 'Gone Bank', [], { status: 'suspended' });
+    await org('org_teamDDDDDDDD', 'KYC team', [], { kind: 'internal' });
+    expect(await dir().searchOrganizations('Gone')).toEqual([]);
+    expect(await dir().searchOrganizations('KYC team')).toEqual([]);
+    expect(await dir().searchOrganizations('G')).toEqual([]);
+    expect(await dir().searchOrganizations('%%')).toEqual([]);
+  });
+
+  it('returns at most ten, by name', async () => {
+    for (let i = 0; i < 12; i++)
+      await org(`org_many${String(i).padStart(8, '0')}`, `Many ${String(i).padStart(2, '0')}`, []);
+    const found = await dir().searchOrganizations('many');
+    expect(found.length).toBe(10);
+    expect(found[0]?.name).toBe('Many 00');
+  });
+});
