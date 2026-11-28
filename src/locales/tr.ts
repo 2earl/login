@@ -2468,5 +2468,56 @@ export const tr: Catalog = {
     'Turn on {0}': '{0} uygulamasını aç',
     'Make a group': 'Grup oluştur',
     '{0} open invitation': '{0} açık davet',
+    // The dashboard layout (2EARL_THEME) and the account overview's security checkup.
+    'Skip to content': 'İçeriğe geç',
+    Breadcrumb: 'Konum',
+    'Account menu': 'Hesap menüsü',
+    'Your account needs a second factor': 'Hesabınızın ikinci doğrulama adımına ihtiyacı var',
+    'Your account is well protected': 'Hesabınız iyi korunuyor',
+    'One thing would make your account safer': 'Hesabınızı daha güvenli yapacak bir şey var',
+    '{0} things would make your account safer': 'Hesabınızı daha güvenli yapacak {0} şey var',
+    'Security checkup: what protects your 2earl account, and what’s left to do.':
+      'Güvenlik kontrolü: 2earl hesabınızı neyin koruduğu ve geriye ne kaldığı.',
+    'Someone who gets into your Google account or email could get into 2earl. A passkey stops them.':
+      'Google hesabınıza ya da e-postanıza giren biri 2earl’a da girebilir. Bir geçiş anahtarı bunu engeller.',
+    'It can’t be phished, and it signs you in in one step.':
+      'Oltalama ile ele geçirilemez ve sizi tek adımda giriş yaptırır.',
+    'No recovery codes left': 'Kurtarma kodu kalmadı',
+    'Few recovery codes left': 'Az kurtarma kodu kaldı',
+    'They get you in if you lose your passkey or phone. Create a new set and keep it safe.':
+      'Geçiş anahtarınızı ya da telefonunuzu kaybederseniz sizi içeri alırlar. Yeni bir set oluşturun ve güvenle saklayın.',
+    'Recovery codes ready': 'Kurtarma kodları hazır',
+    'Passkey added': 'Geçiş anahtarı eklendi',
+    'Signed in on another device': 'Başka bir cihazda oturum açık',
+    'Signed in on {0} other devices': '{0} başka cihazda oturum açık',
+    'Check that you know each one, and sign out the ones you don’t use.':
+      'Her birini tanıdığınızdan emin olun ve kullanmadıklarınızın oturumunu kapatın.',
+    'Add a second way to sign in': 'İkinci bir giriş yolu ekleyin',
+    'If you lose access to it, another way keeps your account reachable.':
+      'Ona erişiminizi kaybederseniz, başka bir yol hesabınızı erişilebilir tutar.',
+    'Add one': 'Ekle',
+    '{0} signed in': '{0} oturum açık',
+    'All organizations': 'Tüm kurumlar',
+    'Member since {0} · Signs in with {1}': '{0} tarihinden beri üye · Giriş yöntemi: {1}',
+    'How you get into your account, and what stops anyone else from doing so.':
+      'Hesabınıza nasıl girdiğiniz ve başkalarının girmesini neyin engellediği.',
+    '{0} way': '{0} yol',
+    '{0} ways': '{0} yol',
+    On: 'Açık',
+    'None yet': 'Henüz yok',
+    '{0} added': '{0} eklendi',
+    '{0} of 10 left': '10 koddan {0} kaldı',
+    'No apps are connected': 'Bağlı uygulama yok',
+    'When you allow an app to act for you, it appears here and you can disconnect it at any time.':
+      'Bir uygulamanın sizin adınıza işlem yapmasına izin verdiğinizde burada görünür ve bağlantısını istediğiniz zaman kesebilirsiniz.',
+    'Delete the organization': 'Kurumu sil',
+    'What you’ll set': 'Ayarlayacaklarınız',
+    'You’re not in an organization yet': 'Henüz bir kurumda değilsiniz',
+    'Signed in as <0>{0}</0>': 'Oturum açan: <0>{0}</0>',
+    'Not you? Sign out': 'Siz değil misiniz? Oturumu kapatın',
+    'Create one, or invite someone to set one up from the admin pages.':
+      'Bir tane oluşturun ya da yönetim sayfalarından birini kurum kurmaya davet edin.',
+    'Accept an invitation someone sends you. Organizations are set up by invitation from 2earl.':
+      'Size gönderilen bir daveti kabul edin. Kurumlar 2earl’ün davetiyle kurulur.',
   },
 };

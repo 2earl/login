@@ -28,7 +28,14 @@ import { clientScopePolicy, refusedScopes } from './authz/client-policy';
 import { hmacHex, pkceChallenge, timingSafeEqual } from './crypto';
 import { GoogleSignInError, buildGoogleAuthUrl, exchangeCode, verifyGoogleIdToken } from './google';
 import { LOGIN_TX_TTL_SECONDS, consumeLoginTx, createLoginTx } from './login-tx';
-import { isStepUpFresh, listFactors, listPasskeys, mfaGate, type MfaGate } from './mfa';
+import {
+  isStepUpFresh,
+  listFactors,
+  listPasskeys,
+  mfaGate,
+  remainingRecoveryCodes,
+  type MfaGate,
+} from './mfa';
 import { mfaHtml, registerMfaRoutes } from './mfa-routes';
 import { registerAdminRoutes } from './admin';
 import {
@@ -80,7 +87,7 @@ import {
 } from './http';
 import { safeReturnTo } from './return-to';
 import { CONSENT_CSP, applySecurityHeaders } from './security-headers';
-import { deleteSession, getSession, type Session } from './sessions';
+import { deleteSession, getSession, listSessions, type Session } from './sessions';
 import { registerEmailRoutes, sendCode } from './email-routes';
 import { registerMethodRoutes } from './method-routes';
 import { registerManagedRoutes } from './managed-routes';
@@ -737,6 +744,16 @@ export function createApp(deps: Deps): Hono<AppEnv> {
         isOwner: await isOwnerUser(c.env, session.user.id),
         methods: await listIdentities(c.env, session.user.id),
         orgs: await membershipsOf(c.env.DB, session.user.id),
+        devices: (
+          await listSessions(
+            c.env.DB,
+            c.env.SESSION_PEPPER,
+            deps.now(),
+            session.user.id,
+            session.idHash,
+          )
+        ).length,
+        recoveryRemaining: await remainingRecoveryCodes(c.env.DB, session.user.id),
         managedBy: session.user.managedBy
           ? ((await managerOf(c.env.DB, session.user.id))?.name ?? null)
           : null,
@@ -1185,6 +1202,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
           ? null
           : { value: orgParam, name: orgName, mac: await orgMac(c.env, consent.handle, orgParam) },
       clientName: details.clientName,
+      account: session.user.primaryEmail ?? session.user.displayName ?? null,
       clientDomain: details.clientDomain ?? null,
       trusted: Boolean(trusted),
       redirectHost: details.redirectHost,

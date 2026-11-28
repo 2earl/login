@@ -2819,3 +2819,1066 @@ details.panel[open] > .panel-summary::before {
 .section > :last-child {
   margin-bottom: 0;
 }
+
+/* ==== 2earl dashboard layout for login (2EARL_THEME "Dashboard layout") =====================
+ * The last layer: the rail, the top bar, cards with a head, tiles, the security checkup, empty
+ * states. Built only from the theme's tokens. */
+
+:root {
+  --info-tint: #e7eff8;
+  --radius-lg: 0.75rem;
+  --rail: 16rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --info-tint: #1d2733;
+  }
+}
+
+.icon {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex: none;
+}
+
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -4rem;
+  z-index: 50;
+  padding: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.skip-link:focus {
+  top: 1rem;
+}
+
+/* ---- Shell: rail + main column -------------------------------------------------------------- */
+
+.dash {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: calc(100dvh - 0.375rem);
+}
+
+.rail {
+  display: none;
+}
+
+.dash-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dash .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-height: 3.5rem;
+  padding: 0.5rem clamp(1rem, 4vw, 2.5rem);
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--rule);
+}
+
+.topbar-brand .brand svg {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  color: var(--muted);
+  font: 500 0.9375rem/1.4 var(--display);
+}
+
+.crumbs a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.crumbs a:hover {
+  color: var(--fg);
+}
+
+.crumbs [aria-current] {
+  overflow: hidden;
+  color: var(--fg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crumb-sep {
+  color: var(--field);
+}
+
+.dash .account-menu {
+  margin-left: auto;
+}
+
+.account-menu-panel a,
+.account-menu-panel button {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.account-menu-panel .icon {
+  color: var(--muted);
+}
+
+.dash main.app-main {
+  width: 100%;
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 2rem clamp(1rem, 4vw, 2.5rem) 3rem;
+  flex: 1;
+}
+
+.dash main.app-main-wide {
+  max-width: 76rem;
+}
+
+.dash .legal {
+  width: 100%;
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 1.25rem clamp(1rem, 4vw, 2.5rem) 2rem;
+}
+
+/* Navigation links: an icon and a word; the current one in brand tint. */
+.dash .nav-link {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+  box-shadow: none;
+  color: var(--muted);
+  font: 500 0.9375rem/1.3 var(--display);
+}
+
+.dash .nav-link .icon {
+  color: var(--muted);
+}
+
+.dash .nav-link:hover {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+.dash .nav-link[aria-current='page'] {
+  background: var(--brand-tint);
+  box-shadow: none;
+  color: var(--link);
+}
+
+.dash .nav-link[aria-current='page'] .icon {
+  color: var(--link);
+}
+
+.dash .nav-link[aria-current='page']::before {
+  content: none;
+}
+
+.dash .nav-group {
+  margin: 1.25rem 0 0.375rem;
+  padding: 0 0.75rem;
+  color: var(--muted);
+  font: 600 0.6875rem/1.4 var(--body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.rail-switch {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--fg);
+  font: 500 0.9375rem/1.3 var(--display);
+  text-decoration: none;
+}
+
+.rail-switch:hover {
+  border-color: var(--field);
+  text-decoration: none;
+}
+
+.rail-foot .nav-role {
+  margin: 0.75rem 0.75rem 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+@media (min-width: 64rem) {
+  .dash {
+    grid-template-columns: var(--rail) minmax(0, 1fr);
+  }
+
+  .rail {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    height: 100dvh;
+    padding: 1.25rem 1rem 1.25rem;
+    overflow-y: auto;
+    background: var(--surface);
+    border-right: 1px solid var(--rule);
+  }
+
+  .rail .brand {
+    padding: 0 0.5rem;
+  }
+
+  .rail .brand svg {
+    width: 1.875rem;
+    height: 1.875rem;
+  }
+
+  .rail .side-nav {
+    position: static;
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+  }
+
+  .rail-foot {
+    margin-top: auto;
+  }
+
+  .topbar-brand,
+  .dash .nav-mobile {
+    display: none;
+  }
+}
+
+@media (max-width: 63.99rem) {
+  .dash .nav-mobile {
+    display: block;
+    position: sticky;
+    top: 3.5rem;
+    z-index: 15;
+    margin: 0;
+    padding: 0.5rem clamp(1rem, 4vw, 2.5rem);
+    background: var(--bg);
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .dash .nav-mobile summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--target, 2.75rem);
+    padding: 0.5rem 0.875rem;
+    border: 1px solid var(--rule);
+    border-radius: 0.625rem;
+    background: var(--surface);
+    font: 500 1rem/1.4 var(--display);
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .dash .nav-mobile-links {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    padding: 0.5rem 0 0.25rem;
+  }
+
+  .dash .nav-mobile-links .rail-switch {
+    margin-top: 0.5rem;
+  }
+
+  .crumbs {
+    display: none;
+  }
+
+  .dash main.app-main {
+    padding-top: 1.5rem;
+  }
+}
+
+@media (max-width: 40rem) {
+  .dash .account-menu-name {
+    display: none;
+  }
+}
+
+/* ---- Cards with a head ----------------------------------------------------------------------- */
+
+.card {
+  margin: 0 0 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+}
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.875rem;
+  padding: 1.125rem 1.25rem;
+}
+
+.card-head > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.card-head h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin: 0;
+  font-size: 1.0625rem;
+}
+
+.card-head .section-text {
+  margin: 0.25rem 0 0;
+  max-width: 62ch;
+  font-size: 0.9375rem;
+}
+
+.card-head > .chip,
+.card-head > form,
+.card-head > .button,
+.card-head > .card-link {
+  flex: none;
+  margin: 0;
+}
+
+.card-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.625rem;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.card-link {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.card-head + .card-body {
+  border-top: 1px solid var(--rule);
+}
+
+.card-body {
+  padding: 0 1.25rem;
+}
+
+.card-body > .empty-state,
+.card-body > .add-passkey,
+.card-body > .activity,
+.card-body > p {
+  padding-block: 1rem;
+}
+
+.card-body > .add-passkey {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.card-body > .apps + .add-passkey {
+  border-top: 1px solid var(--rule);
+}
+
+.card-body > .add-passkey .field {
+  flex: 1 1 14rem;
+  max-width: 22rem;
+  margin: 0;
+}
+
+.card-body > .add-passkey .field-status {
+  flex-basis: 100%;
+  margin: 0;
+  min-height: 0;
+}
+
+/* Lists inside a card reach its edges; the card draws the frame. */
+.card .apps,
+.card .methods,
+.card .people,
+.card-list {
+  margin: 0 -1.25rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.card > .card-list {
+  margin: 0;
+  border-top: 1px solid var(--rule);
+}
+
+.card .app,
+.card .methods li {
+  padding: 0.875rem 1.25rem;
+}
+
+.card .people > li:first-child > .org-row,
+.card .people > li:last-child > .org-row {
+  border-radius: 0;
+}
+
+.card .people > li:last-child > .org-row {
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+.card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.875rem 1.25rem;
+  border-top: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+.card-foot form {
+  margin: 0;
+}
+
+.card-foot .note {
+  margin: 0;
+}
+
+.danger-zone {
+  border-color: color-mix(in srgb, var(--alert) 35%, var(--rule));
+}
+
+.danger-zone .card-icon {
+  background: var(--alert-tint);
+  color: var(--alert);
+}
+
+.app-main .group-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 2.25rem 0 0.25rem;
+  padding: 0;
+  border: 0;
+  font-size: 1.25rem;
+}
+
+.group-title + .lede {
+  margin-bottom: 1.25rem;
+  font-size: 1rem;
+}
+
+/* Rows with an icon at the start. */
+.row-icon,
+.method-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.625rem;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.method-icon svg:not(.icon) {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.card .methods li {
+  align-items: center;
+}
+
+.device-row,
+.card .app {
+  align-items: center;
+}
+
+.card .app .app-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.card .app .avatar {
+  flex: none;
+}
+
+/* ---- Empty states ---------------------------------------------------------------------------- */
+
+.empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 0.375rem;
+  padding: 2rem 1rem;
+  text-align: center;
+}
+
+.empty-icon {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  margin-bottom: 0.375rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.empty-icon .icon {
+  width: 1.375rem;
+  height: 1.375rem;
+}
+
+.empty-title {
+  margin: 0;
+  font: 500 1.0625rem/1.4 var(--display);
+}
+
+.empty-text {
+  max-width: 44ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.empty-state .button {
+  margin-top: 0.75rem;
+}
+
+/* ---- Account overview ------------------------------------------------------------------------ */
+
+.app-main .identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.25rem;
+  margin-bottom: 1.75rem;
+}
+
+.identity-main {
+  flex: 1;
+  min-width: 12rem;
+}
+
+.identity-main h1 {
+  margin: 0;
+}
+
+.identity-email {
+  margin: 0.125rem 0 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.checkup {
+  overflow: hidden;
+}
+
+.checkup-head {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.25rem;
+}
+
+.checkup-head h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.checkup-head .section-text {
+  margin: 0.25rem 0 0;
+  font-size: 0.9375rem;
+}
+
+.checkup-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 999px;
+}
+
+.checkup-mark .icon {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.checkup-good .checkup-mark {
+  background: var(--good-tint);
+  color: var(--good);
+}
+
+.checkup-wait .checkup-mark {
+  background: var(--wait-tint);
+  color: var(--wait);
+}
+
+.checkup-alert {
+  border-color: color-mix(in srgb, var(--alert) 40%, var(--rule));
+}
+
+.checkup-alert .checkup-mark {
+  background: var(--alert-tint);
+  color: var(--alert);
+}
+
+.advice,
+.done-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.advice-row {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 0.875rem 1.25rem;
+  border-top: 1px solid var(--rule);
+}
+
+.advice-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+}
+
+.advice-alert .advice-icon {
+  background: var(--alert-tint);
+  color: var(--alert);
+}
+
+.advice-wait .advice-icon {
+  background: var(--wait-tint);
+  color: var(--wait);
+}
+
+.advice-info .advice-icon {
+  background: var(--info-tint);
+  color: var(--info);
+}
+
+.advice-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.advice-text span {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.advice-row .button {
+  flex: none;
+}
+
+.done-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  padding: 0.875rem 1.25rem;
+  border-top: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
+}
+
+.done-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.done-list .icon {
+  color: var(--good);
+}
+
+@media (max-width: 40rem) {
+  .advice-row {
+    flex-wrap: wrap;
+  }
+
+  .advice-row .button {
+    margin-left: 2.875rem;
+  }
+}
+
+/* Tiles: each a link to where the thing is changed. */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
+  gap: 0.875rem;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.tile-link {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  height: 100%;
+  padding: 1rem 1.125rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--fg);
+  text-decoration: none;
+  transition: border-color 0.15s;
+}
+
+.tile-link:hover {
+  border-color: var(--field);
+  text-decoration: none;
+}
+
+.tile-icon {
+  display: grid;
+  place-items: center;
+  grid-row: 1 / span 2;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 0.625rem;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.tile-label {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.tile-value {
+  font: 500 1.125rem/1.3 var(--display);
+}
+
+.tile-value.glance-alert {
+  color: var(--alert);
+}
+
+.tile-action {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  grid-column: 1 / -1;
+  margin-top: 0.5rem;
+  color: var(--link);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.tile-action .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+/* ---- Fixes ----------------------------------------------------------------------------------- */
+
+/* Checkboxes inside a field group are checkboxes, not text boxes. */
+.field input[type='checkbox'],
+.field input[type='radio'] {
+  width: 1.125rem;
+  min-height: 0;
+  height: 1.125rem;
+  padding: 0;
+  margin: 0.15rem 0 0;
+  border-radius: 0.25rem;
+}
+
+fieldset.field {
+  margin: 0 0 1rem;
+  padding: 0.875rem 1rem 0.375rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.625rem;
+}
+
+fieldset.field legend {
+  padding: 0 0.375rem;
+  color: var(--fg);
+  font-weight: 600;
+}
+
+fieldset.field .confirm {
+  margin: 0 0 0.625rem;
+  accent-color: var(--vermilion);
+}
+
+fieldset.field .confirm input {
+  accent-color: var(--vermilion);
+}
+
+.section-text,
+.lede {
+  max-width: 70ch;
+}
+
+/* The overview's tiles replace the old glance rows. */
+.tiles .glance-row {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+
+.tiles .glance-row + .glance-row {
+  border: 0;
+}
+
+/* The rail's surface runs the full height of the page. */
+@media (min-width: 64rem) {
+  .dash {
+    background: linear-gradient(
+      to right,
+      var(--surface) calc(var(--rail) - 1px),
+      var(--rule) calc(var(--rail) - 1px) var(--rail),
+      transparent var(--rail)
+    );
+  }
+}
+
+/* "Recommended" is a note, not a status. */
+.card-head .tag {
+  background: var(--brand-tint);
+  color: var(--link);
+}
+
+@media (max-width: 40rem) {
+  .advice-text {
+    flex-basis: calc(100% - 3rem);
+  }
+
+  .checkup-head {
+    align-items: flex-start;
+  }
+
+  .app-main .identity .button {
+    order: 3;
+  }
+}
+
+/* ---- Organization and admin pages: each section is a card ------------------------------------ */
+
+.org-head ~ .section,
+.org-head ~ form > .section,
+.page-head ~ .section {
+  margin: 0 0 1.25rem;
+  padding: 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+}
+
+.org-head ~ .section h2,
+.page-head ~ .section h2 {
+  font-size: 1.0625rem;
+}
+
+.org-head ~ .section > h2:first-child,
+.page-head ~ .section > h2:first-child {
+  margin-top: 0;
+}
+
+.org-head ~ .section .admin-list,
+.page-head ~ .section .admin-list {
+  margin: 0.75rem -1.25rem -1.25rem;
+}
+
+.org-head ~ .section .admin-row,
+.page-head ~ .section .admin-row {
+  padding-inline: 1.25rem;
+}
+
+.org-head ~ .section.danger-zone,
+.page-head ~ .section.danger-zone {
+  border-color: color-mix(in srgb, var(--alert) 35%, var(--rule));
+}
+
+/* Cards that sit inside a section's card keep a lighter edge. */
+.section .card,
+.section .app-section {
+  box-shadow: none;
+}
+
+/* The organization's head: its letter, its name, your role; tabs with icons. */
+.org-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.org-avatar {
+  width: 2.5rem;
+  height: 2.5rem;
+  font: 600 1.125rem/1 var(--display);
+}
+
+.dash .tabs {
+  flex-wrap: nowrap;
+  gap: 0.25rem;
+  margin-bottom: 1.5rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.dash .tabs a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: none;
+  padding: 0.625rem 0.75rem;
+  border-bottom-width: 2px;
+  white-space: nowrap;
+}
+
+.dash .tabs a .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.dash .tabs a[aria-current='page'] .icon {
+  color: var(--vermilion);
+}
+
+/* ---- Consent: the app and 2earl side by side, and who is allowing it ------------------------- */
+
+.consent-pair {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0 0 1.25rem;
+}
+
+.consent-app {
+  width: 3rem;
+  height: 3rem;
+  font: 600 1.375rem/1 var(--display);
+}
+
+.consent-link {
+  color: var(--field);
+}
+
+.consent-mark svg {
+  display: block;
+  width: 3rem;
+  height: 3rem;
+}
+
+.consent-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1.25rem;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.625rem;
+  background: var(--surface);
+  font-size: 0.9375rem;
+}
+
+.consent-account .icon {
+  color: var(--muted);
+}
+
+.consent-account form {
+  margin: 0 0 0 auto;
+}
+
+.dash .side-nav .nav-link {
+  width: 100%;
+}
+
+/* A list inside a section's card reaches the card's edges instead of drawing a second card. */
+.org-head ~ .section .people,
+.page-head ~ .section .people,
+.org-head ~ .section .apps,
+.page-head ~ .section .apps {
+  margin: 0.75rem -1.25rem -1.25rem;
+  border: 0;
+  border-top: 1px solid var(--rule);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  background: transparent;
+}
+
+.org-head ~ .section .people > li:last-child > .org-row {
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+/* On a phone the card's text takes the whole width; the status stays beside the title. */
+@media (max-width: 40rem) {
+  .card-head .card-icon {
+    display: none;
+  }
+
+  .card-head {
+    flex-wrap: wrap;
+    padding: 1rem;
+  }
+
+  .card-body {
+    padding: 0 1rem;
+  }
+
+  .card .apps,
+  .card .methods,
+  .card .people {
+    margin: 0 -1rem;
+  }
+
+  .card .app,
+  .card .methods li,
+  .card-foot {
+    padding-inline: 1rem;
+  }
+
+  .org-head ~ .section,
+  .page-head ~ .section {
+    padding: 1rem;
+  }
+
+  .org-head ~ .section .people,
+  .page-head ~ .section .people,
+  .org-head ~ .section .apps,
+  .page-head ~ .section .apps,
+  .org-head ~ .section .admin-list,
+  .page-head ~ .section .admin-list {
+    margin-inline: -1rem;
+  }
+}
