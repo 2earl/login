@@ -27,7 +27,10 @@ const defaultProvider = platform === 'apple' ? 'apple' : 'google';
 // browser can't save to that provider (Apple away from Apple devices, Google from Safari on a
 // Mac). iOS asks its own question (iCloud Keychain, or Google if it's turned on in Settings).
 function whereFor(provider) {
-  if (provider === 'apple') return platform === 'apple' ? 'here' : 'phone';
+  // Chrome on a Mac saves to Google Password Manager unless its own settings say otherwise, and
+  // a site can't change that: an Apple passkey is made on the iPhone and syncs to the Mac.
+  if (provider === 'apple')
+    return platform === 'apple' && !(isChromium && !isIOS) ? 'here' : 'phone';
   if (provider === 'google') {
     if (isIOS) return null;
     return platform === 'apple' && !isChromium ? 'phone' : 'here';
@@ -72,14 +75,29 @@ const WORDS = {
     'The passkey request didn’t work. Try again.':
       'Geçiş anahtarı isteği çalışmadı. Yeniden deneyin.',
     'This browser can’t use passkeys.': 'Bu tarayıcı geçiş anahtarlarını kullanamıyor.',
+    'Add an Apple passkey with your iPhone': 'iPhone’unuzla Apple geçiş anahtarı ekle',
+    'Add a Google passkey with an Android phone': 'Android telefonla Google geçiş anahtarı ekle',
+    'Google Password Manager already has your 2earl passkey. One there is enough.':
+      'Google Şifre Yöneticisi’nde 2earl geçiş anahtarınız zaten var. Orada bir tane yeterli.',
+    'iCloud Keychain already has your 2earl passkey. One there is enough.':
+      'iCloud Anahtar Zinciri’nde 2earl geçiş anahtarınız zaten var. Orada bir tane yeterli.',
   },
 };
 const t = (text) => WORDS[document.documentElement.lang]?.[text] ?? text;
 
-function explain(error) {
+function explain(error, button) {
   if (error?.name === 'NotAllowedError')
     return t('The passkey request was cancelled or timed out.');
-  if (error?.name === 'InvalidStateError') return t('This passkey is already on your account.');
+  if (error?.name === 'InvalidStateError') {
+    // The password manager asked for already holds this account's passkey.
+    if (button?.dataset.provider === 'google') {
+      return t('Google Password Manager already has your 2earl passkey. One there is enough.');
+    }
+    if (button?.dataset.provider === 'apple') {
+      return t('iCloud Keychain already has your 2earl passkey. One there is enough.');
+    }
+    return t('This passkey is already on your account.');
+  }
   if (error?.name === 'SecurityError') return t('This browser refused the passkey request.');
   if (error?.name === 'NotSupportedError') return t('This browser can’t use a passkey here.');
   // The browser's own wording is for developers; our server's messages are written for people.
@@ -108,7 +126,7 @@ function wire(button, run, onFailure) {
       // An attempt nobody clicked for says nothing when the browser declines it: Safari allows
       // one request without a click per page, and a closed window needs no explaining either.
       if (status && !(quiet && error?.name === 'NotAllowedError')) {
-        status.textContent = explain(error);
+        status.textContent = explain(error, button);
       }
       onFailure?.(error);
     } finally {
@@ -282,6 +300,18 @@ for (const choices of document.querySelectorAll('[data-passkey-choices]')) {
     first.classList.replace('secondary', 'primary');
     second.classList.replace('primary', 'secondary');
   }
+}
+// Where the browser can't save that kind here, the button says the phone makes it.
+const PHONE_LABELS = {
+  apple: 'Add an Apple passkey with your iPhone',
+  google: 'Add a Google passkey with an Android phone',
+};
+for (const button of document.querySelectorAll('[data-passkey="register"][data-provider]')) {
+  const label = PHONE_LABELS[button.dataset.provider];
+  if (label && whereFor(button.dataset.provider) === 'phone') button.textContent = t(label);
+}
+if (platform === 'apple' && isChromium && !isIOS) {
+  for (const note of document.querySelectorAll('[data-chrome-mac-note]')) note.hidden = false;
 }
 for (const button of document.querySelectorAll('[data-passkey="register"]')) wire(button, register);
 for (const button of document.querySelectorAll('[data-passkey="sign-in"]')) {

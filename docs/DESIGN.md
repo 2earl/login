@@ -301,7 +301,11 @@ whether the user passed 2-step verification, so we cannot rely on Google for thi
   *a security key or another password manager*. A request for one provider puts only that
   provider's passkeys in `excludeCredentials` (Chrome refuses any new passkey once it holds an
   excluded one), and asks for this device (`client-device`) or a phone by QR code (`hybrid`)
-  when this browser can't save to that provider. The provider is read from the AAGUID at
+  when this browser can't save to that provider (Chrome on a Mac included: it saves to Google
+  Password Manager unless its own settings say otherwise, so the Apple passkey is made on the
+  iPhone and syncs to the Mac). A Google request also excludes passkeys without a provider:
+  almost all were made in Chrome. A provider that already holds one shows "added" instead of
+  a button. The provider is read from the AAGUID at
   registration (a zero AAGUID from a platform authenticator falls back to the platform the
   browser names: a label only) and stored with it; a passkey saved elsewhere than asked gets a
   notice saying where it went. Passkeys from before 0036 have no provider.

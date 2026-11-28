@@ -533,10 +533,36 @@ describe('Apple and Google passkeys', () => {
     );
 
     const page = await (await call(app, '/account/security', { cookies: cookie() })).text();
-    expect(page).toContain('Add an Apple passkey');
-    expect(page).toContain('Add a Google passkey');
+    // Both providers hold one now: no buttons for them, just that they're added.
+    expect(page).toContain('Apple passkey added');
+    expect(page).toContain('Google passkey added');
+    expect(page).not.toContain('data-provider="apple" data-status');
+    expect(page).toContain('Use a security key or another password manager');
     expect(page).toContain('<p class="app-name">iCloud Keychain</p>');
     expect(page).toContain('<p class="app-name">Google Password Manager</p>');
+  });
+
+  it('a passkey from before providers were recorded blocks a Google one, not an Apple one', async () => {
+    // Made in Chrome this morning: almost certainly in Google Password Manager.
+    const old = new SoftAuthenticator();
+    await enrolPasskey(old, 'mac');
+    await env.DB.prepare(
+      'UPDATE mfa_factors SET webauthn_provider = NULL, webauthn_aaguid = NULL',
+    ).run();
+    const google = await (
+      await postJson('/account/security/passkeys/options', { provider: 'google', where: 'here' })
+    ).json<{ excludeCredentials: { id: string }[] }>();
+    expect(google.excludeCredentials.map((c) => c.id)).toEqual([old.id]);
+    const apple = await (
+      await postJson('/account/security/passkeys/options', { provider: 'apple', where: 'phone' })
+    ).json<{ excludeCredentials: unknown[]; hints?: string[] }>();
+    expect(apple.excludeCredentials).toEqual([]);
+    // Made on a phone by QR code.
+    expect(apple.hints).toEqual(['hybrid']);
+    const page = await (await call(app, '/account/security', { cookies: cookie() })).text();
+    expect(page).toContain('>Add an Apple passkey</button>');
+    expect(page).toContain('>Add a Google passkey</button>');
+    expect(page).toContain('data-chrome-mac-note hidden');
   });
 
   it('says so when the browser saved it somewhere else than asked', async () => {

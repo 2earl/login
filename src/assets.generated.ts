@@ -3,5 +3,5 @@ export const ASSET_URLS = {
   appCss: '/app.css?v=2d580ccdf3c1',
   font: '/fonts/readex-pro-latin.woff2?v=2380d42e5c3c',
   favicon: '/favicon.svg?v=52c25aef4611',
-  passkeyJs: '/passkey.js?v=a189fe53d209',
+  passkeyJs: '/passkey.js?v=17dc86908bb7',
 } as const;
