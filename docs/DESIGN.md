@@ -1401,6 +1401,16 @@ with the directory's groups too) and give them roles like directory groups. They
 in apps: organization roles and app access still follow the directory alone. Leaving the
 organization takes a person out of its groups; deleting a group takes its roles back (triggers).
 
+**Asking for a role, and help from 2earl** (phase 13e, migration 0032, `src/authz/requests.ts`).
+Every member sees "Roles in apps": members only what they may do, and a form to ask for an app
+role (not privileged, not login's) for 1–720 hours with a reason; up to 5 waiting, lapsing after
+7 days, withdrawn when they leave. Owners and admins who could give the role themselves
+(`mayGrant`) approve, which gives it until the hours run out, or deny. **Support access:** an
+owner lets 2earl staff into one app for 1–72 hours with a reason, and ends it at any time; while
+it's open, staff (and nobody else) hold the app's `supportRole` there (`emanet:viewer`: read, no
+change). Each look is `admin.support_access_used` in the organization's activity as "2earl
+staff", at most hourly per person and app.
+
 **An organization on a person's token** (`organization=org_…` on `/authorize`, also through
 PAR): an app asks to act for one of the person's organizations. Only an active member of an active
 organization gets past `/authorize` (`access_denied` otherwise); the consent page says "On behalf

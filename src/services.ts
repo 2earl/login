@@ -166,6 +166,8 @@ export const SERVICES: readonly Service[] = [
         admin: 'emanet:staff_admin',
         support: 'emanet:staff_reviewer',
       },
+      // Staff let in by an owner read, and change nothing.
+      supportRole: 'emanet:viewer',
       scopeGrants: {
         'emanet:partner': ['emanet:cases.read', 'emanet:cases.write', 'emanet:integrations.manage'],
         'emanet:control': ['emanet:control.review', 'emanet:control.change'],

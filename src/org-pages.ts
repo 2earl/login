@@ -8,7 +8,6 @@ import {
   canManageOrganization,
   canRemove,
   canSeeActivity,
-  orgRoleCan,
   canSetRole,
   type Member,
   type OpenInvitation,
@@ -68,7 +67,7 @@ export function orgHeader(org: Organization, role: OrgRole, tab: OrgTab): string
   const tabs: [OrgTab, string, string, boolean][] = [
     ['members', 'Members', base, true],
     ['activity', 'Activity', `${base}/activity`, canSeeActivity(role)],
-    ['access', 'Roles in apps', `${base}/access`, orgRoleCan(role, 'login:access.read')],
+    ['access', 'Roles in apps', `${base}/access`, true],
     ['directory', 'Domains & SSO', `${base}/directory`, role === 'owner'],
     ['settings', 'Settings', `${base}/settings`, true],
   ];
@@ -556,6 +555,19 @@ export function orgAccessPage(params: {
   serviceAccounts: { id: string; label: string }[];
   canAssign: boolean;
   canManageRoles: boolean;
+  /** Requests waiting for a decision (phase 13e). */
+  requests?: {
+    id: string;
+    who: string;
+    roleName: string;
+    hours: number;
+    reason: string;
+    createdAt: number;
+  }[];
+  /** Support access: open grants, and the apps staff can be let into. */
+  support?: { id: string; service: string; reason: string; expiresAt: number }[];
+  supportServices?: { id: string; name: string }[];
+  canGrantSupport?: boolean;
   notice?: string | undefined;
   error?: string | undefined;
 }): string {
@@ -735,13 +747,135 @@ export function orgAccessPage(params: {
         '<button class="button secondary" type="submit">Create group</button></form>'
       : '') +
     '</section>';
+  const requestsSection = (params.requests ?? []).length
+    ? '<section class="section" aria-labelledby="requests-heading">' +
+      `<h2 id="requests-heading">Asked for <span class="count">${String((params.requests ?? []).length)}</span></h2>` +
+      `<ul class="admin-list">${(params.requests ?? [])
+        .map(
+          (r) =>
+            '<li class="admin-row"><div class="app-main">' +
+            `<p class="app-name">${escapeHtml(r.who)} <span class="tag">${escapeHtml(r.roleName)}</span></p>` +
+            `<p class="app-meta">for ${String(r.hours)} hours · asked ${formatDate(r.createdAt)} · ${escapeHtml(r.reason)}</p>` +
+            '</div>' +
+            (active && params.canAssign
+              ? '<div class="row-actions">' +
+                `<form method="post" action="${base}/access/requests">` +
+                hidden({ action: 'approve', id: r.id }) +
+                '<button class="button primary small" type="submit">Approve</button></form>' +
+                `<form method="post" action="${base}/access/requests">` +
+                hidden({ action: 'deny', id: r.id }) +
+                '<button class="button secondary small" type="submit">Deny</button></form></div>'
+              : '') +
+            '</li>',
+        )
+        .join('')}</ul></section>`
+    : '';
+  const supportSection =
+    (params.supportServices ?? []).length === 0
+      ? ''
+      : '<section class="section" aria-labelledby="support-heading">' +
+        '<h2 id="support-heading">Help from 2earl</h2>' +
+        '<p class="section-text">2earl staff can’t see your organization’s data in an app unless an owner lets them in, for a few hours, to help. They can then read and change nothing. Each time they look is in the activity.</p>' +
+        ((params.support ?? []).length
+          ? `<ul class="admin-list">${(params.support ?? [])
+              .map(
+                (g) =>
+                  '<li class="admin-row"><div class="app-main">' +
+                  `<p class="app-name">${escapeHtml(g.service)}</p>` +
+                  `<p class="app-meta">until ${formatDate(g.expiresAt)} · ${escapeHtml(g.reason)}</p></div>` +
+                  (active && params.canGrantSupport
+                    ? '<div class="row-actions">' +
+                      `<form method="post" action="${base}/access/support">` +
+                      hidden({ action: 'end', id: g.id }) +
+                      '<button class="button secondary small" type="submit">End now</button></form></div>'
+                    : '') +
+                  '</li>',
+              )
+              .join('')}</ul>`
+          : '<p class="empty">Nobody from 2earl can see your data now.</p>') +
+        (active && params.canGrantSupport
+          ? `<form method="post" action="${base}/access/support" class="stack-form">` +
+            hidden({ action: 'grant' }) +
+            `<label class="field"><span>App</span><select name="service">${(
+              params.supportServices ?? []
+            )
+              .map((sv) => `<option value="${escapeHtml(sv.id)}">${escapeHtml(sv.name)}</option>`)
+              .join('')}</select></label>` +
+            '<label class="field"><span>For how many hours (1 to 72)</span><input name="hours" type="number" min="1" max="72" value="24" required></label>' +
+            '<label class="field"><span>What they should help with</span><input name="reason" type="text" required minlength="3" maxlength="300"></label>' +
+            '<button class="button secondary" type="submit">Let 2earl in</button></form>'
+          : '') +
+        '</section>';
   return page(
     `${org.name}: roles in apps`,
     orgHeader(org, role, 'access') +
       flash(params) +
+      requestsSection +
       '<p class="section-text section-first">What your people may do in 2earl’s apps. Each person’s role in the organization gives them a starting set; here you give more, to people, groups or service accounts, for good or for a number of days. You can give only roles whose permissions you hold yourself.</p>' +
       sections +
-      groupsSection,
+      groupsSection +
+      supportSection,
+    { section: 'Organization' },
+  );
+}
+
+/** For members without access to the full page: their own roles, and asking for one. */
+export function orgAccessMinePage(params: {
+  org: Organization;
+  role: OrgRole;
+  mine: { service: string; permissions: string[] }[];
+  askable: { id: string; label: string }[];
+  requests: { id: string; roleName: string; hours: number; createdAt: number }[];
+  notice?: string | undefined;
+  error?: string | undefined;
+}): string {
+  const { org, role } = params;
+  const base = `/orgs/${escapeHtml(org.id)}`;
+  const active = org.status === 'active';
+  return page(
+    `${org.name}: roles in apps`,
+    orgHeader(org, role, 'access') +
+      flash(params) +
+      '<section class="section section-first" aria-labelledby="mine-heading">' +
+      '<h2 id="mine-heading">What you may do in 2earl’s apps</h2>' +
+      params.mine
+        .map(
+          (m) =>
+            `<h3>${escapeHtml(m.service)}</h3>` +
+            (m.permissions.length
+              ? `<ul>${m.permissions.map((p) => `<li>${escapeHtml(p)}</li>`).join('')}</ul>`
+              : '<p class="empty">Nothing yet.</p>'),
+        )
+        .join('') +
+      '</section>' +
+      '<section class="section" aria-labelledby="ask-heading">' +
+      '<h2 id="ask-heading">Ask for a role</h2>' +
+      '<p class="section-text">For a while, with a reason. The organization’s owners and admins decide.</p>' +
+      (params.requests.length
+        ? `<ul class="admin-list">${params.requests
+            .map(
+              (r) =>
+                '<li class="admin-row"><div class="app-main">' +
+                `<p class="app-name">${escapeHtml(r.roleName)} <span class="tag tag-muted">Waiting</span></p>` +
+                `<p class="app-meta">for ${String(r.hours)} hours · asked ${formatDate(r.createdAt)}</p></div>` +
+                '<div class="row-actions">' +
+                `<form method="post" action="${base}/access/requests">` +
+                hidden({ action: 'withdraw', id: r.id }) +
+                '<button class="button secondary small" type="submit">Withdraw</button></form></div></li>',
+            )
+            .join('')}</ul>`
+        : '') +
+      (active
+        ? `<form method="post" action="${base}/access/requests" class="stack-form">` +
+          hidden({ action: 'ask' }) +
+          `<label class="field"><span>Role</span><select name="role" required>${params.askable
+            .map((r) => `<option value="${escapeHtml(r.id)}">${escapeHtml(r.label)}</option>`)
+            .join('')}</select></label>` +
+          '<label class="field"><span>For how many hours (1 to 720)</span><input name="hours" type="number" min="1" max="720" value="8" required></label>' +
+          '<label class="field"><span>Why</span><input name="reason" type="text" required minlength="3" maxlength="300"></label>' +
+          '<button class="button secondary" type="submit">Ask</button></form>'
+        : '') +
+      '</section>',
     { section: 'Organization' },
   );
 }
@@ -802,6 +936,14 @@ const ACTIVITY: Record<string, (e: ActivityEntry) => string> = {
       ? 'set up the organization from 2earl’s invitation'
       : 'created the organization',
   'admin.org_viewed': () => 'staff opened the organization to help (members, domains, activity)',
+  'admin.support_access_used': (e) =>
+    `staff looked at the organization in ${str(e.detail.service, 'an app')} to help`,
+  'org.support_access_granted': (e) =>
+    `let 2earl staff in to ${str(e.detail.service, 'an app')} for ${typeof e.detail.hours === 'number' ? String(e.detail.hours) : '?'} hours`,
+  'org.support_access_ended': () => 'ended 2earl staff’s access',
+  'authz.access_requested': (e) => `asked for the role ${str(e.detail.role, '')}`,
+  'authz.access_request_decided': (e) =>
+    `${e.detail.approved === true ? 'approved' : 'denied'} a request for ${str(e.detail.role, 'a role')}`,
   'admin.org_suspended': () => 'suspended the organization',
   'admin.org_reactivated': () => 'reactivated the organization',
   'org.renamed': () => 'renamed the organization',

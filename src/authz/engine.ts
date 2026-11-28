@@ -120,11 +120,49 @@ export async function effective(
       )
       .bind(orgId, subject.id)
       .first<{ role: BaseOrgRole }>();
-    // Only members hold anything in an organization.
-    if (!member) return empty();
-    result.baseRole = member.role;
-    const implied = manifest.orgDefaults?.[member.role];
-    if (implied) roleIds.push({ role: implied, resource: '' });
+    if (member) {
+      result.baseRole = member.role;
+      const implied = manifest.orgDefaults?.[member.role];
+      if (implied) roleIds.push({ role: implied, resource: '' });
+    } else {
+      // Only members hold anything in an organization, except 2earl staff an owner let in to
+      // help (support access, src/authz/requests.ts): then the app's support role, nothing more.
+      const support = manifest.supportRole
+        ? await db
+            .prepare(
+              `SELECT s.id FROM support_access s
+               JOIN organizations o ON o.id = s.org_id AND o.status = 'active'
+               WHERE s.org_id = ? AND s.service = ? AND s.ended_at IS NULL AND s.expires_at > ?`,
+            )
+            .bind(orgId, query.service, now)
+            .first<{ id: string }>()
+        : null;
+      if (!support || !manifest.supportRole || !(await staffRoleOf(env, subject.id))) {
+        return empty();
+      }
+      // In the organization's activity as "2earl staff" (admin.* events), at most hourly.
+      await db
+        .prepare(
+          `INSERT INTO audit_events (id, at, event, actor_user_id, detail)
+           SELECT ?1, ?2, 'admin.support_access_used', ?3, ?4
+           WHERE NOT EXISTS (SELECT 1 FROM audit_events
+             WHERE event = 'admin.support_access_used' AND actor_user_id = ?3 AND at > ?2 - 3600
+               AND json_extract(detail, '$.org') = ?5 AND json_extract(detail, '$.service') = ?6)`,
+        )
+        .bind(
+          crypto.randomUUID(),
+          now,
+          subject.id,
+          JSON.stringify({ org: orgId, service: query.service, support: support.id }),
+          orgId,
+          query.service,
+        )
+        .run();
+      result.roles = [manifest.supportRole];
+      const role = manifest.roles[manifest.supportRole];
+      for (const permission of role?.permissions ?? []) result.permissions.add(permission);
+      return limitToScopes(result, manifest.scopeGrants, query.context);
+    }
   } else {
     const staff = await staffRoleOf(env, subject.id);
     result.baseRole = staff;
