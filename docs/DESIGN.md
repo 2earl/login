@@ -354,6 +354,24 @@ Decided by the owner on 2026-11-09:
   Only Prompt share's `wrangler.jsonc` binds it. Prompt share limits how often an author may
   try addresses that have no account, because the answer shows whether an address has one.
 
+### 4.8a People lookup for 2earl KYC
+
+Asked for by the owner on 2026-11-28: KYC's console must name people by email address, not by
+account ID, and KYC's administrators add staff by searching login's accounts. The named
+entrypoint `KycDirectory` (`src/kyc-directory.ts`), bound only by KYC's `wrangler.jsonc`:
+
+- `search(query)`: active accounts whose address or display name contains the query (3 to 254
+  characters, wildcards literal), at most 10;
+- `findByEmail(email)`: the one active account with that verified address, or nothing (same rule
+  as Prompt share's lookup);
+- `profiles(userIds)`: for up to 100 IDs KYC already holds, address, name and whether active.
+
+Each returns account ID, address (primary, else a verified sign-in address), display name and
+active, nothing else. This is wider than Prompt share's lookup: `search` lets a KYC operator
+administrator see the addresses of any 2earl account. KYC limits it to its `platform_admin`
+staff, who work for 2earl's operator, and logs each search without the query; KYC customers'
+members can't search.
+
 ### 4.9 Open sign-up and sign-in with an email code (phase 7)
 
 Decided by the owner on 2026-11-10: sign-up opens, with email verification, now that Cloudflare
