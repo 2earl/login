@@ -27,6 +27,12 @@ export const tr: Catalog = {
   ],
   monthsShort: ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'],
   messages: {
+    'Created <0/>': 'Oluşturulma: <0/>',
+    'You joined <0/>': 'Katılma tarihiniz: <0/>',
+    'Two-step sign-in required': 'İki adımlı giriş zorunlu',
+    '2earl team · <0/>': '2earl ekibi · <0/>',
+    'Some of your organizations have the same name. Tell them apart by their ID, domains, services and the date they were created.':
+      'Kurumlarınızdan bazılarının adı aynı. Onları kimliklerinden, alan adlarından, hizmetlerinden ve oluşturulma tarihlerinden ayırt edin.',
     '1 organization. Open one to see its members and setup. Suspending one freezes it: members can only leave, and 2earl services stop seeing it.':
       '1 kurum. Üyelerini ve kurulumunu görmek için açın. Askıya almak kurumu dondurur: üyeler yalnızca ayrılabilir ve 2earl hizmetleri onu artık görmez.',
     '1 to 100 (default 100)': '1 ile 100 arası (varsayılan 100)',
