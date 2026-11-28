@@ -16,6 +16,18 @@ import {
   testJwks,
 } from './helpers';
 
+/** What Merkez admins hold: review, the old catch-all and the six areas split from it. */
+const MERKEZ_ADMIN = [
+  'emanet:control.agents',
+  'emanet:control.change',
+  'emanet:control.deliveries',
+  'emanet:control.money',
+  'emanet:control.partners',
+  'emanet:control.privacy',
+  'emanet:control.review',
+  'emanet:control.settings',
+];
+
 /**
  * Phase 11: 2earl staff (DESIGN §4.29) and organizations set up by invitation (§4.30).
  */
@@ -310,7 +322,7 @@ describe('app roles for staff (DESIGN §4.32)', () => {
       reason: 'Covers payouts in December',
     });
     expect(given.headers.get('Location')).toBe('/admin/team?done=platform_given');
-    expect(await perms()).toEqual(['emanet:control.change', 'emanet:control.review']);
+    expect(await perms()).toEqual(MERKEZ_ADMIN);
     // Someone who isn't staff can't be given one.
     expect(
       (

@@ -2109,6 +2109,19 @@ export const tr: Catalog = {
       'Emanet Merkez’i açma ve kimlik incelemelerini sonuçlandırma',
     'Change partners, agents and settings, confirm deliveries and move money in Emanet Merkez':
       'Emanet Merkez’de iş ortaklarını, görevlileri ve ayarları değiştirme, teslimleri onaylama ve para hareketi yapma',
+    'Onboard partners and change their terms, prices and fields':
+      'İş ortaklarını kaydetme; koşullarını, fiyatlarını ve alanlarını değiştirme',
+    'Activate, suspend and vet field agents, and change their bank account for payouts':
+      'Saha görevlilerini etkinleştirme, askıya alma ve inceleme; ödeme için banka hesaplarını değiştirme',
+    'Confirm or dismiss deliveries to the impound lot':
+      'Yediemine teslimleri onaylama ya da reddetme',
+    'Issue invoices, record receipts, send payouts and close months':
+      'Fatura kesme, tahsilat kaydetme, ödeme gönderme ve ay kapatma',
+    'Change Emanet’s settings, providers and launch readiness':
+      'Emanet’in ayarlarını, sağlayıcılarını ve yayına hazırlığını değiştirme',
+    'Answer privacy requests, erase data, place legal holds and open the sealed archive':
+      'Gizlilik taleplerini yanıtlama, verileri silme, yasal saklama koyma ve mühürlü arşivi açma',
+    'Merkez finance': 'Merkez finans',
     'Partner admin': 'İş ortağı yöneticisi',
     'Case manager': 'Dosya sorumlusu',
     Viewer: 'Görüntüleyen',
