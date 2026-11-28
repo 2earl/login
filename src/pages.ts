@@ -22,8 +22,8 @@ import {
 import { STAFF_LABEL, staffCan, type StaffRole } from './staff';
 import { languageSwitcher } from './i18n';
 import { icon, type IconName } from './icons';
-import { organizationsSection, type SetupOffer } from './org-pages';
-import { ROLE_LABEL as ORG_ROLE_LABEL, type OrgSummary, type OwnershipPlan } from './orgs';
+import { orgRows, organizationsSection, type SetupOffer } from './org-pages';
+import type { OrgSummary, OwnershipPlan } from './orgs';
 
 export function escapeHtml(value: string): string {
   return value
@@ -688,18 +688,7 @@ export function accountPage(params: {
       '<header class="card-head"><h2 id="orgs-heading">Your organizations <span class="count">' +
       String(orgs.length) +
       '</span></h2><a class="card-link" href="/account/orgs">All organizations</a></header>' +
-      `<ul class="people card-list">${orgs
-        .slice(0, 5)
-        .map(
-          (o) =>
-            `<li><a class="org-row" href="/orgs/${escapeHtml(o.id)}">` +
-            `<span class="avatar avatar-sm avatar-square" aria-hidden="true">${escapeHtml(initial(o.name, null))}</span>` +
-            `<span class="org-row-main"><span class="person-name">${escapeHtml(o.name)}</span>` +
-            `<span class="person-meta">${String(o.members)} ${o.members === 1 ? 'member' : 'members'}</span></span>` +
-            `<span class="role-badge role-${o.role}">${escapeHtml(ORG_ROLE_LABEL[o.role])}</span>` +
-            '</a></li>',
-        )
-        .join('')}</ul></section>`
+      `<ul class="people card-list">${orgRows(orgs, 5)}</ul></section>`
     : '';
 
   return page(
