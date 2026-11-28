@@ -878,10 +878,35 @@ export interface AdminOrgDetail {
   invitations: { email: string; role: string; expiresAt: number }[];
   domains: { domain: string; verified: boolean; managed: boolean }[];
   activity: { at: number; event: string; actor: string | null }[];
+  /** How the organization came to be: the org.created event (DESIGN §4.35). */
+  origin: { at: number; via: string | null; by: string | null } | null;
+  /** When and how each app was turned on. */
+  enrolments: { service: string; at: number; by: string | null; via: string | null }[];
+}
+
+/** Where an organization came from, in words, from org.created's `via`. */
+export function originText(via: string | null): string {
+  if (!via) return 'Created on login.2earl.com';
+  if (via === 'invitation') return 'Created from an invitation to set one up';
+  if (via.endsWith(':self_service')) {
+    return `Created when signing up on ${serviceName(via.slice(0, -':self_service'.length))}`;
+  }
+  return `Created on ${serviceName(via)}’s invitation`;
+}
+
+/** How an app was turned on, from admin.org_app_enrolled's `via`. */
+function enrolVia(via: string | null): string | null {
+  if (via === 'created') return 'when the organization was created';
+  if (via === 'app') return 'by the app’s staff';
+  return null;
 }
 
 /** Which of 2earl's apps the organization uses, and the switches (DESIGN §4.35). */
-function appsSection(org: AdminOrg, viewer: StaffRole): string {
+function appsSection(
+  org: AdminOrg,
+  viewer: StaffRole,
+  enrolments: AdminOrgDetail['enrolments'] = [],
+): string {
   if (org.team) {
     return (
       '<section class="section" aria-labelledby="apps-heading"><h2 id="apps-heading">Apps</h2>' +
@@ -910,9 +935,17 @@ function appsSection(org: AdminOrg, viewer: StaffRole): string {
           `<input type="hidden" name="service" value="${escapeHtml(service.id)}">` +
           `<label class="confirm"><input type="checkbox" name="confirm" value="on" required><span>${escapeHtml(org.name)} stops using ${escapeHtml(service.name)}: its people lose every permission there at once. Their roles stay, and count again if you turn it back on.</span></label>` +
           '<button class="button danger small" type="submit">Turn off</button></form></details>';
+    const how = enrolments.find((e) => e.service === service.id);
+    const by = how ? enrolVia(how.via) : null;
     return (
       '<li class="admin-row"><div class="app-main">' +
       `<p class="app-name">${escapeHtml(service.name)}${status}</p>` +
+      (enrolment && how
+        ? facts([
+            `Turned on ${formatDate(how.at)}`,
+            by ? escapeHtml(by) : how.by ? `By ${escapeHtml(how.by)}` : null,
+          ])
+        : '') +
       '</div>' +
       (actions ? `<div class="row-actions">${actions}</div>` : '') +
       '</li>'
@@ -932,7 +965,7 @@ export function adminOrgPage(params: AdminView & { detail: AdminOrgDetail }): st
     .map(
       (m) =>
         '<li class="admin-row"><div class="app-main">' +
-        `<p class="app-name">${escapeHtml(m.name ?? m.email ?? m.userId)}${chip(m.role.charAt(0).toUpperCase() + m.role.slice(1), m.role === 'owner' ? 'brand' : 'muted')}${m.managed ? chip('Managed') : ''}</p>` +
+        `<p class="app-name"><a href="/admin/users/${escapeHtml(m.userId)}">${escapeHtml(m.name ?? m.email ?? m.userId)}</a>${chip(m.role.charAt(0).toUpperCase() + m.role.slice(1), m.role === 'owner' ? 'brand' : 'muted')}${m.managed ? chip('Managed') : ''}</p>` +
         (m.name && m.email ? `<p class="app-sub">${escapeHtml(m.email)}</p>` : '') +
         facts([`Joined ${formatDate(m.joinedAt)}`]) +
         '</div></li>',
@@ -954,11 +987,18 @@ export function adminOrgPage(params: AdminView & { detail: AdminOrgDetail }): st
     d.org.name,
     '<div class="summary-card">' +
       orgFacts(d.org) +
+      (d.origin
+        ? `<div class="summary-origin">${facts([
+            escapeHtml(originText(d.origin.via)),
+            d.origin.by ? escapeHtml(d.origin.by) : null,
+            formatDate(d.origin.at),
+          ])}</div>`
+        : '') +
       `<p class="summary-id">ID <code>${escapeHtml(d.org.id)}</code></p>` +
       (manage ? `<div class="action-row">${orgManageForms(d.org)}</div>` : '') +
       '</div>' +
       '<p class="note">Opening this page shows in the organization’s activity as 2earl staff (not who).</p>' +
-      appsSection(d.org, params.role) +
+      appsSection(d.org, params.role, d.enrolments) +
       '<section class="section" aria-labelledby="members-heading">' +
       `<h2 id="members-heading">Members <span class="count">${String(d.members.length)}</span></h2>` +
       (members ? `<ul class="admin-list">${members}</ul>` : '<p class="empty">No members.</p>') +
