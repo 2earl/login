@@ -1589,6 +1589,35 @@ customer (a trigger refuses it), has no support access, and gives nothing at org
 Only the 2earl owner makes a team (`/admin/orgs`, one per app); they become its first owner.
 `/admin/team`'s platform roles for staff stay, for 2earl's own staff.
 
+### 4.36 Sign-in methods and routing by email domain (phase 15)
+
+- **Switches.** `/admin/sign-in` (staff who manage sign-up) turns each way of signing in on or off
+  for everyone: Google, a code by email, passkeys. Stored as `settings` rows `method.<id>`; a method
+  is on unless turned off. Off: its button leaves the sign-in page and its start is refused
+  (`/login/google`, `/login/email`, `/login/passkey/options`, and linking it under Sign-in &
+  security). Sessions already open stay open.
+- **Never locked out.** The last method that is on can't be turned off, nor one that would leave
+  the 2earl owner without a way in (their identities and passkeys). The page shows how many accounts
+  sign in only that way before turning it off.
+- **Credentials stay Worker settings.** A provider's client ID is a var, its secret a Worker secret.
+  The page shows whether they are there and the redirect URI to register; it never stores or
+  displays a secret. Microsoft and Apple are listed as coming, with what each will need.
+- **Company sign-in is per organization.** Okta, Entra ID and other enterprise providers stay each
+  organization's own single sign-on (§4.17, §4.20). Not a global button.
+- **Routing by email domain.** An address typed on the sign-in page at a verified domain of an active
+  organization with single sign-on on goes straight to its provider (the form is re-posted to
+  `/login/sso` with 307). Required or not. Every other address gets a code as before. The single
+  sign-on page offers "Send me a code by email instead" (`code=1`): the organization's rules
+  (§4.25) still decide whether that code lets the person in. This replaces the earlier
+  "single sign-on first" page that only required domains had.
+
+### 4.37 The guide (phase 15)
+
+`/account/guide` for everyone and `/admin/guide` for staff: per page, what it is for, what can be
+done there and what to know first, then the words used and what to do when something happens. The
+top bar's Guide link opens the section of the page someone is on (`guideHref`). Content lives in
+`src/guide.ts`, in English with Turkish in the catalog like every page.
+
 ## 5. Protocol surface
 
 ### 5.1 Endpoints

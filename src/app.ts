@@ -88,6 +88,8 @@ import {
 import { safeReturnTo } from './return-to';
 import { CONSENT_CSP, applySecurityHeaders } from './security-headers';
 import { deleteSession, getSession, listSessions, type Session } from './sessions';
+import { enabledMethods, isMethodOn } from './sign-in-methods';
+import { accountGuidePage } from './guide';
 import { registerEmailRoutes, sendCode } from './email-routes';
 import { registerMethodRoutes } from './method-routes';
 import { registerManagedRoutes } from './managed-routes';
@@ -477,7 +479,9 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   app.get('/', async (c) =>
     c.get('session')
       ? c.redirect('/account', 303)
-      : mfaHtml(signInPage({ mode: await signupMode(c.env) })),
+      : mfaHtml(
+          signInPage({ mode: await signupMode(c.env), methods: await enabledMethods(c.env) }),
+        ),
   );
 
   // Also reaches D1 and KV, so the uptime check (.github/workflows/uptime.yml) sees what users
@@ -516,13 +520,21 @@ export function createApp(deps: Deps): Hono<AppEnv> {
         passkey: (await listPasskeys(c.env.DB, session.user.id)).length > 0,
       };
     }
-    return mfaHtml(signInPage({ returnTo, mode: await signupMode(c.env), reauth: methods }));
+    return mfaHtml(
+      signInPage({
+        returnTo,
+        mode: await signupMode(c.env),
+        reauth: methods,
+        methods: await enabledMethods(c.env),
+      }),
+    );
   });
 
   app.get('/login/google', async (c) => {
     if (!(await underRateLimit(c, 'login'))) {
       return c.html(messagePage(MESSAGES.tooManyAttempts), 429);
     }
+    if (!(await isMethodOn(c.env, 'google'))) return c.html(messagePage(MESSAGES.methodOff), 403);
     const now = deps.now();
     const returnTo = safeReturnTo(c.req.query('return_to'));
     // reauth=1: sign in with Google again even though signed in (before adding a first factor).
@@ -712,6 +724,11 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     }
     clearCookie(c, SESSION_COOKIE);
     return c.redirect('/', 303);
+  });
+
+  app.get('/account/guide', (c) => {
+    if (!c.get('session')) return c.redirect('/login?return_to=%2Faccount%2Fguide', 303);
+    return c.html(accountGuidePage());
   });
 
   app.get('/account', async (c) => {

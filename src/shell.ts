@@ -41,7 +41,8 @@ export function isShellPath(path: string): boolean {
   );
 }
 
-export type NavKey = 'overview' | 'security' | 'devices' | 'apps' | 'orgs' | 'data' | 'admin';
+export type NavKey =
+  'overview' | 'security' | 'devices' | 'apps' | 'orgs' | 'data' | 'guide' | 'admin';
 
 export const NAV: {
   key: NavKey;
@@ -56,6 +57,7 @@ export const NAV: {
   { key: 'apps', label: 'Connected apps', href: '/account/apps', icon: 'apps' },
   { key: 'orgs', label: 'Organizations', href: '/account/orgs', icon: 'building' },
   { key: 'data', label: 'Your data', href: '/account/data', icon: 'data' },
+  { key: 'guide', label: 'Guide', href: '/account/guide', icon: 'book' },
   { key: 'admin', label: 'Admin', href: '/admin', icon: 'admin', staffOnly: true },
 ];
 
@@ -65,6 +67,7 @@ export function navFor(path: string): NavKey {
   if (path.startsWith('/orgs') || path.startsWith('/account/orgs')) return 'orgs';
   if (path.startsWith('/account/sessions')) return 'devices';
   if (path.startsWith('/account/apps')) return 'apps';
+  if (path.startsWith('/account/guide')) return 'guide';
   if (path.startsWith('/account/data') || path.startsWith('/account/delete')) return 'data';
   if (
     path.startsWith('/account/security') ||
@@ -77,7 +80,8 @@ export function navFor(path: string): NavKey {
 }
 
 /** The admin area's own navigation (DESIGN §4.6): who may see each entry is `staffCan`'s. */
-export type AdminNavKey = 'overview' | 'users' | 'orgs' | 'invitations' | 'apps' | 'log' | 'team';
+export type AdminNavKey =
+  'overview' | 'users' | 'orgs' | 'invitations' | 'signin' | 'apps' | 'log' | 'team' | 'guide';
 
 export const ADMIN_NAV: {
   key: AdminNavKey;
@@ -103,12 +107,51 @@ export const ADMIN_NAV: {
     group: 'Platform',
     icon: 'mail',
   },
+  {
+    key: 'signin',
+    label: 'Sign-in methods',
+    href: '/admin/sign-in',
+    group: 'Platform',
+    icon: 'key',
+  },
   { key: 'apps', label: 'Apps', href: '/admin/apps', group: 'Platform', icon: 'apps' },
   { key: 'log', label: 'Security log', href: '/admin/log', group: 'Platform', icon: 'log' },
+  { key: 'guide', label: 'Admin guide', href: '/admin/guide', group: 'Help', icon: 'book' },
 ];
 
 /** Which admin entry a path belongs to. */
 export function adminNavFor(path: string): AdminNavKey {
   const found = ADMIN_NAV.find((item) => item.href !== '/admin' && path.startsWith(item.href));
   return found?.key ?? 'overview';
+}
+
+/** The section of the guide for the page at `path`. */
+export function guideHref(path: string): string {
+  if (path.startsWith('/admin')) {
+    const key = path.replace(/^\/admin\/?/, '').split('/')[0] ?? '';
+    const map: Record<string, string> = {
+      '': 'overview',
+      users: 'users',
+      team: 'team',
+      orgs: 'orgs',
+      invitations: 'invitations',
+      'sign-in': 'signin',
+      apps: 'apps',
+      log: 'log',
+    };
+    return `/admin/guide#${map[key] ?? 'overview'}`;
+  }
+  if (path.startsWith('/orgs')) return '/account/guide#orgs';
+  const key = path.replace(/^\/account\/?/, '').split('/')[0] ?? '';
+  const map: Record<string, string> = {
+    '': 'overview',
+    security: 'security',
+    methods: 'security',
+    sessions: 'devices',
+    apps: 'apps',
+    orgs: 'orgs',
+    data: 'data',
+    delete: 'data',
+  };
+  return `/account/guide#${map[key] ?? 'start'}`;
 }

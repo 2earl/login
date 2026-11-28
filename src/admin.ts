@@ -7,6 +7,8 @@ import {
   LOG_FILTERS,
   adminAppsPage,
   adminInvitationsPage,
+  adminSignInPage,
+  type AdminSignInMethod,
   adminLogPage,
   adminNeedsFactorPage,
   adminOrgPage,
@@ -46,6 +48,15 @@ import { allResources, serviceForResource, systemRole } from './services';
 import { isStepUpFresh } from './mfa';
 import { randomToken } from './crypto';
 import { setSignupMode, signupMode } from './settings';
+import { adminGuidePage } from './guide';
+import {
+  SIGN_IN_METHODS,
+  SWITCHABLE,
+  cannotTurnOff,
+  enabledMethods,
+  onlyWayCounts,
+  setMethod,
+} from './sign-in-methods';
 import { clientScopePolicy, setClientScopePolicy } from './authz/client-policy';
 import { authzenEnabled, setAuthzenEnabled } from './authz/authzen';
 import { authorizationServer } from './oauth';
@@ -85,6 +96,8 @@ const LOG_LIMIT = 200;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const NOTICES: Record<string, string> = {
+  method_on: 'Sign-in method turned on.',
+  method_off: 'Sign-in method turned off. Its button is gone from the sign-in page.',
   suspended: 'User suspended, signed out and disconnected from their apps.',
   reactivated: 'User reactivated.',
   mfa_reset: 'Second factor reset. The user sets up a new one at their next sign-in.',
@@ -512,6 +525,107 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       locked: (await signupMode(c.env)) === 'invite',
       ...view,
     });
+
+  app.get('/admin/guide', async (c) => {
+    const who = await staff(c, staffCan.view);
+    if (who instanceof Response) return who;
+    return c.html(adminGuidePage());
+  });
+
+  // ---- Sign-in methods (DESIGN §4.36) ----------------------------------------------------------
+
+  const signInHtml = async (c: AppContext, view: AdminView) => {
+    const on = await enabledMethods(c.env);
+    const only = await onlyWayCounts(c.env.DB);
+    const off = new Set(
+      (
+        await c.env.DB.prepare(
+          "SELECT key FROM settings WHERE key LIKE 'method.%' AND value = 'off'",
+        ).all<{ key: string }>()
+      ).results.map((r) => r.key.slice('method.'.length)),
+    );
+    const methods: AdminSignInMethod[] = [];
+    for (const m of SIGN_IN_METHODS) {
+      const state = m.planned
+        ? 'planned'
+        : !m.ready(c.env)
+          ? 'not_set_up'
+          : on.has(m.id)
+            ? 'on'
+            : off.has(m.id)
+              ? 'off'
+              : 'on';
+      const facts: AdminSignInMethod['facts'] = [];
+      if (m.id === 'google') {
+        facts.push(
+          {
+            label: 'Client ID',
+            value:
+              (c.env.GOOGLE_CLIENT_ID as string).length > 0 ? c.env.GOOGLE_CLIENT_ID : 'Not set',
+            code: true,
+          },
+          {
+            label: 'Client secret',
+            value: c.env.GOOGLE_CLIENT_SECRET ? 'Set (Worker secret)' : 'Not set',
+          },
+          {
+            label: 'Redirect URI to register at Google',
+            value: `${new URL(c.req.url).origin}/callback/google`,
+            code: true,
+          },
+        );
+      }
+      methods.push({
+        id: m.id,
+        name: m.name,
+        what: m.what,
+        state,
+        onlyWay: only[m.id] ?? 0,
+        locked: state === 'on' ? await cannotTurnOff(c.env, m.id) : null,
+        ...(m.planned ? { planned: m.planned } : {}),
+        facts,
+      });
+    }
+    const sso = await c.env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM organizations o WHERE o.status = 'active' AND ${ssoOnSql('o.id')}`,
+    ).first<{ n: number }>();
+    return adminSignInPage({ ...view, methods, sso: sso?.n ?? 0 });
+  };
+
+  app.get('/admin/sign-in', async (c) => {
+    const who = await staff(c, staffCan.manageSignUp);
+    if (who instanceof Response) return who;
+    return c.html(await signInHtml(c, flash(c, who.role)));
+  });
+
+  app.post('/admin/sign-in', async (c) => {
+    const who = await staffForChange(c, '/admin/sign-in', staffCan.manageSignUp);
+    if (who instanceof Response) return who;
+    const { session, role } = who;
+    const form = await c.req.raw.formData();
+    const action = form.get('action');
+    const method = form.get('method');
+    const id = SWITCHABLE.find((m) => m === method);
+    if (!id || (action !== 'on' && action !== 'off')) return c.redirect('/admin/sign-in', 303);
+    if (action === 'off') {
+      const reason = await cannotTurnOff(c.env, id);
+      if (reason) {
+        return c.html(
+          await signInHtml(c, {
+            role,
+            error:
+              reason === 'last_method'
+                ? 'At least one way to sign in stays on.'
+                : 'You, the owner, would have no way left to sign in. Add another way to your account first.',
+          }),
+          409,
+        );
+      }
+    }
+    await setMethod(c.env.DB, deps.now(), id, action === 'on');
+    await record(c, session, 'admin.sign_in_method_changed', { method: id, on: action === 'on' });
+    return c.redirect(`/admin/sign-in?done=method_${action}`, 303);
+  });
 
   app.get('/admin/invitations', async (c) => {
     const who = await staff(c, staffCan.manageSignUp);
