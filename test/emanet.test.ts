@@ -137,3 +137,60 @@ describe('OrganizationProvisioning', () => {
     });
   });
 });
+
+describe('OrganizationProvisioning.createSelfService (KYC sign-up)', () => {
+  beforeEach(resetDatabase);
+
+  it('makes the account the owner, for self-service services only, a few a day', async () => {
+    await env.DB.prepare(
+      "INSERT INTO users (id, status, primary_email, created_at, updated_at) VALUES ('buyer', 'active', 'buyer@bank.example', 0, 0)",
+    ).run();
+    await env.DB.prepare(
+      "INSERT INTO users (id, status, primary_email, created_at, updated_at) VALUES ('off', 'suspended', 'off@bank.example', 0, 0)",
+    ).run();
+    const p = exports.OrganizationProvisioning;
+    expect(
+      await p.createSelfService({ ownerId: 'buyer', name: 'Örnek A.Ş.', service: 'emanet' }),
+    ).toEqual({
+      ok: false,
+      reason: 'not_self_service',
+    });
+    expect(
+      await p.createSelfService({ ownerId: 'off', name: 'Örnek A.Ş.', service: 'kyc' }),
+    ).toEqual({
+      ok: false,
+      reason: 'no_account',
+    });
+    expect(await p.createSelfService({ ownerId: 'buyer', name: ' ', service: 'kyc' })).toEqual({
+      ok: false,
+      reason: 'invalid_name',
+    });
+    const made = await p.createSelfService({
+      ownerId: 'buyer',
+      name: 'Örnek A.Ş.',
+      service: 'kyc',
+    });
+    expect(made.ok).toBe(true);
+    const orgId = made.ok ? made.orgId : '';
+    expect(
+      await env.DB.prepare('SELECT role FROM org_members WHERE org_id = ? AND user_id = ?')
+        .bind(orgId, 'buyer')
+        .first('role'),
+    ).toBe('owner');
+    const event = await env.DB.prepare(
+      "SELECT detail FROM audit_events WHERE event = 'org.created' ORDER BY rowid DESC",
+    ).first<{ detail: string }>();
+    expect(JSON.parse(event?.detail ?? '{}')).toMatchObject({
+      org: orgId,
+      via: 'kyc:self_service',
+    });
+    await p.createSelfService({ ownerId: 'buyer', name: 'İkinci', service: 'kyc' });
+    await p.createSelfService({ ownerId: 'buyer', name: 'Üçüncü', service: 'kyc' });
+    expect(
+      await p.createSelfService({ ownerId: 'buyer', name: 'Dördüncü', service: 'kyc' }),
+    ).toEqual({
+      ok: false,
+      reason: 'too_many',
+    });
+  });
+});
