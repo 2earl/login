@@ -238,8 +238,10 @@ const KYC_AUTHZ: ServiceAuthz = {
   supportRole: 'kyc:auditor',
   // KYC's customers are organizations 2earl enrolled (DESIGN §4.35).
   customers: true,
-  // KYC's back office turns KYC on for a customer it activates.
+  // KYC's back office turns KYC on for a customer it activates; one its staff invite, or one who
+  // signs up by themselves, is a KYC customer from the start.
   enrolPermission: 'kyc:tenants.manage',
+  enrolOnInvite: true,
   // The KYC team: its owner administers; admins and auditors get support's view until given more.
   teamDefaults: { owner: 'kyc:platform_admin', admin: 'kyc:support', auditor: 'kyc:support' },
   scopeGrants: {

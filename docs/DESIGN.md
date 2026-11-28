@@ -1595,6 +1595,11 @@ customer (a trigger refuses it), has no support access, and gives nothing at org
 Only the 2earl owner makes a team (`/admin/orgs`, one per app); they become its first owner.
 `/admin/team`'s platform roles for staff stay, for 2earl's own staff.
 
+- **Created by the app.** An organization made through `OrganizationProvisioning` is the app's
+  customer when the app says so: always for self-service sign-up (`createSelfService`, KYC), and
+  for its staff's invitation (`create`) when the manifest sets `enrolOnInvite` (KYC). Emanet's
+  waits for the agreement: Merkez's approval enrols it. Migration 0035 enrols the organizations
+  KYC created before this.
 - **From the app's back office.** `Authorization.enrol({ orgId, by })` turns the app on when the
   app's own staff approve a customer, so nobody has to repeat it on /admin. `by` must hold the
   manifest's `enrolPermission` across 2earl (read live); an existing enrolment, suspended or not,

@@ -135,6 +135,23 @@ describe('OrganizationProvisioning', () => {
       via: 'emanet',
       invited_by: 'staff-1',
     });
+    // Emanet waits for the agreement: Merkez's approval turns it on (DESIGN §4.35).
+    expect(
+      await exports.Authorization({ props: { service: 'emanet' } }).customer({ orgId }),
+    ).toBeNull();
+    // KYC's staff invitation makes a KYC customer at once.
+    await user('kyc-contact', 'kyc@bank.example');
+    const kyc = await provisioning.create({
+      ...request,
+      ownerId: 'kyc-contact',
+      email: 'kyc@bank.example',
+      service: 'kyc',
+    });
+    const kycOrg = kyc.ok ? kyc.orgId : '';
+    expect(
+      (await exports.Authorization({ props: { service: 'kyc' } }).customer({ orgId: kycOrg }))
+        ?.status,
+    ).toBe('active');
   });
 });
 
@@ -172,6 +189,14 @@ describe('OrganizationProvisioning.createSelfService (KYC sign-up)', () => {
     });
     expect(made.ok).toBe(true);
     const orgId = made.ok ? made.orgId : '';
+    // Signing up on KYC makes a KYC customer: its people hold KYC's roles at once.
+    const customer = await exports.Authorization({ props: { service: 'kyc' } }).customer({ orgId });
+    expect(customer?.status).toBe('active');
+    expect(
+      await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM audit_events WHERE event = 'admin.org_app_enrolled'",
+      ).first('n'),
+    ).toBe(1);
     expect(
       await env.DB.prepare('SELECT role FROM org_members WHERE org_id = ? AND user_id = ?')
         .bind(orgId, 'buyer')
