@@ -233,9 +233,15 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const passkeys = await listPasskeys(c.env.DB, session.user.id);
     // Asking for an Apple passkey, only Apple ones are excluded: Chrome refuses to make any new
     // passkey once it finds an excluded one it holds, so a Google passkey would block the Apple
-    // one. Passkeys from before providers were recorded are left out of a targeted request too.
+    // one. Asking for a Google one, passkeys from before providers were recorded are excluded
+    // too: almost all of them were made in Chrome, so Google Password Manager says it has one
+    // instead of quietly replacing it (one passkey per account there) and leaving a dead row.
     const excluded =
-      provider === 'any' ? passkeys : passkeys.filter((p) => p.provider === provider);
+      provider === 'any'
+        ? passkeys
+        : passkeys.filter(
+            (p) => p.provider === provider || (provider === 'google' && p.provider === null),
+          );
     const options = await generateRegistrationOptions({
       rpName: '2earl',
       rpID,

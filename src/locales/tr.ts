@@ -27,6 +27,10 @@ export const tr: Catalog = {
   ],
   monthsShort: ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'],
   messages: {
+    'Apple passkey added': 'Apple geçiş anahtarı eklendi',
+    'Google passkey added': 'Google geçiş anahtarı eklendi',
+    'In Chrome on a Mac, the Apple passkey is made on your iPhone: scan the code with its camera, and the passkey reaches this Mac through iCloud Keychain. Bluetooth needs to be on for both. In Safari it’s saved on this Mac directly.':
+      'Mac’te Chrome’da Apple geçiş anahtarı iPhone’unuzda oluşturulur: kodu iPhone’un kamerasıyla tarayın, geçiş anahtarı iCloud Anahtar Zinciri üzerinden bu Mac’e gelir. İkisinde de Bluetooth açık olmalı. Safari’de doğrudan bu Mac’e kaydedilir.',
     'Add an Apple passkey': 'Apple geçiş anahtarı ekle',
     'Add a Google passkey': 'Google geçiş anahtarı ekle',
     'Use a security key or another password manager':
