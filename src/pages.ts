@@ -22,6 +22,7 @@ import {
 import { STAFF_LABEL, staffCan, type StaffRole } from './staff';
 import { languageSwitcher } from './i18n';
 import { icon, type IconName } from './icons';
+import { PROVIDER_NAMES, type PasskeyProvider } from './passkey-providers';
 import { orgRows, organizationsSection, type SetupOffer } from './org-pages';
 import type { OrgSummary, OwnershipPlan } from './orgs';
 
@@ -1106,17 +1107,23 @@ export interface FactorView {
   label: string;
   createdAt: number;
   lastUsedAt: number | null;
+  provider?: PasskeyProvider | null;
 }
 
 function factorRow(factor: FactorView): string {
   const used = factor.lastUsedAt ? ` · Last used ${formatDate(factor.lastUsedAt)}` : '';
   // Under its own heading, the authenticator app needs no name of its own.
   const name = factor.kind === 'totp' ? 'Turned on' : factor.label;
+  // Where the passkey lives, unless its name already says so.
+  const where =
+    factor.provider && factor.provider !== 'other' && PROVIDER_NAMES[factor.provider] !== name
+      ? `${PROVIDER_NAMES[factor.provider]} · `
+      : '';
   return (
     '<li class="app">' +
     '<div class="app-main">' +
     `<p class="app-name">${escapeHtml(name)}</p>` +
-    `<p class="app-meta">Added ${formatDate(factor.createdAt)}${used}</p>` +
+    `<p class="app-meta">${where}Added ${formatDate(factor.createdAt)}${used}</p>` +
     '</div>' +
     '<form method="post" action="/account/security/factors/remove">' +
     `<input type="hidden" name="factor" value="${escapeHtml(factor.id)}">` +
@@ -1271,7 +1278,14 @@ export function securityPage(params: {
       '<div class="add-passkey">' +
       '<label class="field"><span>Name (optional)</span>' +
       '<input id="passkey-label" type="text" maxlength="60" autocomplete="off" placeholder="e.g. MacBook, YubiKey"></label>' +
-      `<button class="button primary" type="button" data-passkey="register" data-status="passkey-status" data-label="passkey-label" data-next="${next}" hidden>Add a passkey</button>` +
+      // passkey.js puts this device's own provider first (Apple on a Mac, iPhone or iPad; Google
+      // elsewhere) and makes it the primary button. Either works on any device.
+      '<div class="passkey-choices" data-passkey-choices>' +
+      `<button class="button primary" type="button" data-passkey="register" data-provider="apple" data-status="passkey-status" data-label="passkey-label" data-next="${next}" hidden>Add an Apple passkey</button>` +
+      `<button class="button secondary" type="button" data-passkey="register" data-provider="google" data-status="passkey-status" data-label="passkey-label" data-next="${next}" hidden>Add a Google passkey</button>` +
+      `<button class="link-button" type="button" data-passkey="register" data-provider="any" data-status="passkey-status" data-label="passkey-label" data-next="${next}" hidden>Use a security key or another password manager</button>` +
+      '</div>' +
+      '<p class="note passkey-note">Apple passkeys are saved in iCloud Keychain and work on your Mac, iPhone and iPad. Google passkeys are saved in Google Password Manager and work in Chrome and on Android. You can add both.</p>' +
       '<noscript><p class="note">Adding a passkey needs JavaScript.</p></noscript>' +
       '<p class="field-status" id="passkey-status" role="alert"></p>' +
       '</div></div>' +
@@ -1390,11 +1404,18 @@ export function challengePage(params: {
       }</p>` +
       locked +
       (params.error ? `<p class="warning" role="alert">${escapeHtml(params.error)}</p>` : '') +
+      // With a passkey, passkey.js asks for one as soon as the page opens (this device's own
+      // kind first: Apple on a Mac, iPhone or iPad, Google elsewhere), and keeps the other ways
+      // folded away until that fails or is cancelled. Not after a wrong code: the person chose
+      // a code then. Without JavaScript everything stays shown.
       (params.hasPasskey
-        ? `<button class="button primary wide" type="button" data-passkey="authenticate" data-status="challenge-status" data-return-to="${returnTo}" hidden${disabled}>Use a passkey</button>` +
+        ? `<button class="button primary wide" type="button" data-passkey="authenticate" data-status="challenge-status" data-return-to="${returnTo}"${params.error || params.lockedUntil ? '' : ' data-auto="1"'} hidden${disabled}>Use a passkey</button>` +
+          `<button class="button secondary wide" type="button" data-passkey="authenticate" data-prefer="any" data-status="challenge-status" data-return-to="${returnTo}" data-fallback hidden${disabled}>Use another passkey or a phone</button>` +
           '<noscript><p class="note">Passkeys need JavaScript. Use a code instead.</p></noscript>' +
-          '<p class="field-status" id="challenge-status" role="alert"></p>'
+          '<p class="field-status" id="challenge-status" role="alert"></p>' +
+          '<button class="link-button other-ways-toggle" type="button" data-show-other-ways hidden>Use another way</button>'
         : '') +
+      '<div class="other-ways" data-other-ways>' +
       (params.hasTotp
         ? '<form method="post" action="/mfa/totp" class="code-form">' +
           `<input type="hidden" name="return_to" value="${returnTo}">` +
@@ -1408,6 +1429,7 @@ export function challengePage(params: {
       '<label class="field"><span>Recovery code</span>' +
       `<input name="code" type="text" autocomplete="off" spellcheck="false" maxlength="20" required${disabled}></label>` +
       `<button class="button secondary" type="submit"${disabled}>Use code</button></form></details>` +
+      '</div>' +
       '<form method="post" action="/logout" class="signout"><button class="link-button" type="submit">Sign out</button></form>',
     { passkeyScript: params.hasPasskey },
   );

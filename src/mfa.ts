@@ -1,4 +1,5 @@
 import { base64url, hmacHex, sha256 } from './crypto';
+import type { PasskeyProvider } from './passkey-providers';
 
 /**
  * Second factor (DESIGN §4.7): storage, policy and lockout. The WebAuthn and TOTP checks are in
@@ -22,6 +23,8 @@ export interface Factor {
   label: string;
   createdAt: number;
   lastUsedAt: number | null;
+  /** Passkeys: where it lives; null when added before this was recorded, and for the app. */
+  provider: PasskeyProvider | null;
 }
 
 export interface PasskeyRecord {
@@ -30,6 +33,7 @@ export interface PasskeyRecord {
   publicKey: string;
   signCount: number;
   transports: string[];
+  provider: PasskeyProvider | null;
 }
 
 export interface TotpRecord {
@@ -136,7 +140,7 @@ export async function decryptSecret(
 export async function listFactors(db: D1Database, userId: string): Promise<Factor[]> {
   const { results } = await db
     .prepare(
-      `SELECT id, kind, label, created_at, last_used_at FROM mfa_factors
+      `SELECT id, kind, label, created_at, last_used_at, webauthn_provider FROM mfa_factors
        WHERE user_id = ? ORDER BY created_at, id`,
     )
     .bind(userId)
@@ -146,6 +150,7 @@ export async function listFactors(db: D1Database, userId: string): Promise<Facto
       label: string;
       created_at: number;
       last_used_at: number | null;
+      webauthn_provider: PasskeyProvider | null;
     }>();
   return results.map((row) => ({
     id: row.id,
@@ -153,14 +158,16 @@ export async function listFactors(db: D1Database, userId: string): Promise<Facto
     label: row.label,
     createdAt: row.created_at,
     lastUsedAt: row.last_used_at,
+    provider: row.webauthn_provider,
   }));
 }
 
 export async function listPasskeys(db: D1Database, userId: string): Promise<PasskeyRecord[]> {
   const { results } = await db
     .prepare(
-      `SELECT id, webauthn_credential_id, webauthn_public_key, webauthn_sign_count, webauthn_transports
-       FROM mfa_factors WHERE user_id = ? AND kind = 'webauthn'`,
+      `SELECT id, webauthn_credential_id, webauthn_public_key, webauthn_sign_count, webauthn_transports,
+              webauthn_provider
+       FROM mfa_factors WHERE user_id = ? AND kind = 'webauthn' ORDER BY created_at, id`,
     )
     .bind(userId)
     .all<{
@@ -169,6 +176,7 @@ export async function listPasskeys(db: D1Database, userId: string): Promise<Pass
       webauthn_public_key: string;
       webauthn_sign_count: number | null;
       webauthn_transports: string | null;
+      webauthn_provider: PasskeyProvider | null;
     }>();
   return results.map((row) => ({
     id: row.id,
@@ -176,6 +184,7 @@ export async function listPasskeys(db: D1Database, userId: string): Promise<Pass
     publicKey: row.webauthn_public_key,
     signCount: row.webauthn_sign_count ?? 0,
     transports: row.webauthn_transports ? (JSON.parse(row.webauthn_transports) as string[]) : [],
+    provider: row.webauthn_provider,
   }));
 }
 
@@ -199,13 +208,16 @@ export async function addPasskey(
     signCount: number;
     transports: string[];
     label: string;
+    aaguid?: string | null;
+    provider?: PasskeyProvider | null;
   },
 ): Promise<void> {
   await db
     .prepare(
       `INSERT INTO mfa_factors (id, user_id, kind, label, created_at, webauthn_credential_id,
-         webauthn_public_key, webauthn_sign_count, webauthn_transports)
-       VALUES (?, ?, 'webauthn', ?, ?, ?, ?, ?, ?)`,
+         webauthn_public_key, webauthn_sign_count, webauthn_transports, webauthn_aaguid,
+         webauthn_provider)
+       VALUES (?, ?, 'webauthn', ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       crypto.randomUUID(),
@@ -216,6 +228,8 @@ export async function addPasskey(
       passkey.publicKey,
       passkey.signCount,
       JSON.stringify(passkey.transports),
+      passkey.aaguid ?? null,
+      passkey.provider ?? null,
     )
     .run();
 }

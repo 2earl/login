@@ -82,7 +82,23 @@ export class SoftAuthenticator {
   constructor(
     private readonly rpId = 'login.2earl.com',
     private readonly origin = 'https://login.2earl.com',
+    /** The authenticator's AAGUID (all zeros by default, as with "none" attestation). */
+    private readonly aaguid = '00000000-0000-0000-0000-000000000000',
+    /** What the browser reports: "platform" for this device's own, as Safari and Chrome do. */
+    private readonly attachment: 'platform' | 'cross-platform' | null = null,
   ) {}
+
+  /** An authenticator of a known provider, made on the device itself. */
+  static of(provider: 'apple' | 'google'): SoftAuthenticator {
+    return new SoftAuthenticator(
+      undefined,
+      undefined,
+      provider === 'apple'
+        ? 'fbfc3007-154e-4ecc-8c0b-6e020557d7bd'
+        : 'ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4',
+      'platform',
+    );
+  }
 
   get id(): string {
     return base64url(this.credentialId);
@@ -122,7 +138,7 @@ export class SoftAuthenticator {
       await sha256(encoder.encode(this.rpId)),
       new Uint8Array([0x45]), // UP | UV | AT
       new Uint8Array(4), // counter 0
-      new Uint8Array(16), // AAGUID
+      Uint8Array.from(this.aaguid.replace(/-/g, '').match(/../g) ?? [], (h) => parseInt(h, 16)), // AAGUID
       idLength,
       this.credentialId,
       coseKey,
@@ -138,6 +154,7 @@ export class SoftAuthenticator {
       id: this.id,
       rawId: this.id,
       type: 'public-key',
+      ...(this.attachment ? { authenticatorAttachment: this.attachment } : {}),
       clientExtensionResults: {},
       response: {
         clientDataJSON: base64url(this.clientData('webauthn.create', options.challenge)),

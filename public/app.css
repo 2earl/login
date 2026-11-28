@@ -285,6 +285,12 @@ p {
   }
 }
 
+/* `hidden` wins over a display rule (.button is inline-flex): passkey buttons wait for the script,
+   and the second-factor step folds its other ways away while the passkey request is open. */
+[hidden] {
+  display: none !important;
+}
+
 .button {
   display: inline-flex;
   align-items: center;
@@ -590,6 +596,16 @@ p {
 }
 
 .code-form {
+  margin: 0 0 1.25rem;
+}
+
+/* The second-factor step: the fallback passkey button and the way to the codes. */
+.button.wide + .button.wide {
+  margin-top: 0.75rem;
+}
+
+.other-ways-toggle {
+  display: block;
   margin: 0 0 1.25rem;
 }
 
@@ -3256,6 +3272,18 @@ details.panel[open] > .panel-summary::before {
 .card-body > .add-passkey .field {
   flex: 1 1 14rem;
   max-width: 22rem;
+  margin: 0;
+}
+
+.card-body > .add-passkey .passkey-choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.card-body > .add-passkey .passkey-note {
+  flex-basis: 100%;
   margin: 0;
 }
 

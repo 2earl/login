@@ -130,7 +130,7 @@ test('screens', async ({ page }) => {
   await visit('account-security', '/account/security');
   await page.goto('/account/security');
   await touch(true);
-  await page.getByRole('button', { name: 'Add a passkey' }).click();
+  await page.getByRole('button', { name: 'Add a Google passkey' }).click();
   await page.waitForURL('**/recovery-codes');
   await shoot('recovery-codes');
   await page.getByRole('link', { name: 'I’ve saved them' }).click();
@@ -146,8 +146,9 @@ test('screens', async ({ page }) => {
   await page.goto('/login');
   await page.getByRole('link', { name: 'Continue with Google' }).click();
   await shoot('mfa');
+  // The page starts the passkey request itself; with a touch, reopening it is enough.
   await touch(true);
-  await page.getByRole('button', { name: 'Use a passkey' }).click();
+  await page.reload({ waitUntil: 'commit' }).catch(() => null);
   await page.waitForURL('**/account', { timeout: 20_000 });
 
   // An app to consent to.
