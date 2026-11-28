@@ -309,6 +309,13 @@ export const SERVICES: readonly Service[] = [
       'emanet:partner': 'Sign in to Emanet Kurumsal for your organization',
       'emanet:field': 'Sign in to Emanet Saha as a field agent',
       'emanet:control': 'Sign in to Emanet Merkez as 2earl staff',
+      // The creditors' API (emanet-kurumsal /api/v1), for the organization's service accounts.
+      // Kurumsal takes these only from service accounts, never from a person's token.
+      'emanet:cases.read': 'Read your organization’s cases and their timelines in Emanet',
+      'emanet:cases.write':
+        'Send, change, confirm and withdraw your organization’s cases in Emanet',
+      'emanet:events.read': 'Read your organization’s case events in Emanet',
+      'emanet:invoices.read': 'Read your organization’s Emanet invoices',
     },
     deletionBinding: 'EMANET_EVENTS',
     organizationEvents: true,
@@ -403,6 +410,10 @@ export const SERVICES: readonly Service[] = [
         'emanet:control': ['emanet:control.review', ...MERKEZ_CHANGES],
         // Field agents' rights are their status in emanet-core, not roles.
         'emanet:field': [],
+        'emanet:cases.read': ['emanet:cases.read'],
+        'emanet:cases.write': ['emanet:cases.read', 'emanet:cases.write'],
+        'emanet:events.read': ['emanet:cases.read'],
+        'emanet:invoices.read': ['emanet:cases.read'],
       },
     },
     endpoints: [

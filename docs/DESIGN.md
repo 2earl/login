@@ -1596,6 +1596,10 @@ security token service for machines.
   only for the app's own resource. Each names the person acting (`{ userId, aal2At }`): an active
   owner or admin of the organization, and for a change a second factor within 15 minutes, checked
   live. Recorded in the organization's activity with `via: <app>`. KYC's developer area uses it.
+- **Emanet's creditor API** (2026-11-29): `emanet:cases.read`, `emanet:cases.write`,
+  `emanet:events.read`, `emanet:invoices.read` on Kurumsal's resource, for service accounts only
+  (Kurumsal refuses a person's token at `/api/v1`). They replace Kurumsal's own `emk_` keys;
+  Kurumsal's API keys page uses the entrypoint with `props: { service: 'emanet' }`.
 
 ### 4.34 The authorization API (phase 13a)
 
