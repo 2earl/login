@@ -1419,6 +1419,14 @@ with the directory's groups too) and give them roles like directory groups. They
 in apps: organization roles and app access still follow the directory alone. Leaving the
 organization takes a person out of its groups; deleting a group takes its roles back (triggers).
 
+**Emanet Merkez's staff permissions** (owner, 2026-11-28). `emanet:control.change` covered
+everything staff can change. It is split by area: `emanet:control.partners`, `.agents` (including
+an agent's bank account for payouts), `.deliveries`, `.money`, `.settings` and `.privacy`. The
+role `emanet:staff_finance` (privileged) holds review, money and deliveries, and not agents' bank
+accounts, so whoever sends payouts can't redirect them. `emanet:staff_admin` holds all of them, and
+the 2earl owner and admins keep it by default (`staffDefaults`). `emanet:control.change` stays in
+`staff_admin` until Emanet Merkez checks the six, then goes.
+
 **Asking for a role, and help from 2earl** (phase 13e, migration 0032, `src/authz/requests.ts`).
 Every member sees "Roles in apps": members only what they may do, and a form to ask for an app
 role (not privileged, not login's) for 1–720 hours with a reason; up to 5 waiting, lapsing after

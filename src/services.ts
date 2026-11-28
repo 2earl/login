@@ -57,6 +57,16 @@ export interface Service {
   firstPartyClients?: Readonly<Record<string, (env: Env) => readonly string[]>>;
 }
 
+/** What Emanet Merkez's staff may change, one permission per area (split from control.change). */
+const MERKEZ_CHANGES = [
+  'emanet:control.partners',
+  'emanet:control.agents',
+  'emanet:control.deliveries',
+  'emanet:control.money',
+  'emanet:control.settings',
+  'emanet:control.privacy',
+] as const;
+
 export const SERVICES: readonly Service[] = [
   {
     id: 'mcp',
@@ -124,8 +134,17 @@ export const SERVICES: readonly Service[] = [
         'emanet:integrations.manage':
           'Manage API keys and webhooks, which act for the organization',
         'emanet:control.review': 'Open Emanet Merkez and settle identity reviews',
+        // Kept until Emanet Merkez checks the six below (emanet-merkez, DESIGN §4.32); then removed.
         'emanet:control.change':
           'Change partners, agents and settings, confirm deliveries and move money in Emanet Merkez',
+        'emanet:control.partners': 'Onboard partners and change their terms, prices and fields',
+        'emanet:control.agents':
+          'Activate, suspend and vet field agents, and change their bank account for payouts',
+        'emanet:control.deliveries': 'Confirm or dismiss deliveries to the impound lot',
+        'emanet:control.money': 'Issue invoices, record receipts, send payouts and close months',
+        'emanet:control.settings': 'Change Emanet’s settings, providers and launch readiness',
+        'emanet:control.privacy':
+          'Answer privacy requests, erase data, place legal holds and open the sealed archive',
       },
       roles: {
         'emanet:partner_admin': {
@@ -147,7 +166,18 @@ export const SERVICES: readonly Service[] = [
           name: 'Merkez admin',
           assignable: 'platform',
           privileged: true,
-          permissions: ['emanet:control.review', 'emanet:control.change'],
+          permissions: ['emanet:control.review', 'emanet:control.change', ...MERKEZ_CHANGES],
+        },
+        // Money and deliveries, nothing else: not partners, agents' bank accounts or settings.
+        'emanet:staff_finance': {
+          name: 'Merkez finance',
+          assignable: 'platform',
+          privileged: true,
+          permissions: [
+            'emanet:control.review',
+            'emanet:control.money',
+            'emanet:control.deliveries',
+          ],
         },
         'emanet:staff_reviewer': {
           name: 'Merkez reviewer',
@@ -170,7 +200,7 @@ export const SERVICES: readonly Service[] = [
       supportRole: 'emanet:viewer',
       scopeGrants: {
         'emanet:partner': ['emanet:cases.read', 'emanet:cases.write', 'emanet:integrations.manage'],
-        'emanet:control': ['emanet:control.review', 'emanet:control.change'],
+        'emanet:control': ['emanet:control.review', 'emanet:control.change', ...MERKEZ_CHANGES],
         // Field agents' rights are their status in emanet-core, not roles.
         'emanet:field': [],
       },

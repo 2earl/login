@@ -13,6 +13,18 @@ import {
 } from '../src/authz/store';
 import { T0, group, member, org, owner, resetAuthz, staff, user } from './authz-fixtures';
 
+/** What Merkez admins hold: review, the old catch-all and the six areas split from it. */
+const MERKEZ_ADMIN = [
+  'emanet:control.agents',
+  'emanet:control.change',
+  'emanet:control.deliveries',
+  'emanet:control.money',
+  'emanet:control.partners',
+  'emanet:control.privacy',
+  'emanet:control.review',
+  'emanet:control.settings',
+];
+
 const ctx = { now: T0 + 10 };
 const u = (id: string) => ({ type: 'user' as const, id });
 const perms = async (id: string, service: string, orgId: string | null, scopes?: string[]) =>
@@ -67,13 +79,33 @@ describe('base roles (DESIGN §4.32)', () => {
     expect(await perms('owner', 'emanet', 'o1')).toEqual([]);
   });
 
+  it('lets a Merkez finance role move money and confirm deliveries, and nothing else', async () => {
+    await owner('boss');
+    await user('fin');
+    await staff('fin', 'support');
+    const given = await assignRole(env, T0, {
+      orgId: null,
+      principal: { kind: 'user', id: 'fin' },
+      role: 'emanet:staff_finance',
+      grantedBy: 'boss',
+    });
+    expect(given.ok).toBe(true);
+    expect(await perms('fin', 'emanet', null)).toEqual([
+      'emanet:control.deliveries',
+      'emanet:control.money',
+      'emanet:control.review',
+    ]);
+    // The 2earl owner keeps every Merkez permission, finance's included.
+    expect(await perms('boss', 'emanet', null)).toEqual(MERKEZ_ADMIN);
+  });
+
   it('give staff what Emanet Merkez’s `can` map gave, across 2earl only', async () => {
     await owner('boss');
     await user('ops');
     await staff('ops', 'admin');
     await user('help');
     await staff('help', 'support');
-    const all = ['emanet:control.change', 'emanet:control.review'];
+    const all = MERKEZ_ADMIN;
     expect(await perms('boss', 'emanet', null)).toEqual(all);
     expect(await perms('ops', 'emanet', null)).toEqual(all);
     expect(await perms('help', 'emanet', null)).toEqual(['emanet:control.review']);
@@ -270,10 +302,7 @@ describe('platform assignments (staff)', () => {
       grantedBy: 'boss',
     });
     expect(result.ok).toBe(true);
-    expect(await perms('ops', 'emanet', null)).toEqual([
-      'emanet:control.change',
-      'emanet:control.review',
-    ]);
+    expect(await perms('ops', 'emanet', null)).toEqual(MERKEZ_ADMIN);
     await env.DB.prepare("DELETE FROM staff WHERE user_id = 'ops'").run();
     expect(await perms('ops', 'emanet', null)).toEqual([]);
     expect(await listAssignments(env.DB, null, T0)).toEqual([]);

@@ -3,6 +3,18 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { assignRole } from '../src/authz/store';
 import { T0, member, org, owner, resetAuthz, staff, user } from './authz-fixtures';
 
+/** What Merkez admins hold: review, the old catch-all and the six areas split from it. */
+const MERKEZ_ADMIN = [
+  'emanet:control.agents',
+  'emanet:control.change',
+  'emanet:control.deliveries',
+  'emanet:control.money',
+  'emanet:control.partners',
+  'emanet:control.privacy',
+  'emanet:control.review',
+  'emanet:control.settings',
+];
+
 /**
  * The Authorization entrypoint (DESIGN §4.34), called the way an app's Service Binding calls it:
  * through the Worker's real export, with the app's service ID as props.
@@ -129,7 +141,7 @@ describe('Authorization.permissionsOf', () => {
     await staff('help', 'support');
     expect(
       (await emanet().permissionsOf({ subject: { type: 'user', id: 'boss' } })).permissions,
-    ).toEqual(['emanet:control.change', 'emanet:control.review']);
+    ).toEqual(MERKEZ_ADMIN);
     expect(
       (await emanet().permissionsOf({ subject: { type: 'user', id: 'help' } })).permissions,
     ).toEqual(['emanet:control.review']);
