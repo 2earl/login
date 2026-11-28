@@ -12,7 +12,11 @@ import { CUSTOM_ROLE_PATTERN, serviceOf, type BaseOrgRole, type BaseStaffRole } 
  *   assignments in that organization, held directly or through a directory group it is an active
  *   member of;
  * - **across 2earl** (no organization): the role its staff role implies, plus its platform
- *   assignments.
+ *   assignments, plus what it holds in the app's team (an internal organization, §4.35): the
+ *   role its base role there implies and the platform roles given to it there.
+ *
+ * In an app whose organizations are its customers (`customers`), an organization holds nothing
+ * until 2earl has enrolled it, and nothing while that is suspended.
  *
  * The two never mix: staff hold nothing inside an organization because they are staff, and an
  * organization role gives nothing across 2earl. Inactive accounts and organizations hold nothing;
@@ -89,18 +93,39 @@ export async function effective(
   const db = env.DB;
   const result = empty();
   const roleIds: { role: string; resource: string }[] = [];
+  // The app's team the subject acts through, across 2earl (DESIGN §4.35).
+  let team: string | null = null;
+
+  if (orgId !== null && manifest.customers) {
+    const enrolled = await db
+      .prepare(
+        "SELECT 1 AS ok FROM org_services WHERE org_id = ? AND service = ? AND status = 'active'",
+      )
+      .bind(orgId, query.service)
+      .first<{ ok: number }>();
+    if (!enrolled) return empty();
+  }
 
   if (subject.type === 'service_account') {
-    // A service account (DESIGN §4.33) holds only what it was given, in its own organization.
+    // A service account (DESIGN §4.33) holds only what it was given, in its own organization,
+    // or across 2earl when that organization is the app's team.
     const account = await db
       .prepare(
-        `SELECT s.org_id FROM service_accounts s
+        `SELECT s.org_id, o.kind, o.internal_service FROM service_accounts s
          JOIN organizations o ON o.id = s.org_id AND o.status = 'active'
          WHERE s.id = ? AND s.status = 'active'`,
       )
       .bind(subject.id)
-      .first<{ org_id: string }>();
-    if (!account || orgId === null || account.org_id !== orgId) return empty();
+      .first<{ org_id: string; kind: string; internal_service: string | null }>();
+    if (!account) return empty();
+    if (orgId === null) {
+      if (account.kind !== 'internal' || account.internal_service !== query.service) {
+        return empty();
+      }
+      team = account.org_id;
+    } else if (account.org_id !== orgId) {
+      return empty();
+    }
   } else {
     const user = await db
       .prepare('SELECT status FROM users WHERE id = ?')
@@ -168,6 +193,20 @@ export async function effective(
     result.baseRole = staff;
     const implied = staff ? manifest.staffDefaults?.[staff] : undefined;
     if (implied) roleIds.push({ role: implied, resource: '' });
+    const member = await db
+      .prepare(
+        `SELECT o.id, m.role FROM organizations o
+         JOIN org_members m ON m.org_id = o.id AND m.user_id = ?2
+         WHERE o.kind = 'internal' AND o.internal_service = ?1 AND o.status = 'active'`,
+      )
+      .bind(query.service, subject.id)
+      .first<{ id: string; role: BaseOrgRole }>();
+    if (member) {
+      team = member.id;
+      result.baseRole ??= member.role;
+      const fromTeam = manifest.teamDefaults?.[member.role];
+      if (fromTeam) roleIds.push({ role: fromTeam, resource: '' });
+    }
   }
 
   const { results: assigned } = await db
@@ -176,7 +215,8 @@ export async function effective(
        WHERE a.service = ?1
          AND (a.expires_at IS NULL OR a.expires_at > ?2)
          AND ((?3 IS NULL AND a.scope_kind = 'platform')
-              OR (a.scope_kind = 'org' AND a.org_id = ?3))
+              OR (a.scope_kind = 'org' AND a.org_id = ?3)
+              OR (?3 IS NULL AND a.scope_kind = 'org' AND a.org_id = ?6))
          AND ((a.principal_kind = ?5 AND a.principal_id = ?4)
               OR (?5 = 'user' AND a.principal_kind = 'group' AND a.scope_kind = 'org' AND a.principal_id IN (
                 SELECT gm.group_id FROM scim_group_members gm
@@ -189,7 +229,7 @@ export async function effective(
        ORDER BY a.role, a.resource
        LIMIT 500`,
     )
-    .bind(query.service, now, orgId, subject.id, subject.type)
+    .bind(query.service, now, orgId, subject.id, subject.type, team)
     .all<{ role: string; resource: string; condition: string }>();
   // Conditions (src/authz/conditions.ts): a role with one counts only when it holds now.
   let managed: boolean | undefined;

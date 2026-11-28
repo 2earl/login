@@ -48,6 +48,16 @@ export interface ServiceAuthz {
    * phase 13e). None: staff can't be let in to this service.
    */
   supportRole?: string;
+  /**
+   * Organizations are this app's customers (DESIGN §4.35): one holds the app's permissions only
+   * while 2earl has enrolled it (`org_services`). Unset: every organization may use the app.
+   */
+  customers?: true;
+  /**
+   * The app's team (an internal organization, DESIGN §4.35): the platform role each of its base
+   * roles implies across 2earl. Unlisted: none, until a role is given in the team.
+   */
+  teamDefaults?: Readonly<Partial<Record<BaseOrgRole, string>>>;
 }
 
 export const PERMISSION_PATTERN = /^[a-z][a-z0-9-]*:[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;

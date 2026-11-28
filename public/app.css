@@ -832,6 +832,11 @@ h2 .tag {
   color: var(--danger-fg);
 }
 
+.tag.tag-good {
+  background: var(--good-tint, #e6f3ec);
+  color: var(--good, #1a7048);
+}
+
 .tag.tag-muted {
   background: var(--rule);
   color: var(--fg);

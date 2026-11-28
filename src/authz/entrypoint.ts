@@ -9,6 +9,7 @@ import {
   type Subject,
 } from './engine';
 import { serviceOf } from './types';
+import { customersOf } from '../customers';
 
 /**
  * The authorization API for 2earl's apps (DESIGN §4.34): what a person may do, read live. A named
@@ -213,5 +214,42 @@ export class Authorization extends WorkerEntrypoint<Env, AuthorizationProps> {
     const orgId = orgOf(query.orgId);
     if (orgId === null) throw new BadQuery('orgId is required');
     return subjectsWith(this.env, { action: this.ownAction(query.action), orgId });
+  }
+
+  /**
+   * Whether an organization is the calling app's customer (DESIGN §4.35): its enrolment status,
+   * or null when it isn't enrolled. An organization 2earl suspended reads as suspended.
+   */
+  async customer(query: {
+    orgId: string;
+  }): Promise<{ status: 'active' | 'suspended'; name: string; since: number } | null> {
+    const orgId = orgOf(query.orgId);
+    if (orgId === null) throw new BadQuery('orgId is required');
+    const row = await this.env.DB.prepare(
+      `SELECT s.status, o.status AS org_status, o.name, s.enrolled_at FROM org_services s
+       JOIN organizations o ON o.id = s.org_id WHERE s.org_id = ? AND s.service = ?`,
+    )
+      .bind(orgId, this.caller())
+      .first<{
+        status: 'active' | 'suspended';
+        org_status: string;
+        name: string;
+        enrolled_at: number;
+      }>();
+    if (!row) return null;
+    return {
+      status: row.status === 'active' && row.org_status === 'active' ? 'active' : 'suspended',
+      name: row.name,
+      since: row.enrolled_at,
+    };
+  }
+
+  /** The calling app's customer organizations, by name; up to 1,000. */
+  async customers(): Promise<{ orgId: string; name: string; status: 'active' | 'suspended' }[]> {
+    return (await customersOf(this.env.DB, this.caller())).map((c) => ({
+      orgId: c.orgId,
+      name: c.name,
+      status: c.status === 'active' && c.orgActive ? 'active' : 'suspended',
+    }));
   }
 }

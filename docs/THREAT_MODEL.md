@@ -358,6 +358,8 @@ boundary → mitigations → residual risks. Re-review whenever a phase changes 
 | Z11 | Any app asks for a 2earl app's own sign-in scope and a person approves it | `firstPartyClients`: refused for any other client at `/authorize` and every exchange once enforced; reported until then (tested) |
 | Z14 | 2earl staff see an organization's data in an app without it knowing | Only with an owner's support grant, for at most 72 hours, read-only role, each look in the organization's activity (tested) |
 | Z15 | A member gets a role by asking | Only an owner or admin who could give the role decides; never privileged or login roles; time-limited (tested) |
+| Z16 | An organization uses an app it has no agreement for | Enrolment by 2earl staff only; an unenrolled or suspended organization holds none of the app's permissions, its service accounts included (tested) |
+| Z17 | An app team's admin makes themselves or others powerful across 2earl | Only the app's platform roles, only what the giver holds, privileged ones by the team's owners; the 2earl owner makes teams and owns them first (tested) |
 | Z10 | Login is unavailable | Every permission check fails closed (the app answers 503). Wider blast radius than sign-in alone; accepted |
 
 ### D — DPoP and pushed authorization requests (DESIGN §4.15, phase 9d)

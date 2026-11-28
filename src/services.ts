@@ -236,6 +236,10 @@ const KYC_AUTHZ: ServiceAuthz = {
   staffDefaults: { owner: 'kyc:operator', admin: 'kyc:platform_admin', support: 'kyc:support' },
   // Staff an owner lets in see status and usage, never identities or photos.
   supportRole: 'kyc:auditor',
+  // KYC's customers are organizations 2earl enrolled (DESIGN §4.35).
+  customers: true,
+  // The KYC team: its owner administers; admins and auditors get support's view until given more.
+  teamDefaults: { owner: 'kyc:platform_admin', admin: 'kyc:support', auditor: 'kyc:support' },
   scopeGrants: {
     'kyc:console': '*',
     'kyc:sessions.write': ['kyc:sessions.create'],
@@ -291,7 +295,7 @@ export const SERVICES: readonly Service[] = [
     // export; each app is its own resource with its own scope, so a token for one app is useless
     // at another. Creditors are organizations, so deleting one reaches Emanet too.
     id: 'emanet',
-    name: 'Emanet Kurumsal',
+    name: 'Emanet',
     resource: (env) => env.EMANET_KURUMSAL_RESOURCE,
     scopes: {
       'emanet:partner': 'Sign in to Emanet Kurumsal for your organization',
@@ -376,6 +380,14 @@ export const SERVICES: readonly Service[] = [
       },
       // Staff let in by an owner read, and change nothing.
       supportRole: 'emanet:viewer',
+      // Banks and other creditors are enrolled by 2earl (DESIGN §4.35).
+      customers: true,
+      // The Emanet team: its owner runs Merkez; admins and auditors review until given more.
+      teamDefaults: {
+        owner: 'emanet:staff_admin',
+        admin: 'emanet:staff_reviewer',
+        auditor: 'emanet:staff_reviewer',
+      },
       scopeGrants: {
         'emanet:partner': ['emanet:cases.read', 'emanet:cases.write', 'emanet:integrations.manage'],
         'emanet:control': ['emanet:control.review', ...MERKEZ_CHANGES],
