@@ -66,26 +66,17 @@ const encoder = new TextEncoder();
 const NOTICES: Record<string, string> = {
   added: 'Second factor added.',
   removed: 'Second factor removed.',
-  saved_google:
-    'Passkey added. Your browser saved it in Google Password Manager, not iCloud Keychain. For an Apple passkey, add another and choose iCloud Keychain in the browser’s window, or use Safari.',
-  saved_apple:
-    'Passkey added. Your browser saved it in iCloud Keychain, not Google Password Manager. For a Google passkey, add another in Chrome, or with your Android phone.',
 };
 
-/** The registration challenge, and the provider the page asked for. */
-function parseRegisterPending(
-  value: string | null,
-): { challenge: string; provider: RequestedProvider } | null {
-  if (!value) return null;
-  // A challenge stored before providers were asked for is the bare challenge.
-  if (!value.startsWith('{')) return { challenge: value, provider: 'any' };
+/**
+ * The registration challenge. A few minutes after a deploy it may still be in the earlier form
+ * `{"challenge": …, "provider": …}`; otherwise it is the bare challenge.
+ */
+function registerChallenge(value: string | null): string | null {
+  if (!value?.startsWith('{')) return value;
   try {
-    const parsed = JSON.parse(value) as { challenge?: unknown; provider?: unknown };
-    if (typeof parsed.challenge !== 'string') return null;
-    return {
-      challenge: parsed.challenge,
-      provider: isRequestedProvider(parsed.provider) ? parsed.provider : 'any',
-    };
+    const parsed = JSON.parse(value) as { challenge?: unknown };
+    return typeof parsed.challenge === 'string' ? parsed.challenge : null;
   } catch {
     return null;
   }
@@ -152,13 +143,7 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
    * After a factor is added. The first one also proves possession (the session becomes aal2) and
    * creates recovery codes, shown once on the next page.
    */
-  async function factorAdded(
-    c: AppContext,
-    session: Session,
-    kind: string,
-    next: string,
-    done = 'added',
-  ) {
+  async function factorAdded(c: AppContext, session: Session, kind: string, next: string) {
     const now = deps.now();
     await audit(c.env.DB, now, 'mfa.enrolled', {
       actorUserId: session.user.id,
@@ -166,7 +151,7 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
       detail: { kind },
     });
     notifyLater(c, session.user.id, { kind: 'factor_added', factor: factorName(kind) });
-    if (session.hasFactor) return `/account/security?done=${done}`;
+    if (session.hasFactor) return '/account/security?done=added';
     await markSessionAal2(c.env.DB, session.idHash, now);
     const codes = await regenerateRecoveryCodes(
       c.env.DB,
@@ -220,29 +205,17 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!isSameOrigin(c)) return c.json({ message: 'Forbidden.' }, 403);
     const session = signedIn(c);
     if (!session) return c.json({ message: 'Sign in again.' }, 401);
-    const body = await c.req
-      .json<{ provider?: unknown; where?: unknown }>()
-      .catch((): { provider?: unknown; where?: unknown } => ({}));
-    const provider: RequestedProvider = isRequestedProvider(body.provider) ? body.provider : 'any';
-    const where = body.where === 'here' || body.where === 'phone' ? body.where : null;
     // Confirming it's you first (a passkey sign-in on /mfa) is not the add itself: the page
-    // comes back with ?add= and passkey.js picks up the add the person asked for.
-    const redirect = changeCheck(session, deps.now(), `/account/security?add=${provider}`);
+    // comes back with ?add=1 and passkey.js carries on with the add.
+    const redirect = changeCheck(session, deps.now(), '/account/security?add=1');
     if (redirect) return c.json({ redirect });
 
     const { rpID } = relyingParty(c.env);
     const passkeys = await listPasskeys(c.env.DB, session.user.id);
-    // Asking for an Apple passkey, only Apple ones are excluded: Chrome refuses to make any new
-    // passkey once it finds an excluded one it holds, so a Google passkey would block the Apple
-    // one. Asking for a Google one, passkeys from before providers were recorded are excluded
-    // too: almost all of them were made in Chrome, so Google Password Manager says it has one
-    // instead of quietly replacing it (one passkey per account there) and leaving a dead row.
-    const excluded =
-      provider === 'any'
-        ? passkeys
-        : passkeys.filter(
-            (p) => p.provider === provider || (provider === 'google' && p.provider === null),
-          );
+    // The browser chooses where the passkey goes (Safari: iCloud Keychain; Chrome: Google
+    // Password Manager unless the person picks iCloud Keychain in its window); the provider is
+    // read from the AAGUID afterwards. Every passkey is excluded, so a password manager that
+    // already holds this account's passkey says so instead of replacing it.
     const options = await generateRegistrationOptions({
       rpName: '2earl',
       rpID,
@@ -250,25 +223,11 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
       userDisplayName: session.user.displayName ?? '',
       userID: new Uint8Array(encoder.encode(session.user.id)),
       attestationType: 'none',
-      excludeCredentials: excluded.map((p) => ({ id: p.credentialId, transports: p.transports })),
+      excludeCredentials: passkeys.map((p) => ({ id: p.credentialId, transports: p.transports })),
       authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' },
-      // On this device (Touch ID, Windows Hello, Chrome's own window), or from a phone by QR code
-      // when this browser can't save to the provider asked for (Google from Safari, Apple from
-      // Windows or Android).
-      ...(where === 'here'
-        ? { preferredAuthenticatorType: 'localDevice' as const }
-        : where === 'phone'
-          ? { preferredAuthenticatorType: 'remoteDevice' as const }
-          : {}),
       timeout: 120_000,
     });
-    await putPending(
-      c.env.DB,
-      session.idHash,
-      'webauthn_register',
-      JSON.stringify({ challenge: options.challenge, provider }),
-      deps.now(),
-    );
+    await putPending(c.env.DB, session.idHash, 'webauthn_register', options.challenge, deps.now());
     return c.json(options);
   });
 
@@ -283,11 +242,10 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const body = await c.req
       .json<{ label?: unknown; next?: unknown; platform?: unknown; response?: unknown }>()
       .catch(() => null);
-    const pending = parseRegisterPending(
+    const challenge = registerChallenge(
       await takePending(c.env.DB, session.idHash, 'webauthn_register', now),
     );
-    if (!body || !pending) return c.json({ message: 'This request expired. Try again.' }, 400);
-    const challenge = pending.challenge;
+    if (!body || !challenge) return c.json({ message: 'This request expired. Try again.' }, 400);
 
     const { rpID, origin } = relyingParty(c.env);
     let verification;
@@ -326,15 +284,7 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
       return c.json({ message: 'This passkey is already registered.' }, 409);
     }
     const next = typeof body.next === 'string' ? safeReturnTo(body.next) : '/account';
-    // Asked for Apple, saved in Google Password Manager (Chrome's default), or the other way:
-    // say where it went, so the person can try again and pick the other one in the browser.
-    const elsewhere =
-      pending.provider !== 'any' &&
-      found.provider !== pending.provider &&
-      (found.provider === 'apple' || found.provider === 'google')
-        ? `saved_${found.provider}`
-        : 'added';
-    return c.json({ redirect: await factorAdded(c, session, 'webauthn', next, elsewhere) });
+    return c.json({ redirect: await factorAdded(c, session, 'webauthn', next) });
   });
 
   app.get('/account/security/totp', async (c) => {

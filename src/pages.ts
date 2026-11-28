@@ -1215,8 +1215,6 @@ export function securityPage(params: {
 }): string {
   const next = escapeHtml(params.next);
   const passkeys = params.factors.filter((f) => f.kind === 'webauthn');
-  const hasApple = passkeys.some((f) => f.provider === 'apple');
-  const hasGoogle = passkeys.some((f) => f.provider === 'google');
   const totp = params.factors.find((f) => f.kind === 'totp');
   const hasFactor = params.factors.length > 0;
   const lastFactorLocked = params.mfaRequired && params.factors.length === 1;
@@ -1280,19 +1278,9 @@ export function securityPage(params: {
       '<div class="add-passkey">' +
       '<label class="field"><span>Name (optional)</span>' +
       '<input id="passkey-label" type="text" maxlength="60" autocomplete="off" placeholder="e.g. MacBook, YubiKey"></label>' +
-      // passkey.js puts this device's own provider first (Apple on a Mac, iPhone or iPad; Google
-      // elsewhere) and makes it the primary button. Either works on any device.
-      // A provider that already has the account's passkey shows that instead of a button.
-      '<div class="passkey-choices" data-passkey-choices>' +
-      (hasApple
-        ? `<span class="chip chip-good" data-provider="apple">Apple passkey added</span>`
-        : `<button class="button primary" type="button" data-passkey="register" data-provider="apple" data-status="passkey-status" data-label="passkey-label" data-next="${next}" hidden>Add an Apple passkey</button>`) +
-      (hasGoogle
-        ? `<span class="chip chip-good" data-provider="google">Google passkey added</span>`
-        : `<button class="button secondary" type="button" data-passkey="register" data-provider="google" data-status="passkey-status" data-label="passkey-label" data-next="${next}" hidden>Add a Google passkey</button>`) +
-      `<button class="link-button" type="button" data-passkey="register" data-provider="any" data-status="passkey-status" data-label="passkey-label" data-next="${next}" hidden>Use a security key or another password manager</button>` +
-      '</div>' +
-      '<p class="note passkey-note">Apple passkeys are saved in iCloud Keychain and work on your Mac, iPhone and iPad. Google passkeys are saved in Google Password Manager and work in Chrome and on Android. You can add both.</p>' +
+      `<button class="button primary" type="button" data-passkey="register" data-status="passkey-status" data-label="passkey-label" data-next="${next}" hidden>Add a passkey</button>` +
+      // The browser chooses where a passkey is saved; the list says where each one went.
+      '<p class="note passkey-note">Your browser chooses where it’s saved: iCloud Keychain in Safari, usually Google Password Manager in Chrome. The list shows where each passkey is.</p>' +
       '<noscript><p class="note">Adding a passkey needs JavaScript.</p></noscript>' +
       '<p class="field-status" id="passkey-status" role="alert"></p>' +
       '</div></div>' +

@@ -3275,13 +3275,6 @@ details.panel[open] > .panel-summary::before {
   margin: 0;
 }
 
-.card-body > .add-passkey .passkey-choices {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-}
-
 .card-body > .add-passkey .passkey-note {
   flex-basis: 100%;
   margin: 0;

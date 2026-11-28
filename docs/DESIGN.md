@@ -294,23 +294,16 @@ whether the user passed 2-step verification, so we cannot rely on Google for thi
   verification preferred (a security key without a PIN still counts: it is the *second* factor).
   The browser side is `public/passkey.js`, the only script in the service, loaded only on
   `/account/security` and `/mfa` under `MFA_CSP` (`script-src 'self'; connect-src 'self'`).
-- Apple and Google passkeys (`src/passkey-providers.ts`, migration 0036): a site can't choose
-  where the browser saves a passkey (Safari: iCloud Keychain; Chrome: Google Password Manager
-  unless iCloud Keychain is picked in its window). `/account/security` offers *Add an Apple
-  passkey* and *Add a Google passkey* (this device's own first, as the primary button) and
-  *a security key or another password manager*. A request for one provider puts only that
-  provider's passkeys in `excludeCredentials` (Chrome refuses any new passkey once it holds an
-  excluded one), and asks for this device (`client-device`) or a phone by QR code (`hybrid`)
-  when this browser can't save to that provider (in Chrome on a Mac the browser decides between
-  Google Password Manager and iCloud Keychain; the notice reports where it went). Adding needs
-  a second-factor proof from the last 5 minutes: without one the request goes to `/mfa` (a
-  passkey *sign-in*) and comes back to `/account/security?add=<provider>`, where `passkey.js`
-  picks the add up again. A Google request also excludes passkeys without a provider:
-  almost all were made in Chrome. A provider that already holds one shows "added" instead of
-  a button. The provider is read from the AAGUID at
-  registration (a zero AAGUID from a platform authenticator falls back to the platform the
-  browser names: a label only) and stored with it; a passkey saved elsewhere than asked gets a
-  notice saying where it went. Passkeys from before 0036 have no provider.
+- Where a passkey lives (`src/passkey-providers.ts`, migration 0036): a site can't choose where
+  the browser saves a passkey (Safari: iCloud Keychain; Chrome: Google Password Manager unless
+  iCloud Keychain is picked in its window; tried and confirmed in Chrome on macOS). So
+  `/account/security` has one *Add a passkey*, every passkey in `excludeCredentials`, and the
+  provider is read from the AAGUID at registration (a zero AAGUID from a platform
+  authenticator falls back to the platform the browser names: a label only) and stored with
+  it. The list shows it. Passkeys from before 0036 have no provider. Adding needs a
+  second-factor proof from the last 5 minutes: without one the request goes to `/mfa` (a
+  passkey *sign-in*) and comes back to `/account/security?add=1`, where `passkey.js` carries
+  on with the add.
 - Challenge: `/mfa` starts the passkey request as it opens (Safari allows one request per page
   without a click), allowing only this device's provider's passkeys (and those without a
   provider) when there are any, so the browser goes straight to Touch ID or its PIN. The app

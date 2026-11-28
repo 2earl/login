@@ -8,11 +8,10 @@ const supported =
   typeof navigator.credentials?.create === 'function';
 
 // The device's own passkey provider: Apple (iCloud Keychain) on a Mac, iPhone or iPad, Google
-// (Google Password Manager) elsewhere. Both work everywhere; this only decides what comes first.
+// (Google Password Manager) elsewhere. The second-factor step tries that kind first; adding a
+// passkey sends the platform along, to name a passkey whose authenticator doesn't say.
 const ua = navigator.userAgent;
 const uaPlatform = navigator.userAgentData?.platform ?? '';
-const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-const isChromium = Boolean(navigator.userAgentData) || /Chrome\/|Edg\//.test(ua);
 const platform =
   /macOS|iOS/i.test(uaPlatform) || /Macintosh|iPhone|iPad|iPod/.test(ua)
     ? 'apple'
@@ -22,18 +21,6 @@ const platform =
         ? 'windows'
         : 'other';
 const defaultProvider = platform === 'apple' ? 'apple' : 'google';
-
-// Where to make a passkey of each kind: on this device, or on a phone by QR code when this
-// browser can't save to that provider (Apple away from Apple devices, Google from Safari on a
-// Mac). iOS asks its own question (iCloud Keychain, or Google if it's turned on in Settings).
-function whereFor(provider) {
-  if (provider === 'apple') return platform === 'apple' ? 'here' : 'phone';
-  if (provider === 'google') {
-    if (isIOS) return null;
-    return platform === 'apple' && !isChromium ? 'phone' : 'here';
-  }
-  return null;
-}
 
 function fromB64url(text) {
   const b64 = text.replace(/-/g, '+').replace(/_/g, '/');
@@ -66,34 +53,23 @@ const WORDS = {
     'Something went wrong. Try again.': 'Bir şeyler ters gitti. Yeniden deneyin.',
     'The passkey request was cancelled or timed out.':
       'Geçiş anahtarı isteği iptal edildi ya da zaman aşımına uğradı.',
-    'This passkey is already on your account.': 'Bu geçiş anahtarı zaten hesabınızda.',
+    'The password manager here already has your 2earl passkey.':
+      'Buradaki parola yöneticisinde 2earl geçiş anahtarınız zaten var.',
     'This browser refused the passkey request.': 'Bu tarayıcı geçiş anahtarı isteğini reddetti.',
     'This browser can’t use a passkey here.': 'Bu tarayıcı burada geçiş anahtarı kullanamıyor.',
     'The passkey request didn’t work. Try again.':
       'Geçiş anahtarı isteği çalışmadı. Yeniden deneyin.',
     'This browser can’t use passkeys.': 'Bu tarayıcı geçiş anahtarlarını kullanamıyor.',
-    'Add an Apple passkey with your iPhone': 'iPhone’unuzla Apple geçiş anahtarı ekle',
-    'Add a Google passkey with an Android phone': 'Android telefonla Google geçiş anahtarı ekle',
-    'Google Password Manager already has your 2earl passkey. One there is enough.':
-      'Google Şifre Yöneticisi’nde 2earl geçiş anahtarınız zaten var. Orada bir tane yeterli.',
-    'iCloud Keychain already has your 2earl passkey. One there is enough.':
-      'iCloud Anahtar Zinciri’nde 2earl geçiş anahtarınız zaten var. Orada bir tane yeterli.',
   },
 };
 const t = (text) => WORDS[document.documentElement.lang]?.[text] ?? text;
 
-function explain(error, button) {
+function explain(error) {
   if (error?.name === 'NotAllowedError')
     return t('The passkey request was cancelled or timed out.');
+  // The password manager the browser chose already holds one of this account's passkeys.
   if (error?.name === 'InvalidStateError') {
-    // The password manager asked for already holds this account's passkey.
-    if (button?.dataset.provider === 'google') {
-      return t('Google Password Manager already has your 2earl passkey. One there is enough.');
-    }
-    if (button?.dataset.provider === 'apple') {
-      return t('iCloud Keychain already has your 2earl passkey. One there is enough.');
-    }
-    return t('This passkey is already on your account.');
+    return t('The password manager here already has your 2earl passkey.');
   }
   if (error?.name === 'SecurityError') return t('This browser refused the passkey request.');
   if (error?.name === 'NotSupportedError') return t('This browser can’t use a passkey here.');
@@ -123,7 +99,7 @@ function wire(button, run, onFailure) {
       // An attempt nobody clicked for says nothing when the browser declines it: Safari allows
       // one request without a click per page, and a closed window needs no explaining either.
       if (status && !(quiet && error?.name === 'NotAllowedError')) {
-        status.textContent = explain(error, button);
+        status.textContent = explain(error);
       }
       onFailure?.(error);
     } finally {
@@ -135,12 +111,7 @@ function wire(button, run, onFailure) {
 }
 
 async function register(button) {
-  const provider = button.dataset.provider ?? 'any';
-  const where = whereFor(provider);
-  const options = await post('/account/security/passkeys/options', {
-    provider,
-    ...(where ? { where } : {}),
-  });
+  const options = await post('/account/security/passkeys/options', {});
   if (options.redirect) return options.redirect; // a fresh second-factor check comes first
   const credential = await navigator.credentials.create({
     publicKey: {
@@ -286,28 +257,7 @@ async function offerAutofill(button) {
   }
 }
 
-// Adding a passkey: this device's own kind comes first, as the primary button.
-for (const choices of document.querySelectorAll('[data-passkey-choices]')) {
-  const first = choices.querySelector(`[data-provider="${defaultProvider}"]`);
-  const second = choices.querySelector(
-    `[data-provider="${defaultProvider === 'apple' ? 'google' : 'apple'}"]`,
-  );
-  if (first && second) {
-    choices.prepend(first);
-    first.classList.replace('secondary', 'primary');
-    second.classList.replace('primary', 'secondary');
-  }
-}
-// Where the browser can't save that kind here, the button says the phone makes it.
-const PHONE_LABELS = {
-  apple: 'Add an Apple passkey with your iPhone',
-  google: 'Add a Google passkey with an Android phone',
-};
-for (const button of document.querySelectorAll('[data-passkey="register"][data-provider]')) {
-  const label = PHONE_LABELS[button.dataset.provider];
-  if (label && whereFor(button.dataset.provider) === 'phone') button.textContent = t(label);
-}
-// Back from confirming it's you (?add=apple): carry on with the add that was asked for.
+// Back from confirming it's you (?add=1): carry on with adding the passkey.
 const resume = new window.URLSearchParams(window.location.search).get('add');
 if (resume) {
   const url = new window.URL(window.location.href);
@@ -316,7 +266,7 @@ if (resume) {
 }
 for (const button of document.querySelectorAll('[data-passkey="register"]')) {
   const go = wire(button, register);
-  if (go && resume && button.dataset.provider === resume) void go({ quiet: true });
+  if (go && resume) void go({ quiet: true });
 }
 for (const button of document.querySelectorAll('[data-passkey="sign-in"]')) {
   wire(button, (b) => {

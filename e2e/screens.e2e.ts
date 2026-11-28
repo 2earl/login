@@ -130,7 +130,7 @@ test('screens', async ({ page }) => {
   await visit('account-security', '/account/security');
   await page.goto('/account/security');
   await touch(true);
-  await page.getByRole('button', { name: 'Add a Google passkey' }).click();
+  await page.getByRole('button', { name: 'Add a passkey' }).click();
   await page.waitForURL('**/recovery-codes');
   await shoot('recovery-codes');
   await page.getByRole('link', { name: 'I’ve saved them' }).click();

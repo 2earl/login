@@ -27,23 +27,13 @@ export const tr: Catalog = {
   ],
   monthsShort: ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'],
   messages: {
-    'Apple passkey added': 'Apple geçiş anahtarı eklendi',
-    'Google passkey added': 'Google geçiş anahtarı eklendi',
-    'Add an Apple passkey': 'Apple geçiş anahtarı ekle',
-    'Add a Google passkey': 'Google geçiş anahtarı ekle',
-    'Use a security key or another password manager':
-      'Güvenlik anahtarı ya da başka bir parola yöneticisi kullan',
-    'Apple passkeys are saved in iCloud Keychain and work on your Mac, iPhone and iPad. Google passkeys are saved in Google Password Manager and work in Chrome and on Android. You can add both.':
-      'Apple geçiş anahtarları iCloud Anahtar Zinciri’ne kaydedilir; Mac, iPhone ve iPad’inizde çalışır. Google geçiş anahtarları Google Şifre Yöneticisi’ne kaydedilir; Chrome’da ve Android’de çalışır. İkisini de ekleyebilirsiniz.',
+    'Your browser chooses where it’s saved: iCloud Keychain in Safari, usually Google Password Manager in Chrome. The list shows where each passkey is.':
+      'Nereye kaydedileceğini tarayıcınız seçer: Safari’de iCloud Anahtar Zinciri, Chrome’da genellikle Google Şifre Yöneticisi. Her geçiş anahtarının nerede olduğu listede görünür.',
     'Use another passkey or a phone': 'Başka bir geçiş anahtarı ya da telefon kullan',
     'Use another way': 'Başka bir yol kullan',
     'iCloud Keychain': 'iCloud Anahtar Zinciri',
     'Google Password Manager': 'Google Şifre Yöneticisi',
     'Windows Hello': 'Windows Hello',
-    'Passkey added. Your browser saved it in Google Password Manager, not iCloud Keychain. For an Apple passkey, add another and choose iCloud Keychain in the browser’s window, or use Safari.':
-      'Geçiş anahtarı eklendi. Tarayıcınız onu iCloud Anahtar Zinciri’ne değil, Google Şifre Yöneticisi’ne kaydetti. Apple geçiş anahtarı için bir tane daha ekleyin ve tarayıcının penceresinde iCloud Anahtar Zinciri’ni seçin ya da Safari’yi kullanın.',
-    'Passkey added. Your browser saved it in iCloud Keychain, not Google Password Manager. For a Google passkey, add another in Chrome, or with your Android phone.':
-      'Geçiş anahtarı eklendi. Tarayıcınız onu Google Şifre Yöneticisi’ne değil, iCloud Anahtar Zinciri’ne kaydetti. Google geçiş anahtarı için Chrome’da ya da Android telefonunuzla bir tane daha ekleyin.',
     'Created <0/>': 'Oluşturulma: <0/>',
     'You joined <0/>': 'Katılma tarihiniz: <0/>',
     'Two-step sign-in required': 'İki adımlı giriş zorunlu',
