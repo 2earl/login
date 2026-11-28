@@ -27,10 +27,7 @@ const defaultProvider = platform === 'apple' ? 'apple' : 'google';
 // browser can't save to that provider (Apple away from Apple devices, Google from Safari on a
 // Mac). iOS asks its own question (iCloud Keychain, or Google if it's turned on in Settings).
 function whereFor(provider) {
-  // Chrome on a Mac saves to Google Password Manager unless its own settings say otherwise, and
-  // a site can't change that: an Apple passkey is made on the iPhone and syncs to the Mac.
-  if (provider === 'apple')
-    return platform === 'apple' && !(isChromium && !isIOS) ? 'here' : 'phone';
+  if (provider === 'apple') return platform === 'apple' ? 'here' : 'phone';
   if (provider === 'google') {
     if (isIOS) return null;
     return platform === 'apple' && !isChromium ? 'phone' : 'here';
@@ -310,10 +307,17 @@ for (const button of document.querySelectorAll('[data-passkey="register"][data-p
   const label = PHONE_LABELS[button.dataset.provider];
   if (label && whereFor(button.dataset.provider) === 'phone') button.textContent = t(label);
 }
-if (platform === 'apple' && isChromium && !isIOS) {
-  for (const note of document.querySelectorAll('[data-chrome-mac-note]')) note.hidden = false;
+// Back from confirming it's you (?add=apple): carry on with the add that was asked for.
+const resume = new window.URLSearchParams(window.location.search).get('add');
+if (resume) {
+  const url = new window.URL(window.location.href);
+  url.searchParams.delete('add');
+  window.history.replaceState(null, '', url);
 }
-for (const button of document.querySelectorAll('[data-passkey="register"]')) wire(button, register);
+for (const button of document.querySelectorAll('[data-passkey="register"]')) {
+  const go = wire(button, register);
+  if (go && resume && button.dataset.provider === resume) void go({ quiet: true });
+}
 for (const button of document.querySelectorAll('[data-passkey="sign-in"]')) {
   wire(button, (b) => {
     autofill?.abort();

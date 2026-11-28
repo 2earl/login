@@ -1293,9 +1293,6 @@ export function securityPage(params: {
       `<button class="link-button" type="button" data-passkey="register" data-provider="any" data-status="passkey-status" data-label="passkey-label" data-next="${next}" hidden>Use a security key or another password manager</button>` +
       '</div>' +
       '<p class="note passkey-note">Apple passkeys are saved in iCloud Keychain and work on your Mac, iPhone and iPad. Google passkeys are saved in Google Password Manager and work in Chrome and on Android. You can add both.</p>' +
-      // Shown by passkey.js in Chrome on a Mac, where the site can't make Chrome save to iCloud
-      // Keychain: the Apple passkey is made on the iPhone instead (DESIGN §4.7).
-      '<p class="note passkey-note" data-chrome-mac-note hidden>In Chrome on a Mac, the Apple passkey is made on your iPhone: scan the code with its camera, and the passkey reaches this Mac through iCloud Keychain. Bluetooth needs to be on for both. In Safari it’s saved on this Mac directly.</p>' +
       '<noscript><p class="note">Adding a passkey needs JavaScript.</p></noscript>' +
       '<p class="field-status" id="passkey-status" role="alert"></p>' +
       '</div></div>' +

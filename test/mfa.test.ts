@@ -352,7 +352,7 @@ describe('changing factors', () => {
     );
     const options = await postJson('/account/security/passkeys/options', {});
     expect(await options.json()).toEqual({
-      redirect: '/login?reauth=1&return_to=%2Faccount%2Fsecurity',
+      redirect: '/login?reauth=1&return_to=%2Faccount%2Fsecurity%3Fadd%3Dany',
     });
     // reauth=1 asks a signed-in browser to sign in again, with the account's own methods.
     const reauth = await call(app, '/login?reauth=1&return_to=%2Faccount%2Fsecurity', {
@@ -373,9 +373,10 @@ describe('changing factors', () => {
     const factor = await env.DB.prepare('SELECT id FROM mfa_factors').first<{ id: string }>();
     now += 6 * 60;
 
-    const options = await postJson('/account/security/passkeys/options', {});
+    // The add the person asked for comes back with them, so the page can carry it on.
+    const options = await postJson('/account/security/passkeys/options', { provider: 'apple' });
     expect(await options.json()).toEqual({
-      redirect: '/mfa?step_up=1&return_to=%2Faccount%2Fsecurity',
+      redirect: '/mfa?step_up=1&return_to=%2Faccount%2Fsecurity%3Fadd%3Dapple',
     });
     const remove = await post('/account/security/factors/remove', { factor: factor?.id ?? '' });
     expect(remove.headers.get('Location')).toBe('/mfa?step_up=1&return_to=%2Faccount%2Fsecurity');
@@ -562,7 +563,6 @@ describe('Apple and Google passkeys', () => {
     const page = await (await call(app, '/account/security', { cookies: cookie() })).text();
     expect(page).toContain('>Add an Apple passkey</button>');
     expect(page).toContain('>Add a Google passkey</button>');
-    expect(page).toContain('data-chrome-mac-note hidden');
   });
 
   it('says so when the browser saved it somewhere else than asked', async () => {
