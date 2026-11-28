@@ -117,3 +117,28 @@ describe('the guide', () => {
     expect((await call(app, '/account/guide')).status).toBe(303);
   });
 });
+
+describe('one account in /admin', () => {
+  it('shows the account’s organizations, ways in, devices and events, and logs the visit', async () => {
+    const id =
+      (await env.DB.prepare('SELECT id FROM users LIMIT 1').first<{ id: string }>())?.id ?? '';
+    const list = await (await call(app, '/admin/users', { cookies: as(owner) })).text();
+    expect(list).toContain(`href="/admin/users/${id}"`);
+    const page = await call(app, `/admin/users/${id}`, { cookies: as(owner) });
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    for (const heading of [
+      'Organizations',
+      'Ways to sign in',
+      'Second factor',
+      'Signed-in devices',
+      'Connected apps',
+      'Recent security events',
+    ]) {
+      expect(html).toContain(heading);
+    }
+    expect(await count('audit_events', "event = 'admin.user_viewed'")).toBe(1);
+    expect((await call(app, '/admin/users/nobody', { cookies: as(owner) })).status).toBe(404);
+    expect((await call(app, `/admin/users/${id}`)).status).not.toBe(200);
+  });
+});

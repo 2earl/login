@@ -59,6 +59,7 @@ the level it deserves.
 | Situation | Switch | Effect |
 |---|---|---|
 | Sign-up abuse | `/admin/invitations` → sign-up **invite only** | New accounts only by invitation; existing ones unaffected |
+| Support needs the whole picture of one account | `/admin/users` → click the name | Organizations, ways to sign in, second factor, devices, connected apps and the last 25 security events on one page. Opening it is itself logged (`admin.user_viewed`) |
 | Someone lost a device or fears a session was taken | `/admin/users` → **Sign out everywhere** (support can) | Sessions end, app grants revoked, they're emailed; they can sign in again at once |
 | One account misused | `/admin/users` → **Suspend** | Sessions end, every app grant revoked, no sign-in. 2earl's suspension can't be lifted by an organization |
 | One organization misused | `/admin/orgs` → **Suspend** | Its SCIM tokens stop, services stop seeing it, members can't change it |

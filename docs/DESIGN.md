@@ -365,9 +365,15 @@ entrypoint `KycDirectory` (`src/kyc-directory.ts`), bound only by KYC's `wrangle
 - `findByEmail(email)`: the one active account with that verified address, or nothing (same rule
   as Prompt share's lookup);
 - `profiles(userIds)`: for up to 100 IDs KYC already holds, address, name and whether active.
+- `searchOrganizations(query)` (owner, 2026-11-28: typing an `org_…` ID to connect a customer
+  was poor UX): active customer organizations (never an app's team) whose name contains the
+  query, whose ID is the query, or one of whose owners' addresses contains it (2 to 254
+  characters, wildcards literal), at most 10, by name; each with ID, name, creation time, active
+  member count and up to three owners' addresses. Name matching is case-blind for ASCII only
+  (SQLite `LIKE`).
 
-Each returns account ID, address (primary, else a verified sign-in address), display name and
-active, nothing else. This is wider than Prompt share's lookup: `search` lets a KYC operator
+The people methods return account ID, address (primary, else a verified sign-in address),
+display name and active, nothing else. This is wider than Prompt share's lookup: `search` lets a KYC operator
 administrator see the addresses of any 2earl account. KYC limits it to its `platform_admin`
 staff, who work for 2earl's operator, and logs each search without the query; KYC customers'
 members can't search.
@@ -1596,6 +1602,11 @@ customer (a trigger refuses it), has no support access, and gives nothing at org
 Only the 2earl owner makes a team (`/admin/orgs`, one per app); they become its first owner.
 `/admin/team`'s platform roles for staff stay, for 2earl's own staff.
 
+- **Created by the app.** An organization made through `OrganizationProvisioning` is the app's
+  customer when the app says so: always for self-service sign-up (`createSelfService`, KYC), and
+  for its staff's invitation (`create`) when the manifest sets `enrolOnInvite` (KYC). Emanet's
+  waits for the agreement: Merkez's approval enrols it. Migration 0035 enrols the organizations
+  KYC created before this.
 - **From the app's back office.** `Authorization.enrol({ orgId, by })` turns the app on when the
   app's own staff approve a customer, so nobody has to repeat it on /admin. `by` must hold the
   manifest's `enrolPermission` across 2earl (read live); an existing enrolment, suspended or not,

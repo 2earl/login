@@ -1,8 +1,9 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { audit } from './audit';
-import { enrol } from './customers';
 import { accountHasAddress, createOrganization, orgName } from './orgs';
 import { staffRoleOf, isOwnerUser } from './staff';
+import { enrol, isCustomerService } from './customers';
+import { authzOf } from './services';
 
 /**
  * Organizations set up from another 2earl service's own invitation (DESIGN §4.30), for Service
@@ -80,14 +81,8 @@ export class OrganizationProvisioning extends WorkerEntrypoint<Env> {
       actorUserId: request.ownerId,
       detail: { org: orgId, via: `${request.service.slice(0, 40)}:self_service` },
     });
-    // It was made to use this app: the app is on for it from the start (DESIGN §4.35). Without
-    // this its owner held nothing in the app they had just signed up for.
-    if ((await enrol(db, now, orgId, request.service, request.ownerId)).ok) {
-      await audit(db, now, 'admin.org_app_enrolled', {
-        actorUserId: request.ownerId,
-        detail: { org: orgId, service: request.service, via: 'self_service' },
-      });
-    }
+    // Signing up on the app makes the organization its customer (DESIGN §4.35).
+    await this.enrolIn(orgId, request.service, request.ownerId, now, 'self_service');
     return { ok: true, orgId };
   }
 
@@ -169,6 +164,27 @@ export class OrganizationProvisioning extends WorkerEntrypoint<Env> {
       actorUserId: request.ownerId,
       detail: { org: orgId, via: request.service.slice(0, 40), invited_by: request.invitedBy },
     });
+    // An app whose staff's invitation makes a customer (KYC); others wait for their approval.
+    if (authzOf(request.service)?.enrolOnInvite) {
+      await this.enrolIn(orgId, request.service, request.invitedBy, now, 'created');
+    }
     return { ok: true, orgId };
+  }
+
+  /** Turns the app on for the new organization, recorded like a turn-on on /admin. */
+  private async enrolIn(
+    orgId: string,
+    service: string,
+    by: string,
+    now: number,
+    via: 'created' | 'self_service',
+  ): Promise<void> {
+    if (!isCustomerService(service)) return;
+    const result = await enrol(this.env.DB, now, orgId, service, by);
+    if (!result.ok) return;
+    await audit(this.env.DB, now, 'admin.org_app_enrolled', {
+      actorUserId: by,
+      detail: { org: orgId, service, via },
+    });
   }
 }
