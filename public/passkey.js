@@ -7,6 +7,34 @@ const supported =
   typeof window.PublicKeyCredential === 'function' &&
   typeof navigator.credentials?.create === 'function';
 
+// The device's own passkey provider: Apple (iCloud Keychain) on a Mac, iPhone or iPad, Google
+// (Google Password Manager) elsewhere. Both work everywhere; this only decides what comes first.
+const ua = navigator.userAgent;
+const uaPlatform = navigator.userAgentData?.platform ?? '';
+const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+const isChromium = Boolean(navigator.userAgentData) || /Chrome\/|Edg\//.test(ua);
+const platform =
+  /macOS|iOS/i.test(uaPlatform) || /Macintosh|iPhone|iPad|iPod/.test(ua)
+    ? 'apple'
+    : /Android/i.test(uaPlatform) || /Android/.test(ua)
+      ? 'android'
+      : /Windows/i.test(uaPlatform) || /Windows/.test(ua)
+        ? 'windows'
+        : 'other';
+const defaultProvider = platform === 'apple' ? 'apple' : 'google';
+
+// Where to make a passkey of each kind: on this device, or on a phone by QR code when this
+// browser can't save to that provider (Apple away from Apple devices, Google from Safari on a
+// Mac). iOS asks its own question (iCloud Keychain, or Google if it's turned on in Settings).
+function whereFor(provider) {
+  if (provider === 'apple') return platform === 'apple' ? 'here' : 'phone';
+  if (provider === 'google') {
+    if (isIOS) return null;
+    return platform === 'apple' && !isChromium ? 'phone' : 'here';
+  }
+  return null;
+}
+
 function fromB64url(text) {
   const b64 = text.replace(/-/g, '+').replace(/_/g, '/');
   const binary = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
@@ -59,30 +87,45 @@ function explain(error) {
   return error?.message || t('Something went wrong. Try again.');
 }
 
-function wire(button, run) {
+// Wires a button and returns the same action for starting it without a click. `onFailure` runs
+// after a cancelled or failed attempt.
+function wire(button, run, onFailure) {
   const status = document.getElementById(button.dataset.status);
   if (!supported) {
     button.disabled = true;
     if (status) status.textContent = t('This browser can’t use passkeys.');
-    return;
+    onFailure?.(null);
+    return null;
   }
-  button.hidden = false;
-  button.addEventListener('click', async () => {
+  if (!('fallback' in button.dataset)) button.hidden = false;
+  const go = async ({ quiet = false } = {}) => {
     button.disabled = true;
     if (status) status.textContent = '';
     try {
       const next = await run(button);
       if (next) window.location.assign(next);
     } catch (error) {
-      if (status) status.textContent = explain(error);
+      // An attempt nobody clicked for says nothing when the browser declines it: Safari allows
+      // one request without a click per page, and a closed window needs no explaining either.
+      if (status && !(quiet && error?.name === 'NotAllowedError')) {
+        status.textContent = explain(error);
+      }
+      onFailure?.(error);
     } finally {
       button.disabled = false;
     }
-  });
+  };
+  button.addEventListener('click', () => go());
+  return go;
 }
 
 async function register(button) {
-  const options = await post('/account/security/passkeys/options', {});
+  const provider = button.dataset.provider ?? 'any';
+  const where = whereFor(provider);
+  const options = await post('/account/security/passkeys/options', {
+    provider,
+    ...(where ? { where } : {}),
+  });
   if (options.redirect) return options.redirect; // a fresh second-factor check comes first
   const credential = await navigator.credentials.create({
     publicKey: {
@@ -99,6 +142,7 @@ async function register(button) {
   const result = await post('/account/security/passkeys', {
     label: nameField ? nameField.value : '',
     next: button.dataset.next ?? '',
+    platform,
     response: {
       id: credential.id,
       rawId: toB64url(credential.rawId),
@@ -115,8 +159,14 @@ async function register(button) {
   return result.redirect;
 }
 
+// Whether the last challenge was limited to this device's own provider's passkeys.
+let narrowed = false;
+
 async function authenticate(button) {
-  const options = await post('/mfa/passkey/options', {});
+  const { narrowed: limited, ...options } = await post('/mfa/passkey/options', {
+    prefer: button.dataset.prefer ?? defaultProvider,
+  });
+  narrowed = limited === true;
   const credential = await navigator.credentials.get({
     publicKey: {
       ...options,
@@ -221,6 +271,18 @@ async function offerAutofill(button) {
   }
 }
 
+// Adding a passkey: this device's own kind comes first, as the primary button.
+for (const choices of document.querySelectorAll('[data-passkey-choices]')) {
+  const first = choices.querySelector(`[data-provider="${defaultProvider}"]`);
+  const second = choices.querySelector(
+    `[data-provider="${defaultProvider === 'apple' ? 'google' : 'apple'}"]`,
+  );
+  if (first && second) {
+    choices.prepend(first);
+    first.classList.replace('secondary', 'primary');
+    second.classList.replace('primary', 'secondary');
+  }
+}
 for (const button of document.querySelectorAll('[data-passkey="register"]')) wire(button, register);
 for (const button of document.querySelectorAll('[data-passkey="sign-in"]')) {
   wire(button, (b) => {
@@ -230,6 +292,30 @@ for (const button of document.querySelectorAll('[data-passkey="sign-in"]')) {
   });
   if (supported) void offerAutofill(button);
 }
+// The second-factor step: the passkey request starts as the page opens, and the other ways
+// (another passkey, the app, a recovery code) appear only once it's cancelled or fails.
+const otherWays = document.querySelector('[data-other-ways]');
+const showOtherWays = document.querySelector('[data-show-other-ways]');
+function revealOtherWays() {
+  if (otherWays) otherWays.hidden = false;
+  if (showOtherWays) showOtherWays.hidden = true;
+  if (narrowed) {
+    for (const fallback of document.querySelectorAll(
+      '[data-passkey="authenticate"][data-fallback]',
+    )) {
+      fallback.hidden = false;
+    }
+  }
+}
+showOtherWays?.addEventListener('click', () => {
+  narrowed = true; // asked for on purpose: offer every passkey too
+  revealOtherWays();
+});
 for (const button of document.querySelectorAll('[data-passkey="authenticate"]')) {
-  wire(button, authenticate);
+  const go = wire(button, authenticate, revealOtherWays);
+  if (go && button.dataset.auto === '1' && !button.disabled) {
+    if (otherWays) otherWays.hidden = true;
+    if (showOtherWays) showOtherWays.hidden = false;
+    void go({ quiet: true });
+  }
 }
