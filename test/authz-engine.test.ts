@@ -96,6 +96,7 @@ describe('base roles (DESIGN §4.32)', () => {
       'kyc:config.write',
       'kyc:data.delete',
       'kyc:reviews.decide',
+      'kyc:sessions.create',
       'kyc:sessions.read',
       'kyc:usage.read',
     ]);

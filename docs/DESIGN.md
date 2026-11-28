@@ -1333,7 +1333,14 @@ invitation came from a member of staff. `org.created` records the service and th
 a plan (owner, 2026-11-28). KYC calls `OrganizationProvisioning.createSelfService({ ownerId,
 name, service })`: allowed only for the services in `SELF_SERVICE` (today `kyc`), for an active
 account, at most three such organizations a day per account; the account becomes the owner.
-`org.created` records `via: 'kyc:self_service'`. login's own `/orgs/new` stays closed.
+`org.created` records `via: 'kyc:self_service'`. login's own `/orgs/new` stays closed. The new
+organization is enrolled in that service at once (§4.35, `admin.org_app_enrolled`, `via:
+'self_service'`): before this its owner held nothing in the app they had just signed up for.
+
+`enrolSelfService({ userId, orgId, service })` turns a `SELF_SERVICE` app on for an organization
+the account already has, so a company does not sign up a second time; an owner or admin of a
+customer organization only. An existing enrolment keeps its state: a 2earl suspension is never
+lifted here. KYC also calls it to repair organizations that signed up before enrolment.
 
 ### 4.31 Languages (phase 12)
 

@@ -102,6 +102,8 @@ const KYC_AUTHZ: ServiceAuthz = {
       privileged: true,
       permissions: [
         ...KYC_TENANT_READ,
+        // Start a verification from the console (KYC CCR-15): a link to send, nothing to read.
+        'kyc:sessions.create',
         'kyc:reviews.decide',
         'kyc:config.write',
         'kyc:usage.read',
@@ -113,6 +115,8 @@ const KYC_AUTHZ: ServiceAuthz = {
       assignable: 'org',
       permissions: [
         ...KYC_TENANT_READ,
+        // Start a verification from the console (KYC CCR-15): a link to send, nothing to read.
+        'kyc:sessions.create',
         'kyc:reviews.decide',
         'kyc:config.write',
         'kyc:usage.read',

@@ -209,6 +209,14 @@ describe('OrganizationProvisioning.createSelfService (KYC sign-up)', () => {
       org: orgId,
       via: 'kyc:self_service',
     });
+    // The app is on for the organization it was made for (and only that app).
+    expect(
+      (
+        await env.DB.prepare('SELECT service, status FROM org_services WHERE org_id = ?')
+          .bind(orgId)
+          .all()
+      ).results,
+    ).toEqual([{ service: 'kyc', status: 'active' }]);
     await p.createSelfService({ ownerId: 'buyer', name: 'İkinci', service: 'kyc' });
     await p.createSelfService({ ownerId: 'buyer', name: 'Üçüncü', service: 'kyc' });
     expect(
@@ -216,6 +224,54 @@ describe('OrganizationProvisioning.createSelfService (KYC sign-up)', () => {
     ).toEqual({
       ok: false,
       reason: 'too_many',
+    });
+  });
+});
+
+describe('OrganizationProvisioning.enrolSelfService (KYC with an organization you have)', () => {
+  beforeEach(resetDatabase);
+
+  async function seed() {
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO users (id, status, primary_email, created_at, updated_at) VALUES ('own', 'active', 'own@co.example', 0, 0), ('adm', 'active', 'adm@co.example', 0, 0), ('dev', 'active', 'dev@co.example', 0, 0)",
+      ),
+      env.DB.prepare(
+        "INSERT INTO organizations (id, name, created_at, updated_at, kind, internal_service) VALUES ('org_selfservice01', 'Co', 0, 0, 'customer', NULL), ('org_selfservice02', 'Team', 0, 0, 'internal', 'kyc')",
+      ),
+      env.DB.prepare(
+        "INSERT INTO org_members (org_id, user_id, role, joined_at) VALUES ('org_selfservice01', 'own', 'owner', 0), ('org_selfservice01', 'adm', 'admin', 0), ('org_selfservice01', 'dev', 'member', 0), ('org_selfservice02', 'own', 'owner', 0)",
+      ),
+    ]);
+  }
+
+  it('lets an owner or admin turn KYC on for their organization, never lifting a suspension', async () => {
+    await seed();
+    const p = exports.OrganizationProvisioning;
+    const ask = (userId: string, orgId = 'org_selfservice01', service = 'kyc') =>
+      p.enrolSelfService({ userId, orgId, service });
+    expect(await ask('own', 'org_selfservice01', 'emanet')).toEqual({
+      ok: false,
+      reason: 'not_self_service',
+    });
+    expect(await ask('dev')).toEqual({ ok: false, reason: 'not_admin' });
+    expect(await ask('nobody')).toEqual({ ok: false, reason: 'no_account' });
+    expect(await ask('own', 'org_selfservice02')).toEqual({ ok: false, reason: 'not_customer' });
+    expect(await ask('adm')).toEqual({ ok: true, status: 'active', enrolled: true });
+    expect(await ask('own')).toEqual({ ok: true, status: 'active', enrolled: false });
+    await env.DB.prepare(
+      "UPDATE org_services SET status = 'suspended' WHERE org_id = 'org_selfservice01'",
+    ).run();
+    expect(await ask('own')).toEqual({ ok: true, status: 'suspended', enrolled: false });
+    const event = await env.DB.prepare(
+      "SELECT actor_user_id, detail FROM audit_events WHERE event = 'admin.org_app_enrolled'",
+    ).all<{ actor_user_id: string; detail: string }>();
+    expect(event.results).toHaveLength(1);
+    expect(event.results[0]?.actor_user_id).toBe('adm');
+    expect(JSON.parse(event.results[0]?.detail ?? '{}')).toMatchObject({
+      org: 'org_selfservice01',
+      service: 'kyc',
+      via: 'self_service',
     });
   });
 });
