@@ -1409,7 +1409,9 @@ role (not privileged, not login's) for 1–720 hours with a reason; up to 5 wait
 owner lets 2earl staff into one app for 1–72 hours with a reason, and ends it at any time; while
 it's open, staff (and nobody else) hold the app's `supportRole` there (`emanet:viewer`: read, no
 change). Each look is `admin.support_access_used` in the organization's activity as "2earl
-staff", at most hourly per person and app.
+staff", at most hourly per person and app. The daily clean-up deletes requests 90 days after
+they were decided, withdrawn or lapsed, and support grants 90 days after they ended or ran out,
+like the activity they appear in.
 
 **Access reviews and "why"** (phase 13e, migration 0033, `src/authz/reviews.ts`,
 `/orgs/:id/access/review`). An owner (`login:access.review`) starts a review: every role given in
@@ -1417,7 +1419,9 @@ the organization at that moment, one open at a time. Owners and admins mark each
 finishing takes back what was marked remove and leaves the rest (unanswered are kept, and shown
 as such in the CSV download). "Why can they?" shows, for one member and one app, each source of
 their permissions: their base role's default, roles given to them, roles through a group, with
-conditions and end dates. Owners, admins and auditors see both.
+conditions and end dates. Owners, admins and auditors see both. A review (with its copy of who
+held what, by ID) is deleted a year after it finished, or after it was started if left open, so
+the last one is there for the next.
 
 **An organization on a person's token** (`organization=org_…` on `/authorize`, also through
 PAR): an app asks to act for one of the person's organizations. Only an active member of an active

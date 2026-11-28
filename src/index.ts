@@ -14,6 +14,8 @@ import { dueDeletions } from './managed';
 import { deliverStreams } from './org-audit';
 import { serviceForResource } from './services';
 import { expiredAssignmentsStatement } from './authz/store';
+import { oldAccessHistoryStatements } from './authz/requests';
+import { oldReviewsStatement } from './authz/reviews';
 import { cleanUpServiceAccounts } from './service-accounts';
 import { boundKey, challenge, checkAccessToken } from './token-check';
 
@@ -166,6 +168,9 @@ export default class LoginWorker extends WorkerEntrypoint<Env> {
         ),
         // Role assignments whose time is up (DESIGN §4.32); the engine already ignores them.
         expiredAssignmentsStatement(this.env.DB, now),
+        // Requests and support grants 90 days after they end; reviews a year after (§4.32).
+        ...oldAccessHistoryStatements(this.env.DB, now),
+        oldReviewsStatement(this.env.DB, now),
         this.env.DB.prepare('DELETE FROM client_assertion_jti WHERE expires_at <= ?').bind(now),
       ]),
       (async () => {
