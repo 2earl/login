@@ -266,3 +266,13 @@ export async function explain(
   }
   return out;
 }
+
+/** A finished review is kept a year, as evidence for the next one; then deleted. */
+export const REVIEW_RETENTION_SECONDS = 365 * 24 * 60 * 60;
+
+/** Daily clean-up: reviews finished (or started and left open) more than a year ago. */
+export function oldReviewsStatement(db: D1Database, now: number): D1PreparedStatement {
+  return db
+    .prepare('DELETE FROM access_reviews WHERE COALESCE(finished_at, started_at) <= ?')
+    .bind(now - REVIEW_RETENTION_SECONDS);
+}

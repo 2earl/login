@@ -18,6 +18,8 @@ export const MAX_REQUEST_HOURS = 720;
 export const REQUEST_TTL = 7 * 24 * 60 * 60;
 export const MAX_OPEN_REQUESTS = 5;
 export const MAX_SUPPORT_HOURS = 72;
+/** Requests and support grants are kept this long after they end, like the activity log. */
+export const ACCESS_HISTORY_SECONDS = 90 * 24 * 60 * 60;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
 
@@ -253,4 +255,26 @@ export async function openSupport(
     createdAt: r.created_at,
     expiresAt: r.expires_at,
   }));
+}
+
+/**
+ * Daily clean-up: requests decided, withdrawn or lapsed, and support grants ended or run out,
+ * more than {@link ACCESS_HISTORY_SECONDS} ago. They hold the reason someone typed.
+ */
+export function oldAccessHistoryStatements(db: D1Database, now: number): D1PreparedStatement[] {
+  const before = now - ACCESS_HISTORY_SECONDS;
+  return [
+    db
+      .prepare(
+        `DELETE FROM access_requests
+         WHERE MAX(COALESCE(decided_at, 0), CASE WHEN status = 'open' THEN expires_at ELSE 0 END,
+                   created_at) <= ?`,
+      )
+      .bind(before),
+    db
+      .prepare(
+        'DELETE FROM support_access WHERE MIN(COALESCE(ended_at, expires_at), expires_at) <= ?',
+      )
+      .bind(before),
+  ];
 }
