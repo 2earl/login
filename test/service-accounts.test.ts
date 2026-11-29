@@ -63,12 +63,15 @@ function post(path: string, body: Record<string, string | string[]>) {
 }
 
 /** Creates a service account on the settings page; returns its ID and secret. */
-async function createWithSecret(scopes: string[]): Promise<{ id: string; secret: string }> {
+async function createWithSecret(
+  scopes: string[],
+  resource: string = env.KYC_RESOURCE,
+): Promise<{ id: string; secret: string }> {
   const page = await (
     await post(`/orgs/${orgId}/service-accounts`, {
       action: 'create',
       name: 'Onboarding backend',
-      scope: scopes.map((s) => `${env.KYC_RESOURCE} ${s}`),
+      scope: scopes.map((s) => `${resource} ${s}`),
     })
   ).text();
   return {
@@ -96,6 +99,32 @@ describe('creating service accounts', () => {
     expect(kyc).not.toContain('kyc:console');
     expect(serviceAccountScopes(env, `${env.ISSUER}/userinfo`)).toEqual([]);
     expect(serviceAccountScopes(env, env.EMANET_MERKEZ_RESOURCE)).toEqual([]);
+  });
+
+  it('offers Emanet’s creditor API on Kurumsal only, never its sign-in scopes', async () => {
+    expect(serviceAccountScopes(env, env.EMANET_KURUMSAL_RESOURCE).sort()).toEqual([
+      'emanet:cases.read',
+      'emanet:cases.write',
+      'emanet:events.read',
+      'emanet:invoices.read',
+    ]);
+    expect(serviceAccountScopes(env, env.EMANET_SAHA_RESOURCE)).toEqual([]);
+    const { id, secret } = await createWithSecret(
+      ['emanet:cases.read', 'emanet:cases.write'],
+      env.EMANET_KURUMSAL_RESOURCE,
+    );
+    const body = await (
+      await token({ resource: env.EMANET_KURUMSAL_RESOURCE }, basic(id, secret))
+    ).json<{ access_token: string; scope: string }>();
+    expect(body.scope).toBe('emanet:cases.read emanet:cases.write');
+    const validated = await exports.default.validateToken(
+      env.EMANET_KURUMSAL_RESOURCE,
+      body.access_token,
+    );
+    expect(validated?.props).toMatchObject({ kind: 'service_account', org: orgId });
+    expect(
+      await exports.default.validateToken(env.EMANET_MERKEZ_RESOURCE, body.access_token),
+    ).toBeNull();
   });
 
   it('shows the secret once and records who made it', async () => {
