@@ -2290,10 +2290,14 @@ details.protocol > form {
   }
 }
 
-/* Controls draw their edge in --field (≥ 3:1), not the hairline. */
+/* Controls draw their edge in --field (≥ 3:1), not the hairline: also the ones outside a .field
+   (a member's role, the invite and inline forms). */
 .field input,
 .field select,
-.field textarea {
+.field textarea,
+.role-select,
+.invite-form select,
+.inline-form select {
   border-color: var(--field);
 }
 
