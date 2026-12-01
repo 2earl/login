@@ -144,7 +144,8 @@ export type AuditEvent =
   | 'admin.support_access_used'
   | 'admin.authzen_changed'
   | 'authz.review_started'
-  | 'authz.review_finished';
+  | 'authz.review_finished'
+  | 'sts.token_exchanged';
 
 export async function audit(
   db: D1Database,

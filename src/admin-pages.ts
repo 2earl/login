@@ -1437,6 +1437,7 @@ const EVENT_LABEL: Record<AuditEvent, string> = {
   'authz.scope_policy_refused': 'An app asked for another app’s permissions (refused)',
   'admin.scope_policy_changed': 'First-party permissions rule changed',
   'service_account.used': 'Service account signed in',
+  'sts.token_exchanged': 'Token exchanged (STS)',
   'org.service_account_created': 'Service account created',
   'org.service_account_deleted': 'Service account deleted',
   'org.service_account_credential_added': 'Service account credential added',

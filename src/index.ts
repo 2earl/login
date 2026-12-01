@@ -83,13 +83,20 @@ export default class LoginWorker extends WorkerEntrypoint<Env> {
     );
     // A DPoP-bound token is never accepted as a bearer token: validateRequest checks its proof.
     if (!validated || boundKey(validated.props)) return null;
-    return validated as {
-      props: GrantProps;
-      audience: string;
-      expiresAt: number;
-      scope: string[];
-      userId: string;
-      clientId: string;
+    const now = Math.floor(Date.now() / 1000);
+    if (validated.props.stsExpiresAt !== undefined && now >= validated.props.stsExpiresAt) {
+      return null;
+    }
+    return {
+      ...(validated as {
+        props: GrantProps;
+        audience: string;
+        expiresAt: number;
+        scope: string[];
+        userId: string;
+        clientId: string;
+      }),
+      expiresAt: Math.min(validated.expiresAt, validated.props.stsExpiresAt ?? validated.expiresAt),
     };
   }
 
