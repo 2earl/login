@@ -1245,6 +1245,13 @@ export function adminAppsPage(
   params: AdminView & {
     trusted: AdminTrustedApp[];
     registered: AdminRegisteredApp[];
+    samlIdpApps?: {
+      id: string;
+      name: string;
+      entityId: string;
+      acsUrl: string;
+      enabled: boolean;
+    }[];
     resourceServers?: ResourceServer[];
     /** Resources a resource server can be created for. */
     resources?: { resource: string; label: string }[];
@@ -1369,7 +1376,47 @@ export function adminAppsPage(
       '<input name="name" type="text" required maxlength="100" autocomplete="off"></label>' +
       '<label class="field"><span>Redirect URIs, one per line (https, or http on localhost)</span>' +
       '<textarea name="redirect_uris" rows="3" required spellcheck="false"></textarea></label>' +
+      '<label class="field"><span>Back-channel logout URI (optional, https or http://localhost)</span>' +
+      '<input name="backchannel_logout_uri" type="url" autocomplete="off" spellcheck="false" placeholder="https://app.example/oidc/backchannel-logout"></label>' +
       '<div class="action-row"><button class="button primary" type="submit">Register app</button></div></form></div></details>' +
+      '</section>' +
+      '<section class="section" aria-labelledby="saml-idp-heading">' +
+      '<h2 id="saml-idp-heading">SAML 2.0 Service Providers</h2>' +
+      '<p class="section-text">Third-party SAML 2.0 apps that sign in through 2earl as their Identity Provider. IdP metadata is published at <a href="/saml/idp/metadata"><code>/saml/idp/metadata</code></a>.</p>' +
+      ((params.samlIdpApps ?? []).length === 0
+        ? '<p class="empty">No SAML service providers.</p>'
+        : `<ul class="admin-list">${(params.samlIdpApps ?? [])
+            .map(
+              (sp) =>
+                '<li class="admin-row">' +
+                `<div class="app-main"><p class="app-name">${escapeHtml(sp.name)}${sp.enabled ? '' : ` ${chip('Disabled', 'muted')}`}</p>` +
+                `<p class="app-meta">Entity ID <code>${escapeHtml(sp.entityId)}</code></p>` +
+                `<p class="app-meta">ACS <code>${escapeHtml(sp.acsUrl)}</code></p></div>` +
+                '<div class="row-actions">' +
+                actionForm(
+                  '/admin/apps',
+                  { action: 'saml_idp_toggle', id: sp.id, enabled: sp.enabled ? '0' : '1' },
+                  sp.enabled ? 'Disable' : 'Enable',
+                ) +
+                '<details class="confirm-delete"><summary>Delete…</summary>' +
+                '<form method="post" action="/admin/apps" class="stack-form">' +
+                '<input type="hidden" name="action" value="saml_idp_delete">' +
+                `<input type="hidden" name="id" value="${escapeHtml(sp.id)}">` +
+                `<p class="section-text">Removes ${escapeHtml(sp.name)} so it can no longer use SAML SSO here.</p>` +
+                '<button class="button danger small" type="submit">Delete service provider</button></form></details>' +
+                '</div></li>',
+            )
+            .join('')}</ul>`) +
+      '<details class="panel"><summary class="panel-summary"><span>Add SAML service provider</span></summary><div class="panel-body">' +
+      '<form method="post" action="/admin/apps" class="stack-form">' +
+      '<input type="hidden" name="action" value="saml_idp_create">' +
+      '<label class="field"><span>Name</span>' +
+      '<input name="name" type="text" required maxlength="80" autocomplete="off" placeholder="e.g. Acme Dashboard"></label>' +
+      '<label class="field"><span>Entity ID</span>' +
+      '<input name="entity_id" type="text" required maxlength="256" autocomplete="off" spellcheck="false" placeholder="https://sp.example/saml/metadata"></label>' +
+      '<label class="field"><span>ACS URL (https, or http on localhost)</span>' +
+      '<input name="acs_url" type="url" required autocomplete="off" spellcheck="false" placeholder="https://sp.example/saml/acs"></label>' +
+      '<div class="action-row"><button class="button primary" type="submit">Add SAML service provider</button></div></form></div></details>' +
       '</section>' +
       scopePolicySection(params.scopePolicy) +
       '<section class="section" aria-labelledby="rs-heading">' +
@@ -1440,6 +1487,12 @@ const EVENT_LABEL: Record<AuditEvent, string> = {
   'sts.token_exchanged': 'Token exchanged (STS)',
   'sts.policy_created': 'STS delegation policy saved',
   'sts.policy_deleted': 'STS delegation policy removed',
+  'oauth.token_revoked': 'OAuth token revoked',
+  'oauth.client_registered': 'OAuth client dynamically registered',
+  'oidc.backchannel_logout_sent': 'OIDC back-channel logout sent',
+  'saml_idp.app_created': 'SAML service provider added',
+  'saml_idp.app_deleted': 'SAML service provider removed',
+  'saml_idp.sso_issued': 'SAML assertion issued',
   'org.service_account_created': 'Service account created',
   'org.service_account_deleted': 'Service account deleted',
   'org.service_account_credential_added': 'Service account credential added',

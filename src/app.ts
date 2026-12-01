@@ -13,6 +13,10 @@ import { registerOrgRoutes } from './org-routes';
 import { isShellPath, withShell } from './shell';
 import { registerScimRoutes } from './scim-routes';
 import { registerSamlRoutes } from './saml-routes';
+import { registerSamlIdpRoutes } from './saml-idp-routes';
+import { registerRevocation } from './revocation';
+import { registerDynamicClientRegistration } from './registration';
+import { dispatchBackchannelLogout, sessionSid } from './backchannel-logout';
 import { DpopError, dpopOf, verifyDpopProof, withDpop } from './dpop';
 import { pushedRequestUrl, registerParRoute } from './par';
 import { membershipsOf, ownershipPlan } from './orgs';
@@ -274,6 +278,7 @@ async function grantProps(
         sectorFor(request.clientId, request.redirectUri),
       ),
       nonce,
+      sid: sessionSid(session.idHash),
     };
   }
   return props;
@@ -700,11 +705,19 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     if (!isSameOrigin(c)) return c.json({ error: 'forbidden' }, 403);
     const session = c.get('session');
     if (session) {
+      const now = deps.now();
       await deleteSession(c.env.DB, session.idHash);
-      await audit(c.env.DB, deps.now(), 'logout', {
+      await audit(c.env.DB, now, 'logout', {
         actorUserId: session.user.id,
         ipPrefix: clientIp(c),
       });
+      workerCtx(c).waitUntil(
+        dispatchBackchannelLogout(c.env, deps.fetch, {
+          now,
+          userId: session.user.id,
+          sid: sessionSid(session.idHash),
+        }),
+      );
     }
     clearCookie(c, SESSION_COOKIE);
     return c.redirect('/', 303);
@@ -939,6 +952,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   registerAdminRoutes(app, deps);
   registerOrgRoutes(app, deps);
   registerScimRoutes(app, deps);
+  registerSamlIdpRoutes(app, deps);
   registerSamlRoutes(app, deps);
 
   // ---- OAuth authorization server (DESIGN §4.1, §4.3) ------------------------------------
@@ -1131,7 +1145,29 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     // first; the app checks `aal2At` in the grant's props, so this step is for the user, not the
     // only check.
     const acr = (query.get('acr_values') ?? '').split(' ');
-    if (acr.includes(ACR_AAL2) && !isStepUpFresh(session, deps.now())) {
+    const claimsParam = query.get('claims');
+    let claimsRequireAal2 = false;
+    if (claimsParam) {
+      type ClaimsShape = { id_token?: { acr?: { value?: unknown; values?: unknown } } };
+      let parsedClaims: ClaimsShape;
+      try {
+        parsedClaims = JSON.parse(claimsParam) as ClaimsShape;
+      } catch {
+        return c.redirect(
+          authorizationErrorRedirect(request, 'invalid_request', 'claims must be valid JSON'),
+          302,
+        );
+      }
+      const acrClaim = parsedClaims.id_token?.acr;
+      const acrValues = [
+        ...(typeof acrClaim?.value === 'string' ? [acrClaim.value] : []),
+        ...(Array.isArray(acrClaim?.values)
+          ? acrClaim.values.filter((v: unknown): v is string => typeof v === 'string')
+          : []),
+      ];
+      if (acrValues.includes(ACR_AAL2)) claimsRequireAal2 = true;
+    }
+    if ((acr.includes(ACR_AAL2) || claimsRequireAal2) && !isStepUpFresh(session, deps.now())) {
       if (prompt.has('none')) {
         return c.redirect(oidcErrorRedirect(request, 'interaction_required'), 302);
       }
@@ -1413,6 +1449,8 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     return dpopOf(exchangeEnv)?.accessTokenBound ? asDpopTokenType(response) : response;
   });
   registerIntrospection(app, deps);
+  registerRevocation(app, deps);
+  registerDynamicClientRegistration(app, deps);
   registerAuthzen(app, deps);
   registerParRoute(app, deps);
   registerDeviceRoutes(app, deps);

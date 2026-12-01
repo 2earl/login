@@ -4,6 +4,17 @@ import { assignRole, listAssignments, revokeAssignment } from './authz/store';
 import type { Hono } from 'hono';
 import { deleteAccount, revokeAllGrants } from './account';
 import {
+  deleteBackchannelLogout,
+  isValidLogoutUri,
+  setBackchannelLogout,
+} from './backchannel-logout';
+import {
+  createSamlIdpApp,
+  deleteSamlIdpApp,
+  listSamlIdpApps,
+  setSamlIdpAppEnabled,
+} from './saml-idp';
+import {
   LOG_FILTERS,
   adminAppsPage,
   adminInvitationsPage,
@@ -844,6 +855,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         createdAt: r.created_at,
       })),
       registered,
+      samlIdpApps: await listSamlIdpApps(c.env.DB),
       ...extra,
     });
   }
@@ -1465,11 +1477,15 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       case 'register': {
         const name = field('name').slice(0, 100);
         const redirectUris = parseRedirectUris(field('redirect_uris'));
+        const logoutUri = field('backchannel_logout_uri');
         if (!name) return fail('Enter the app’s name.');
         if (!redirectUris) {
           return fail(
             'Enter 1 to 10 redirect URIs, one per line: https, or http on localhost, 127.0.0.1 or [::1], without a fragment.',
           );
+        }
+        if (logoutUri && !isValidLogoutUri(logoutUri)) {
+          return fail('Back-channel logout URI must be https, or http on localhost.');
         }
         const client = await oauth(c).createClient({
           clientName: name,
@@ -1478,6 +1494,9 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           grantTypes: ['authorization_code', 'refresh_token'],
           responseTypes: ['code'],
         });
+        if (logoutUri) {
+          await setBackchannelLogout(c.env.DB, now, client.clientId, logoutUri, true);
+        }
         await record(c, session, 'admin.client_registered', { client: client.clientId });
         return c.html(
           await appsHtml(c, {
@@ -1490,6 +1509,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         const clientId = field('client_id');
         if (!clientId || clientId.startsWith('https://')) return fail('Not a registered app.');
         await oauth(c).deleteClient(clientId);
+        await deleteBackchannelLogout(c.env.DB, clientId);
         await c.env.DB.prepare('DELETE FROM trusted_clients WHERE client_id = ?')
           .bind(clientId)
           .run();
@@ -1527,6 +1547,53 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           await record(c, session, 'admin.resource_server_deleted', { resource_server: id });
         }
         return c.redirect('/admin/apps?done=rs_deleted', 303);
+      }
+      case 'saml_idp_create': {
+        const createdSp = await createSamlIdpApp(c.env.DB, now, {
+          name: field('name'),
+          entityId: field('entity_id'),
+          acsUrl: field('acs_url'),
+          createdBy: session.user.id,
+        });
+        if (!createdSp.ok) {
+          const msg =
+            createdSp.reason === 'duplicate'
+              ? 'A SAML service provider with that Entity ID already exists.'
+              : createdSp.reason === 'too_many'
+                ? 'Too many SAML service providers.'
+                : createdSp.reason === 'invalid_acs_url'
+                  ? 'ACS URL must be https, or http on localhost.'
+                  : 'Enter a valid name and Entity ID.';
+          return fail(msg);
+        }
+        await record(c, session, 'saml_idp.app_created', {
+          sp_id: createdSp.app.id,
+          entity_id: createdSp.app.entityId,
+        });
+        return c.html(
+          await appsHtml(c, {
+            role,
+            notice: `SAML service provider added (${createdSp.app.entityId}).`,
+          }),
+        );
+      }
+      case 'saml_idp_toggle': {
+        const id = field('id');
+        const enabled = field('enabled') === '1';
+        await setSamlIdpAppEnabled(c.env.DB, id, enabled);
+        return c.html(
+          await appsHtml(c, {
+            role,
+            notice: enabled ? 'SAML service provider enabled.' : 'SAML service provider disabled.',
+          }),
+        );
+      }
+      case 'saml_idp_delete': {
+        const id = field('id');
+        if (await deleteSamlIdpApp(c.env.DB, id)) {
+          await record(c, session, 'saml_idp.app_deleted', { sp_id: id });
+        }
+        return c.html(await appsHtml(c, { role, notice: 'SAML service provider deleted.' }));
       }
       default:
         return fail('Unknown action.');
