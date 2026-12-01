@@ -22,9 +22,9 @@ import {
   CLIENT_CREDENTIALS,
   clientCredentialsResponse,
   TOKEN_EXCHANGE,
-  tokenExchangeResponse,
   serviceAccountCallback,
 } from './service-accounts';
+import { stsTokenExchangeResponse } from './sts';
 import { clientScopePolicy, refusedScopes } from './authz/client-policy';
 import { hmacHex, pkceChallenge, timingSafeEqual } from './crypto';
 import { GoogleSignInError, buildGoogleAuthUrl, exchangeCode, verifyGoogleIdToken } from './google';
@@ -860,7 +860,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     return c.html(
       deleteAccountPage({
         email: session.user.primaryEmail,
-        appCount: items.length,
+        appCount: items.filter((g) => !(g.metadata as { sts?: boolean } | undefined)?.sts).length,
         invited: Boolean(invited),
         confirmWith: {
           google: identities.some((i) => i.provider === 'google'),
@@ -1310,7 +1310,11 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       }
       // A notice by email the first time an app is allowed, not on every later sign-in with it.
       const earlier = await oauth.listUserGrants(session.user.id, { limit: 1000 });
-      const firstTime = !earlier.items.some((g) => g.clientId === approved.request.clientId);
+      const firstTime = !earlier.items.some(
+        (g) =>
+          !(g.metadata as { sts?: boolean } | undefined)?.sts &&
+          g.clientId === approved.request.clientId,
+      );
       const { redirectTo } = await oauth.completeAuthorization({
         request: approved.request, // from server-side storage, not from the form
         userId: session.user.id,
@@ -1396,9 +1400,9 @@ export function createApp(deps: Deps): Hono<AppEnv> {
         ? await deviceTokenResponse(c, now, form, exchangeEnv)
         : grantType === CLIENT_CREDENTIALS && form
           ? await clientCredentialsResponse(c, now, form, exchangeEnv)
-          : // Workload identity federation for service accounts (§4.33, RFC 8693).
+          : // Security Token Service (RFC 8693): federation, downscoping & on-behalf-of delegation.
             grantType === TOKEN_EXCHANGE && form
-            ? await tokenExchangeResponse(c, now, form, exchangeEnv)
+            ? await stsTokenExchangeResponse(c, now, form, exchangeEnv)
             : await withIdToken(
                 c.env,
                 now,

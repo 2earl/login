@@ -2955,6 +2955,7 @@ export const tr: Catalog = {
     'Published by <0/>': 'Yayıncı: <0/>',
     'Published by <0>{0}</0>': 'Yayıncı: <0>{0}</0>',
     'Signed in as <0/>': 'Oturum açan: <0/>',
+    'Token exchanged (STS)': 'Belirteç takas edildi (STS)',
     'xxxx-xxxx': 'xxxx-xxxx',
     '000 000': '000 000',
   },

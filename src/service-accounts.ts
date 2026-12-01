@@ -78,7 +78,7 @@ export interface ServiceAccountView extends ServiceAccount {
   credentials: Credential[];
 }
 
-interface Row {
+export interface ServiceAccountRow {
   id: string;
   org_id: string;
   name: string;
@@ -91,7 +91,9 @@ interface Row {
   last_used_at: number | null;
 }
 
-const toAccount = (row: Row): ServiceAccount => ({
+type Row = ServiceAccountRow;
+
+export const toServiceAccount = (row: Row): ServiceAccount => ({
   id: row.id,
   orgId: row.org_id,
   name: row.name,
@@ -103,6 +105,8 @@ const toAccount = (row: Row): ServiceAccount => ({
   createdAt: row.created_at,
   lastUsedAt: row.last_used_at,
 });
+
+const toAccount = toServiceAccount;
 
 /**
  * The scopes a service account may hold for a resource: the service's, but never login's own
@@ -400,7 +404,12 @@ export async function cleanUpServiceAccounts(env: Env): Promise<number> {
 
 // ---- The client credentials grant --------------------------------------------------------------
 
-function tokenError(c: AppContext, error: string, description: string, status = 400): Response {
+export function tokenError(
+  c: AppContext,
+  error: string,
+  description: string,
+  status = 400,
+): Response {
   const headers: Record<string, string> = { ...NO_STORE };
   if (error === 'invalid_client') headers['WWW-Authenticate'] = 'Basic realm="login.2earl.com"';
   return c.json({ error, error_description: description }, status as 400, headers);
@@ -549,11 +558,13 @@ async function authenticate(
 }
 
 /** Whether the request comes from a network the account allows (all, when none are set). */
-function fromAllowedNetwork(c: AppContext, account: ServiceAccount): boolean {
+export function fromAllowedNetwork(c: AppContext, account: ServiceAccount): boolean {
   if (account.networks.length === 0) return true;
   const ip = c.req.header('CF-Connecting-IP') ?? '';
   return ip !== '' && account.networks.some((range) => inRange(ip, range));
 }
+
+export { authenticate as authenticateServiceAccount };
 
 /**
  * The token endpoint's answer for `grant_type=client_credentials`. Called from app.ts for that

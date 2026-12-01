@@ -34,6 +34,13 @@ export const REFRESH_TOKEN_IDLE_TTL_SECONDS = 7 * 24 * 60 * 60;
 export const CIMD_FALLBACK_SECONDS = 6 * 60 * 60;
 export const GRANT_MAX_AGE_SECONDS = 90 * 24 * 60 * 60;
 
+/** RFC 8693 §4.1 delegation claim: the service acting on behalf of the subject. */
+export interface ActorClaim {
+  sub: string;
+  client_id?: string;
+  act?: ActorClaim;
+}
+
 /**
  * Stored encrypted with each grant. Kept to an internal user ID and the time of authorization:
  * no email or name (DESIGN §6.2).
@@ -61,6 +68,12 @@ export interface GrantProps {
    * an app with `organization` on /authorize (DESIGN §4.32). Checked at every exchange.
    */
   org?: string;
+  /** RFC 8693 §4.1 delegation chain when issued via STS token exchange. */
+  act?: ActorClaim;
+  /** STS lifetime cap (Unix seconds): exchanged tokens never outlive their subject token. */
+  stsExpiresAt?: number;
+  /** Original client ID preserved on self-attenuated STS tokens. */
+  stsClientId?: string;
   /** Access tokens only: the key the token is bound to (RFC 9449 §6.1). */
   cnf?: { jkt: string };
   /** OpenID Connect grants only (DESIGN §4.11). */
@@ -149,23 +162,38 @@ export function authorizationServer(env: Env): OAuthAuthorizationServer<Env> {
         clientId,
         scope,
       }) => {
+        const grantProps = props as GrantProps;
+        if (grantProps.stsExpiresAt !== undefined && clock() >= grantProps.stsExpiresAt) {
+          await authorizationServer(env).getOAuthApi(env).revokeGrant(grantId, userId);
+          throw new OAuthError('invalid_grant', {
+            description: 'This exchanged token has expired.',
+          });
+        }
         // A service account (DESIGN §4.33): active, with its own client, in an active
         // organization; one code exchange per token, never a refresh token.
-        if ((props as GrantProps).kind === 'service_account') {
-          const active = await env.DB.prepare(
-            `SELECT 1 AS ok FROM service_accounts s
-             JOIN organizations o ON o.id = s.org_id AND o.status = 'active'
-             WHERE s.id = ? AND s.client_id = ? AND s.status = 'active'`,
-          )
-            .bind(userId, clientId)
-            .first<{ ok: number }>();
+        if (grantProps.kind === 'service_account') {
+          const active = grantProps.act
+            ? await env.DB.prepare(
+                `SELECT 1 AS ok FROM service_accounts s
+                 JOIN organizations o ON o.id = s.org_id AND o.status = 'active'
+                 WHERE s.id = ? AND s.status = 'active'`,
+              )
+                .bind(userId)
+                .first<{ ok: number }>()
+            : await env.DB.prepare(
+                `SELECT 1 AS ok FROM service_accounts s
+                 JOIN organizations o ON o.id = s.org_id AND o.status = 'active'
+                 WHERE s.id = ? AND s.client_id = ? AND s.status = 'active'`,
+              )
+                .bind(userId, clientId)
+                .first<{ ok: number }>();
           if (!active || grantType !== GrantType.AUTHORIZATION_CODE) {
             await authorizationServer(env).getOAuthApi(env).revokeGrant(grantId, userId);
             throw new OAuthError('invalid_grant', {
               description: 'This service account is no longer active.',
             });
           }
-          return { ...dpopBinding(env, props as GrantProps, resource), refreshTokenTTL: 0 };
+          return { ...dpopBinding(env, grantProps, resource), refreshTokenTTL: 0 };
         }
         // Every code exchange and refresh checks that the account still exists and is active.
         // Deletion and suspension revoke grants, but a grant created while that was running (a
@@ -178,7 +206,7 @@ export function authorizationServer(env: Env): OAuthAuthorizationServer<Env> {
           });
         }
         // A grant for an organization lasts while the person is an active member of it.
-        const grantOrg = (props as GrantProps).org;
+        const grantOrg = grantProps.org;
         if (grantOrg) {
           const member = await env.DB.prepare(
             `SELECT 1 AS ok FROM org_members m
@@ -199,9 +227,26 @@ export function authorizationServer(env: Env): OAuthAuthorizationServer<Env> {
             });
           }
         }
-        // The organization that manages the account may allow only some apps (DESIGN §4.22):
-        // checked at every exchange and refresh, so access ends within one access token's life.
-        if (!(await appAllowed(env.DB, userId, clientId)).allowed) {
+        // For delegated STS tokens (act set), the client is the actor service account; verify it.
+        if (grantProps.act) {
+          const actorActive = await env.DB.prepare(
+            `SELECT 1 AS ok FROM service_accounts s
+             JOIN organizations o ON o.id = s.org_id AND o.status = 'active'
+             WHERE s.id = ? AND s.client_id = ? AND s.status = 'active'`,
+          )
+            .bind(grantProps.act.sub, clientId)
+            .first<{ ok: number }>();
+          if (!actorActive || grantType !== GrantType.AUTHORIZATION_CODE) {
+            await authorizationServer(env).getOAuthApi(env).revokeGrant(grantId, userId);
+            throw new OAuthError('invalid_grant', {
+              description: 'This service account is no longer active.',
+            });
+          }
+        } else if (
+          !(await appAllowed(env.DB, userId, grantProps.stsClientId ?? clientId)).allowed
+        ) {
+          // The organization that manages the account may allow only some apps (DESIGN §4.22):
+          // checked at every exchange and refresh, so access ends within one access token's life.
           await authorizationServer(env).getOAuthApi(env).revokeGrant(grantId, userId);
           await audit(env.DB, clock(), 'grant.refused', {
             actorUserId: userId,
@@ -236,7 +281,16 @@ export function authorizationServer(env: Env): OAuthAuthorizationServer<Env> {
             });
           }
         }
-        const binding = dpopBinding(env, props as GrantProps, resource);
+        const binding = dpopBinding(env, grantProps, resource);
+        if (grantProps.stsExpiresAt !== undefined) {
+          if (grantType !== GrantType.AUTHORIZATION_CODE) {
+            await authorizationServer(env).getOAuthApi(env).revokeGrant(grantId, userId);
+            throw new OAuthError('invalid_grant', {
+              description: 'Exchanged tokens cannot be refreshed.',
+            });
+          }
+          return { ...binding, refreshTokenTTL: 0 };
+        }
         if (grantType !== GrantType.REFRESH_TOKEN) return binding;
         // Absolute grant lifetime: however often a grant is refreshed, it ends 90 days after
         // the user approved it, and the user signs in again.
