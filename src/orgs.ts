@@ -219,6 +219,8 @@ export interface Member {
   email: string | null;
   role: OrgRole;
   joinedAt: number;
+  /** Most recent sign-in across any of this member's sign-in methods, or null. */
+  lastSignInAt?: number | null;
   /** The organization manages the account (DESIGN §4.18). */
   managed: boolean;
   /** Deactivated by the organization. */
@@ -232,6 +234,7 @@ export async function listMembers(db: D1Database, orgId: string): Promise<Member
   const { results } = await db
     .prepare(
       `SELECT m.user_id, u.display_name, u.primary_email, m.role, m.joined_at,
+              (SELECT MAX(last_login_at) FROM identities i WHERE i.user_id = m.user_id) AS last_sign_in_at,
               u.managed_by IS m.org_id AS managed,
               (u.managed_by IS m.org_id AND u.deactivated_at IS NOT NULL) AS deactivated,
               (m.role != 'owner'
@@ -250,6 +253,7 @@ export async function listMembers(db: D1Database, orgId: string): Promise<Member
       primary_email: string | null;
       role: OrgRole;
       joined_at: number;
+      last_sign_in_at: number | null;
       managed: number;
       deactivated: number;
       role_from_directory: number;
@@ -260,6 +264,7 @@ export async function listMembers(db: D1Database, orgId: string): Promise<Member
     email: r.primary_email,
     role: r.role,
     joinedAt: r.joined_at,
+    lastSignInAt: r.last_sign_in_at,
     managed: r.managed === 1,
     deactivated: r.deactivated === 1,
     roleFromDirectory: r.role_from_directory === 1,

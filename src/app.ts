@@ -434,10 +434,23 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       await next();
       return;
     }
+    const [staff, orgRows] = await Promise.all([
+      staffRoleOf(c.env, session.user.id),
+      c.env.DB.prepare(
+        `SELECT o.id, o.name, CASE WHEN o.kind = 'internal' THEN o.internal_service ELSE NULL END AS team
+         FROM org_members m JOIN organizations o ON o.id = m.org_id
+         WHERE m.user_id = ?
+         ORDER BY o.name COLLATE NOCASE, o.id
+         LIMIT 20`,
+      )
+        .bind(session.user.id)
+        .all<{ id: string; name: string; team: string | null }>(),
+    ]);
     const viewer = {
       name: session.user.displayName,
       email: session.user.primaryEmail,
-      staff: await staffRoleOf(c.env, session.user.id),
+      staff,
+      orgs: orgRows.results,
     };
     await withShell({ viewer, path: c.req.path }, () => next());
   });

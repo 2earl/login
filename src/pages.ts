@@ -129,19 +129,25 @@ function appShell(shell: ShellContext, main: string): string {
   const { viewer, path } = shell;
   const active = navFor(path);
   const inAdmin = active === 'admin' && viewer.staff !== null;
-  const links = inAdmin
-    ? adminLinks(path, viewer.staff ?? 'support')
-    : NAV.filter((item) => !item.staffOnly)
-        .map(
-          (item) =>
-            `<a class="nav-link" href="${item.href}"${item.key === active ? ' aria-current="page"' : ''}>${icon(item.icon)}<span>${escapeHtml(item.label)}</span></a>`,
-        )
-        .join('');
+  const orgs = viewer.orgs ?? [];
+  const orgMatch = /^\/orgs\/([^/]+)/.exec(path);
+  const currentOrgId =
+    orgMatch && orgMatch[1] !== 'new' && orgMatch[1] !== 'setup' ? orgMatch[1] : null;
+  const currentOrg = currentOrgId ? (orgs.find((o) => o.id === currentOrgId) ?? null) : null;
+  const links = inAdmin ? adminLinks(path, viewer.staff ?? 'support') : accountLinks(active);
+  const switcher = !inAdmin && orgs.length > 0 ? orgSwitcher(orgs, currentOrg) : '';
   const here = inAdmin
     ? (ADMIN_NAV.find((item) => item.key === adminNavFor(path))?.label ?? 'Overview')
     : (NAV.find((item) => item.key === active)?.label ?? 'Overview');
   const area = inAdmin ? 'Admin' : 'Account';
   const home = inAdmin ? '/admin' : '/account';
+  const crumbTrail =
+    active === 'overview' && !inAdmin
+      ? ''
+      : currentOrg
+        ? `<span class="crumb-sep" aria-hidden="true">/</span><a href="/account/orgs">${escapeHtml(here)}</a>` +
+          `<span class="crumb-sep" aria-hidden="true">/</span><span aria-current="page" translate="no">${escapeHtml(currentOrg.name)}</span>`
+        : `<span class="crumb-sep" aria-hidden="true">/</span><span aria-current="page">${escapeHtml(here)}</span>`;
   // The other side of the app: staff move between their account and the admin area.
   const other = inAdmin
     ? `<a class="rail-switch" href="/account">${icon('arrowLeft')}<span>Your account</span></a>`
@@ -153,14 +159,14 @@ function appShell(shell: ShellContext, main: string): string {
   const brand = `<a class="brand" href="${home}">${MARK}<span class="brand-name">2earl</span><span class="brand-sub">${area}</span></a>`;
   return (
     '<body class="app-body"><a class="skip-link" href="#main">Skip to content</a><div class="dash">' +
-    `<aside class="rail">${brand}` +
+    `<aside class="rail">${brand}${switcher}` +
     `<nav class="side-nav" aria-label="${area}">${links}</nav>` +
     `<div class="rail-foot">${other}${inAdmin && viewer.staff ? `<p class="nav-role">You are <strong>${escapeHtml(STAFF_LABEL[viewer.staff])}</strong></p>` : ''}</div>` +
     '</aside>' +
     '<div class="dash-main">' +
     '<header class="topbar">' +
     `<div class="topbar-brand">${brand}</div>` +
-    `<nav class="crumbs" aria-label="Breadcrumb"><a href="${home}">${area}</a>${active === 'overview' && !inAdmin ? '' : `<span class="crumb-sep" aria-hidden="true">/</span><span aria-current="page">${escapeHtml(here)}</span>`}</nav>` +
+    `<nav class="crumbs" aria-label="Breadcrumb"><a href="${home}">${area}</a>${crumbTrail}</nav>` +
     (path.endsWith('/guide')
       ? ''
       : `<a class="topbar-help" href="${guideHref(path)}">${icon('help')}<span>Guide</span></a>`) +
@@ -174,11 +180,51 @@ function appShell(shell: ShellContext, main: string): string {
     `<form method="post" action="/logout"><button type="submit">${icon('signOut')}<span>Sign out</span></button></form>` +
     '</div></details>' +
     '</header>' +
-    `<details class="nav-mobile"><summary>${escapeHtml(here)}</summary>` +
-    `<nav class="nav-mobile-links" aria-label="${area}">${links}${other}</nav></details>` +
+    `<details class="nav-mobile"><summary>${currentOrg ? `<span translate="no">${escapeHtml(currentOrg.name)}</span>` : escapeHtml(here)}</summary>` +
+    `<nav class="nav-mobile-links" aria-label="${area}">${switcher}${links}${other}</nav></details>` +
     `<main class="app-main${inAdmin ? ' app-main-wide' : ''}" id="main">${main}</main>` +
     legalLinks() +
     '</div></div></body>'
+  );
+}
+
+/** The signed-in account's navigation: grouped by small-caps section labels (2EARL_THEME). */
+function accountLinks(active: ReturnType<typeof navFor>): string {
+  let group = '';
+  let html = '';
+  for (const item of NAV) {
+    if (item.staffOnly) continue;
+    if (item.group !== group) {
+      group = item.group;
+      if (group) html += `<p class="nav-group">${escapeHtml(group)}</p>`;
+    }
+    html += `<a class="nav-link" href="${item.href}"${item.key === active ? ' aria-current="page"' : ''}>${icon(item.icon)}<span>${escapeHtml(item.label)}</span></a>`;
+  }
+  return html;
+}
+
+/** Zero-script organization switcher in the rail and mobile drawer (2EARL_THEME "Dashboard layout"). */
+function orgSwitcher(
+  orgs: NonNullable<ShellContext['viewer']['orgs']>,
+  current: NonNullable<ShellContext['viewer']['orgs']>[number] | null,
+): string {
+  const trigger = current
+    ? `<span class="avatar avatar-xs avatar-square" aria-hidden="true">${escapeHtml(initial(current.name, null))}</span>` +
+      `<span class="rail-org-name" translate="no">${escapeHtml(current.name)}</span>`
+    : `${icon('building')}<span class="rail-org-name">Switch organization</span>`;
+  const items = orgs
+    .map(
+      (o) =>
+        `<a class="rail-org-item" href="/orgs/${escapeHtml(o.id)}"${current?.id === o.id ? ' aria-current="page"' : ''}>` +
+        `<span class="avatar avatar-xs avatar-square" aria-hidden="true">${escapeHtml(initial(o.name, null))}</span>` +
+        `<span class="rail-org-label" translate="no">${escapeHtml(o.name)}</span></a>`,
+    )
+    .join('');
+  return (
+    '<details class="rail-orgs">' +
+    `<summary aria-label="Switch organization">${trigger}${icon('chevron')}</summary>` +
+    `<div class="rail-orgs-panel">${items}<a class="rail-org-all" href="/account/orgs">All organizations</a></div>` +
+    '</details>'
   );
 }
 
@@ -393,7 +439,7 @@ export function namePage(name: string | null): string {
       '<label class="field"><span>Name</span>' +
       `<input name="name" type="text" autocomplete="name" maxlength="80" aria-describedby="name-hint" value="${escapeHtml(name ?? '')}"></label>` +
       '<p class="field-hint" id="name-hint">Shown to apps you allow and to organizations you join. Leave it empty to show only your address.</p>' +
-      '<div class="consent-actions"><button class="button primary" type="submit">Save</button>' +
+      '<div class="consent-actions"><button class="button primary" type="submit">Save name</button>' +
       '<a class="button secondary" href="/account">Cancel</a></div>' +
       '</form>',
   );
@@ -413,7 +459,7 @@ export function addEmailPage(params: { error?: string; email?: string }): string
         ? `<p class="field-error" id="email-error">${escapeHtml(params.error)}</p>`
         : '') +
       '<div class="consent-actions"><button class="button primary" type="submit">Send a code</button>' +
-      '<a class="button secondary" href="/account">Cancel</a></div>' +
+      '<a class="button secondary" href="/account/security">Cancel</a></div>' +
       '</form>',
   );
 }
@@ -1262,8 +1308,8 @@ export function securityPage(params: {
           (hasFactor ? chip('On', 'good') : chip('Off', 'alert')) +
           '</h2>'
         : '<h1>Second factor</h1>') +
-      '<p class="lede">After signing in with Google, you confirm it’s you with something only you have. ' +
-      'Someone who gets into your Google account still can’t get into 2earl.</p>' +
+      '<p class="lede">After signing in with Google or an email code, you confirm it’s you with something only you have. ' +
+      'Someone who gets into your Google account or email still can’t get into 2earl.</p>' +
       '<section class="card" aria-labelledby="passkeys-heading">' +
       head(
         'passkey',

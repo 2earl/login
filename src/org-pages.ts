@@ -282,7 +282,7 @@ export function newOrgPage(params: { name?: string; error?: string } = {}): stri
         ? `<p class="field-error" id="name-error">${escapeHtml(params.error)}</p>`
         : '') +
       '<div class="consent-actions"><button class="button primary" type="submit">Create organization</button>' +
-      '<a class="button secondary" href="/account">Cancel</a></div>' +
+      '<a class="button secondary" href="/account/orgs">Cancel</a></div>' +
       '</form>',
   );
 }
@@ -298,6 +298,11 @@ function memberRow(
   const meta = [
     member.name && member.email ? escapeHtml(member.email) : null,
     `joined ${formatDate(member.joinedAt)}`,
+    member.lastSignInAt !== undefined
+      ? member.lastSignInAt
+        ? `last sign-in ${formatDate(member.lastSignInAt)}`
+        : 'never signed in'
+      : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -381,6 +386,7 @@ export function orgPage(params: {
   notice?: string | undefined;
   error?: string | undefined;
   email?: string;
+  query?: string;
   /** For owners: how far the company setup is (steps done of 5), to point them to it. */
   setup?: SetupState;
 }): string {
@@ -389,6 +395,25 @@ export function orgPage(params: {
   const active = org.status === 'active';
   const inviting = active && canInvite(role);
   const setupDone = params.setup ? setupSteps(params.setup).filter((s) => s.done).length : 5;
+  const query = (params.query ?? '').trim();
+  const needle = query.toLocaleLowerCase('tr-TR');
+  const shown = needle
+    ? params.members.filter(
+        (m) =>
+          (m.name ?? '').toLocaleLowerCase('tr-TR').includes(needle) ||
+          (m.email ?? '').toLocaleLowerCase('tr-TR').includes(needle) ||
+          ROLE_LABEL[m.role].toLocaleLowerCase('tr-TR').includes(needle),
+      )
+    : params.members;
+  const showSearch = params.members.length > 5 || query !== '';
+  const searchForm = showSearch
+    ? `<form method="get" action="${base}" class="search-bar" role="search">` +
+      '<label class="field"><span class="visually-hidden">Find a member by name, email or role</span>' +
+      `<input name="q" type="search" maxlength="254" autocomplete="off" spellcheck="false" placeholder="Find by name, email or role" value="${escapeHtml(query)}"></label>` +
+      '<button class="button secondary" type="submit">Find</button>' +
+      (query ? `<a class="button secondary" href="${base}">Show all</a>` : '') +
+      '</form>'
+    : '';
   return page(
     org.name,
     orgHeader(org, role, 'members') +
@@ -415,9 +440,12 @@ export function orgPage(params: {
       '<section class="section' +
       (inviting ? '' : ' section-first') +
       '" aria-labelledby="members-heading">' +
-      `<h2 id="members-heading">Members <span class="count">${String(params.members.length)}</span></h2>` +
+      `<h2 id="members-heading">Members <span class="count">${query ? `${String(shown.length)} of ${String(params.members.length)}` : String(params.members.length)}</span></h2>` +
       `<p class="section-text">${escapeHtml(ROLE_HELP[role])} Everyone here sees each member’s name and email address.</p>` +
-      `<ul class="people">${params.members.map((m) => memberRow(base, m, { userId: params.userId, role }, active)).join('')}</ul>` +
+      searchForm +
+      (shown.length > 0
+        ? `<ul class="people">${shown.map((m) => memberRow(base, m, { userId: params.userId, role }, active)).join('')}</ul>`
+        : '<p class="empty">No member matches.</p>') +
       '</section>' +
       (params.invitations.length > 0
         ? '<section class="section" aria-labelledby="pending-heading">' +
@@ -1024,7 +1052,7 @@ export function orgAccessMinePage(params: {
             .join('')}</select></label>` +
           '<label class="field"><span>For how many hours (1 to 720)</span><input name="hours" type="number" min="1" max="720" value="8" required></label>' +
           '<label class="field"><span>Why</span><input name="reason" type="text" required minlength="3" maxlength="300"></label>' +
-          '<button class="button secondary" type="submit">Ask</button></form>'
+          '<button class="button primary" type="submit">Send request</button></form>'
         : '') +
       '</section>',
     { section: 'Organization' },
@@ -1529,7 +1557,7 @@ function managedSection(
           ? `<form method="post" action="${base}/require-sso" class="stack-form">` +
             `<label class="confirm"><input type="checkbox" name="on" value="1"${counts.requireSso ? ' checked' : ''}>` +
             '<span>Managed accounts sign in only through your identity provider. Owners can still sign in other ways, so a broken identity provider can’t lock you out. Sessions started another way end at once.</span></label>' +
-            '<div class="consent-actions"><button class="button secondary" type="submit">Save</button></div></form>'
+            '<div class="consent-actions"><button class="button secondary" type="submit">Save setting</button></div></form>'
           : `<p class="note">${counts.requireSso ? 'Required, but single sign-on is off, so it doesn’t apply. ' : ''}Turn on single sign-on below first.</p>`)
       : '<p class="note">Verify a domain first.</p>') +
     '</section>'
@@ -1658,7 +1686,7 @@ function appsSection(
         hidden({ action: 'restrict' }) +
         `<label class="confirm"><input type="checkbox" name="on" value="1"${apps.restrict ? ' checked' : ''}>` +
         '<span><strong>Only allow the apps below</strong><br><span class="hint">Off: managed accounts may connect any app.</span></span></label>' +
-        '<div class="consent-actions"><button class="button secondary" type="submit">Save</button></div></form>' +
+        '<div class="consent-actions"><button class="button secondary" type="submit">Save app rule</button></div></form>' +
         '<h3 class="subhead">Allowed</h3>' +
         (allowedRows
           ? `<ul class="admin-list">${allowedRows}</ul>`
