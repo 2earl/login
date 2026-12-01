@@ -229,7 +229,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     c: AppContext,
     session: Session,
     orgId: string,
-    flash: { notice?: string; error?: string; email?: string } = {},
+    flash: { notice?: string; error?: string; email?: string; query?: string } = {},
     status: 200 | 400 | 403 | 409 | 429 = 200,
   ) {
     const found = await membership(c.env.DB, orgId, session.user.id);
@@ -439,7 +439,11 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const session = c.get('session');
     if (!session) return signIn(c);
     const done = DONE[c.req.query('done') ?? ''];
-    return showOrg(c, session, c.req.param('org'), done ? { notice: done } : {});
+    const query = (c.req.query('q') ?? '').trim().slice(0, 254);
+    return showOrg(c, session, c.req.param('org'), {
+      ...(done ? { notice: done } : {}),
+      ...(query ? { query } : {}),
+    });
   });
 
   app.get('/orgs/:org/settings', async (c) => {

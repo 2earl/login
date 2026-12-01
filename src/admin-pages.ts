@@ -1278,7 +1278,14 @@ export function adminAppsPage(
               `<div class="app-main"><p class="app-name">${escapeHtml(rs.name)}</p>` +
               `<p class="app-meta">ID <code>${escapeHtml(rs.id)}</code> · for <code>${escapeHtml(rs.resource)}</code></p>` +
               `<p class="app-meta">Created ${formatDate(rs.createdAt)} · ${rs.lastUsedAt ? `last used ${formatDate(rs.lastUsedAt)}` : 'never used'}</p></div>` +
-              `<div class="row-actions">${actionForm('/admin/apps', { action: 'rs_delete', id: rs.id }, 'Revoke', 'danger')}</div>` +
+              '<div class="row-actions">' +
+              '<details class="confirm-delete"><summary>Revoke…</summary>' +
+              '<form method="post" action="/admin/apps" class="stack-form">' +
+              '<input type="hidden" name="action" value="rs_delete">' +
+              `<input type="hidden" name="id" value="${escapeHtml(rs.id)}">` +
+              `<p class="section-text">${escapeHtml(rs.name)} stops being able to introspect tokens or call the authorization API at once. This can’t be undone.</p>` +
+              '<button class="button danger small" type="submit">Revoke credentials</button></form></details>' +
+              '</div>' +
               '</li>',
           )
           .join('')}</ul>`) +
@@ -1325,12 +1332,12 @@ export function adminAppsPage(
               `<p class="app-meta">Client ID <code>${escapeHtml(app.clientId)}</code></p>` +
               `<p class="app-meta">${app.redirectUris.map((u) => escapeHtml(u)).join('<br>')}</p></div>` +
               '<div class="row-actions">' +
-              actionForm(
-                '/admin/apps',
-                { action: 'unregister', client_id: app.clientId },
-                'Delete',
-                'danger',
-              ) +
+              '<details class="confirm-delete"><summary>Delete…</summary>' +
+              '<form method="post" action="/admin/apps" class="stack-form">' +
+              '<input type="hidden" name="action" value="unregister">' +
+              `<input type="hidden" name="client_id" value="${escapeHtml(app.clientId)}">` +
+              `<p class="section-text">Removes ${escapeHtml(app.name ?? 'this app')} so it can no longer sign people in. This can’t be undone.</p>` +
+              '<button class="button danger small" type="submit">Delete app</button></form></details>' +
               '</div></li>',
           )
           .join('')}</ul>`;

@@ -8,11 +8,20 @@ import type { IconName } from './icons';
  * function passing it along.
  */
 
+export interface ViewerOrg {
+  id: string;
+  name: string;
+  /** The app whose internal team this is, or null for a customer organization. */
+  team: string | null;
+}
+
 export interface Viewer {
   name: string | null;
   email: string | null;
   /** 2earl staff role (DESIGN §4.29), for the Admin link. */
   staff: 'owner' | 'admin' | 'support' | null;
+  /** Organizations this account belongs to, for the rail switcher (2EARL_THEME "Dashboard layout"). */
+  orgs?: ViewerOrg[];
 }
 
 export interface ShellContext {
@@ -48,17 +57,49 @@ export const NAV: {
   key: NavKey;
   label: string;
   href: string;
+  group: string;
   icon: IconName;
   staffOnly?: boolean;
 }[] = [
-  { key: 'overview', label: 'Overview', href: '/account', icon: 'overview' },
-  { key: 'security', label: 'Sign-in & security', href: '/account/security', icon: 'shield' },
-  { key: 'devices', label: 'Devices', href: '/account/sessions', icon: 'monitor' },
-  { key: 'apps', label: 'Connected apps', href: '/account/apps', icon: 'apps' },
-  { key: 'orgs', label: 'Organizations', href: '/account/orgs', icon: 'building' },
-  { key: 'data', label: 'Your data', href: '/account/data', icon: 'data' },
-  { key: 'guide', label: 'Guide', href: '/account/guide', icon: 'book' },
-  { key: 'admin', label: 'Admin', href: '/admin', icon: 'admin', staffOnly: true },
+  { key: 'overview', label: 'Overview', href: '/account', group: '', icon: 'overview' },
+  {
+    key: 'security',
+    label: 'Sign-in & security',
+    href: '/account/security',
+    group: 'Security',
+    icon: 'shield',
+  },
+  {
+    key: 'devices',
+    label: 'Devices',
+    href: '/account/sessions',
+    group: 'Security',
+    icon: 'monitor',
+  },
+  {
+    key: 'apps',
+    label: 'Connected apps',
+    href: '/account/apps',
+    group: 'Security',
+    icon: 'apps',
+  },
+  {
+    key: 'orgs',
+    label: 'Organizations',
+    href: '/account/orgs',
+    group: 'Workspace',
+    icon: 'building',
+  },
+  { key: 'data', label: 'Your data', href: '/account/data', group: 'Workspace', icon: 'data' },
+  { key: 'guide', label: 'Guide', href: '/account/guide', group: 'Help', icon: 'book' },
+  {
+    key: 'admin',
+    label: 'Admin',
+    href: '/admin',
+    group: '',
+    icon: 'admin',
+    staffOnly: true,
+  },
 ];
 
 /** Which navigation entry a path belongs to. */

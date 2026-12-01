@@ -217,16 +217,19 @@ export function serviceAccountPage(params: {
       `<fieldset class="field"><legend>${escapeHtml(params.serviceName)}</legend>${scopeBoxes}</fieldset>` +
       '<label class="field"><span>Only from these networks (CIDR, one per line; blank: anywhere)</span>' +
       `<textarea name="networks" rows="2" spellcheck="false">${escapeHtml(a.networks.join('\n'))}</textarea></label>` +
-      '<button class="button secondary" type="submit">Save</button></form>' +
+      '<button class="button primary" type="submit">Save changes</button></form>' +
       '<p class="note">Fewer permissions end its current tokens at once.</p></section>' +
       howTo(a, params.issuer) +
       '<section class="section danger-zone" aria-labelledby="sa-danger"><h2 id="sa-danger">Disable or delete</h2>' +
-      `<form method="post" action="${action}" class="inline-form">` +
+      '<div class="action-row">' +
+      `<form method="post" action="${action}">` +
       hidden({ action: a.status === 'active' ? 'disable' : 'enable' }) +
       `<button class="button secondary" type="submit">${a.status === 'active' ? 'Disable: end its tokens now' : 'Enable again'}</button></form>` +
-      `<form method="post" action="${base}/service-accounts" class="inline-form">` +
+      '<details class="confirm-delete"><summary>Delete service account…</summary>' +
+      `<form method="post" action="${base}/service-accounts" class="stack-form">` +
       hidden({ action: 'delete', id: a.id }) +
-      '<button class="button secondary" type="submit">Delete the service account</button></form>' +
-      '</section>',
+      `<p class="section-text">Deletes ${escapeHtml(a.name)}, removes its credentials, and ends its active tokens at once. This can’t be undone.</p>` +
+      '<button class="button danger" type="submit">Delete the service account</button></form></details>' +
+      '</div></section>',
   );
 }

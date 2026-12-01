@@ -566,4 +566,35 @@ describe('pages of an organization', () => {
       'Only owners can rename it.',
     );
   });
+
+  it('shows the rail organization switcher, member last sign-in, and member search', async () => {
+    const ada = people.ada as Person;
+    const bob = people.bob as Person;
+    const orgId = await createOrg(ada, 'Acme Bank');
+    await join(bob, orgId);
+
+    const accountHtml = await (await get(ada, '/account')).text();
+    expect(accountHtml).toContain('class="rail-orgs"');
+    expect(accountHtml).toContain('Switch organization');
+    expect(accountHtml).toContain(`href="/orgs/${orgId}"`);
+
+    const orgHtml = await (await get(ada, `/orgs/${orgId}`)).text();
+    expect(orgHtml).toContain('class="rail-orgs"');
+    expect(orgHtml).toContain('<span aria-current="page" translate="no">Acme Bank</span>');
+    expect(orgHtml).toContain('last sign-in ');
+
+    const filtered = await (await get(ada, `/orgs/${orgId}?q=bob`)).text();
+    expect(filtered).toContain('1 of 2');
+    expect(filtered).toContain(bob.email);
+    expect(filtered).not.toContain('<span class="tag">You</span>');
+
+    const empty = await (await get(ada, `/orgs/${orgId}?q=nobody-here`)).text();
+    expect(empty).toContain('No member matches.');
+
+    const newOrgHtml = await (await get(ada, '/orgs/new')).text();
+    expect(newOrgHtml).toContain('href="/account/orgs">Cancel</a>');
+
+    const addEmailHtml = await (await get(ada, '/account/methods/email')).text();
+    expect(addEmailHtml).toContain('href="/account/security">Cancel</a>');
+  });
 });

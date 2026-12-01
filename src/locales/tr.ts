@@ -2919,5 +2919,28 @@ export const tr: Catalog = {
     'Created from an invitation to set one up': 'Kurum kurma davetiyle oluşturuldu',
     'Created when signing up on {0}': '{0} üzerinde kaydolurken oluşturuldu',
     'Created on {0}’s invitation': '{0} davetiyle oluşturuldu',
+    Workspace: 'Çalışma alanı',
+    'Switch organization': 'Kurum değiştir',
+    'Save name': 'Adı kaydet',
+    'Save changes': 'Değişiklikleri kaydet',
+    'Send request': 'İstek gönder',
+    'Save setting': 'Ayarı kaydet',
+    'Save app rule': 'Uygulama kuralını kaydet',
+    'After signing in with Google or an email code, you confirm it’s you with something only you have. Someone who gets into your Google account or email still can’t get into 2earl.':
+      'Google ya da e-posta koduyla giriş yaptıktan sonra, yalnızca sizde olan bir şeyle kendinizi doğrularsınız. Google hesabınıza ya da e-postanıza giren biri yine de 2earl’e giremez.',
+    'Find a member by name, email or role': 'Üyeyi ad, e-posta ya da role göre ara',
+    'Find by name, email or role': 'Ad, e-posta ya da role göre ara',
+    'No member matches.': 'Eşleşen üye yok.',
+    '{0} of {1}': '{1} üyeden {0} tanesi',
+    'Delete service account…': 'Hizmet hesabını sil…',
+    'Deletes {0}, removes its credentials, and ends its active tokens at once. This can’t be undone.':
+      '{0} hesabını siler, kimlik bilgilerini kaldırır ve etkin belirteçlerini hemen sonlandırır. Bu işlem geri alınamaz.',
+    'Revoke…': 'İptal et…',
+    'Revoke credentials': 'Kimlik bilgilerini iptal et',
+    '{0} stops being able to introspect tokens or call the authorization API at once. This can’t be undone.':
+      '{0} artık belirteç doğrulayamaz ve yetkilendirme API’sini çağıramaz. Bu işlem geri alınamaz.',
+    'Delete app': 'Uygulamayı sil',
+    'Removes {0} so it can no longer sign people in. This can’t be undone.':
+      '{0} uygulamasını kaldırır; artık kişileri giriş yaptıramaz. Bu işlem geri alınamaz.',
   },
 };
