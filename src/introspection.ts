@@ -4,6 +4,7 @@ import { randomToken, sha256Hex, timingSafeEqual } from './crypto';
 import { clientIp, type AppContext, type AppEnv } from './http';
 import { authorizationServer, type GrantProps } from './oauth';
 import { acrFor, amrFor, signInOf } from './oidc';
+import { verifyStsJwt } from './sts-jwt';
 import { boundKey } from './token-check';
 
 /**
@@ -144,7 +145,9 @@ export function registerIntrospection(app: Hono<AppEnv>, deps: Deps): void {
 
     // Only access tokens for this server's resource; refresh tokens and everything else are
     // simply "not active" (RFC 7662 §2.2), which tells the caller nothing about them.
-    const validated = await authorizationServer(c.env).validateToken(server.resource, token, c.env);
+    const validated =
+      (await authorizationServer(c.env).validateToken(server.resource, token, c.env)) ??
+      (await verifyStsJwt(c.env, now, server.resource, token));
     if (!validated) return c.json({ active: false }, 200, NO_STORE);
     const props = validated.props as GrantProps;
     if (props.stsExpiresAt !== undefined && now >= props.stsExpiresAt) {

@@ -2956,6 +2956,28 @@ export const tr: Catalog = {
     'Published by <0>{0}</0>': 'Yayıncı: <0>{0}</0>',
     'Signed in as <0/>': 'Oturum açan: <0/>',
     'Token exchanged (STS)': 'Belirteç takas edildi (STS)',
+    'STS delegation policy saved': 'STS devir politikası kaydedildi',
+    'STS delegation policy removed': 'STS devir politikası kaldırıldı',
+    'Delegation policies (STS)': 'Devir politikaları (STS)',
+    'Allow this service account to exchange a user or service token for a short-lived token targeting another 2earl service (on-behalf-of delegation, RFC 8693).':
+      'Bu hizmet hesabının bir kullanıcı veya hizmet belirtecini başka bir 2earl hizmetini hedefleyen kısa süreli bir belirteçle takas etmesine izin verin (adına devir, RFC 8693).',
+    'No delegation policies yet. This account can only exchange tokens for its own service.':
+      'Henüz devir politikası yok. Bu hesap yalnızca kendi hizmeti için belirteç takas edebilir.',
+    'Add delegation policy': 'Devir politikası ekle',
+    'Max token lifetime (seconds, 60–900)': 'En fazla belirteç ömrü (saniye, 60–900)',
+    'Require second-factor sign-in (AAL2)': 'İkinci doğrulama adımıyla girişi zorunlu tut (AAL2)',
+    'Save policy': 'Politikayı kaydet',
+    'Requires second factor': 'İkinci doğrulama adımı gerektirir',
+    'Pick scopes from one target service.': 'Tek bir hedef hizmetten kapsamlar seçin.',
+    'Too many delegation policies for this service account.':
+      'Bu hizmet hesabı için çok fazla devir politikası var.',
+    'Max token lifetime must be between 60 and 900 seconds.':
+      'En fazla belirteç ömrü 60 ile 900 saniye arasında olmalıdır.',
+    'Pick at least one valid scope for a target service.':
+      'Hedef hizmet için en az bir geçerli kapsam seçin.',
+    'Delegation policy saved.': 'Devir politikası kaydedildi.',
+    'Policy not found.': 'Politika bulunamadı.',
+    'Delegation policy removed.': 'Devir politikası kaldırıldı.',
     'xxxx-xxxx': 'xxxx-xxxx',
     '000 000': '000 000',
   },

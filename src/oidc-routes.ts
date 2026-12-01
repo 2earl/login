@@ -143,6 +143,7 @@ async function serverMetadata(c: AppContext): Promise<Record<string, unknown>> {
       'client_credentials',
       'urn:ietf:params:oauth:grant-type:token-exchange',
     ],
+    token_exchange_supported: true,
     token_endpoint_auth_methods_supported: [
       ...new Set([
         ...(Array.isArray(meta.token_endpoint_auth_methods_supported)
