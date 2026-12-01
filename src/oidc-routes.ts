@@ -25,6 +25,7 @@ import { DEVICE_GRANT } from './device';
 import { signedOutPage, signOutPage } from './pages';
 import { deleteSession } from './sessions';
 import { ALL_SCOPES } from './services';
+import { dispatchBackchannelLogout, sessionSid } from './backchannel-logout';
 
 /**
  * OpenID Connect endpoints (DESIGN §4.11): discovery, keys, UserInfo, and RP-Initiated Logout.
@@ -129,6 +130,13 @@ async function serverMetadata(c: AppContext): Promise<Record<string, unknown>> {
     ...meta,
     introspection_endpoint: `${c.env.ISSUER}/oauth/introspect`,
     introspection_endpoint_auth_methods_supported: ['client_secret_basic'],
+    revocation_endpoint: `${c.env.ISSUER}/oauth/revoke`,
+    revocation_endpoint_auth_methods_supported: [
+      'client_secret_basic',
+      'client_secret_post',
+      'none',
+    ],
+    registration_endpoint: `${c.env.ISSUER}/oauth/register`,
     device_authorization_endpoint: `${c.env.ISSUER}/oauth/device_authorization`,
     // DESIGN §4.15: DPoP (RFC 9449) and pushed authorization requests (RFC 9126).
     dpop_signing_alg_values_supported: DPOP_ALGS,
@@ -172,6 +180,8 @@ export function registerOidcRoutes(app: Hono<AppEnv>, deps: Deps): void {
         userinfo_endpoint: `${c.env.ISSUER}/userinfo`,
         jwks_uri: `${c.env.ISSUER}/.well-known/jwks.json`,
         end_session_endpoint: `${c.env.ISSUER}/oidc/logout`,
+        backchannel_logout_supported: true,
+        backchannel_logout_session_supported: true,
         scopes_supported: Object.keys(ALL_SCOPES),
         response_types_supported: ['code'],
         response_modes_supported: ['query'],
@@ -179,7 +189,7 @@ export function registerOidcRoutes(app: Hono<AppEnv>, deps: Deps): void {
         id_token_signing_alg_values_supported: ['ES256'],
         acr_values_supported: [ACR_AAL1, ACR_AAL2],
         claims_supported: CLAIMS_SUPPORTED,
-        claims_parameter_supported: false,
+        claims_parameter_supported: true,
         request_parameter_supported: false,
         request_uri_parameter_supported: false,
         prompt_values_supported: ['none', 'login', 'consent'],
@@ -278,12 +288,20 @@ export function registerOidcRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const params = new URLSearchParams(typeof query === 'string' ? query : '');
     const session = c.get('session');
     if (session && form.get('decision') === 'sign_out') {
+      const now = deps.now();
       await deleteSession(c.env.DB, session.idHash);
-      await audit(c.env.DB, deps.now(), 'logout', {
+      await audit(c.env.DB, now, 'logout', {
         actorUserId: session.user.id,
         ipPrefix: clientIp(c),
         detail: { via: 'oidc' },
       });
+      workerCtx(c).waitUntil(
+        dispatchBackchannelLogout(c.env, deps.fetch, {
+          now,
+          userId: session.user.id,
+          sid: sessionSid(session.idHash),
+        }),
+      );
       clearCookie(c, SESSION_COOKIE);
     } else if (session) {
       return c.redirect('/account', 303);

@@ -123,7 +123,7 @@ beforeEach(async () => {
 });
 
 describe('authorization server metadata', () => {
-  it('advertises the endpoints, PKCE S256, RFC 9207 and CIMD, and no registration', async () => {
+  it('advertises the endpoints, PKCE S256, RFC 9207, CIMD, and dynamic registration', async () => {
     const response = await call(app, '/.well-known/oauth-authorization-server');
     expect(response.status).toBe(200);
     const meta = await response.json<Record<string, unknown>>();
@@ -133,7 +133,7 @@ describe('authorization server metadata', () => {
     expect(meta.code_challenge_methods_supported).toEqual(['S256']);
     expect(meta.authorization_response_iss_parameter_supported).toBe(true);
     expect(meta.client_id_metadata_document_supported).toBe(true);
-    expect(meta.registration_endpoint).toBeUndefined();
+    expect(meta.registration_endpoint).toBe(`${ORIGIN}/oauth/register`);
     expect(meta.scopes_supported).toEqual(Object.keys(ALL_SCOPES));
     expect(meta.protected_resources).toEqual(allResources(env));
   });

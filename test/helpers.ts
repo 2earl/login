@@ -151,6 +151,9 @@ export async function resetDatabase(): Promise<void> {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM deletion_notices'),
     env.DB.prepare('DELETE FROM org_deletion_notices'),
+    env.DB.prepare('DELETE FROM saml_idp_apps'),
+    env.DB.prepare('DELETE FROM oidc_client_logout'),
+    env.DB.prepare('DELETE FROM revoked_tokens'),
     env.DB.prepare('DELETE FROM sts_policies'),
     env.DB.prepare('DELETE FROM organizations'),
     env.DB.prepare('DELETE FROM mfa_pending'),

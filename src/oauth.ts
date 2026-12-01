@@ -82,6 +82,8 @@ export interface GrantProps {
     sub: string;
     /** The app's `nonce`, returned once, in the ID token of the code exchange. */
     nonce: string | null;
+    /** Opaque session identifier for OIDC Back-Channel Logout 1.0 (`sid` claim). */
+    sid?: string;
     /** Phase 8b grants carried these here; newer grants have them at the top level. */
     signedInAt?: number;
     method?: SignInMethod | null;

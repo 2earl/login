@@ -19,6 +19,21 @@ export interface VerifiedStsJwt {
   scope: string[];
   userId: string;
   clientId: string;
+  jti?: string;
+}
+
+export async function revokeStsJwt(
+  db: D1Database,
+  now: number,
+  jti: string,
+  expiresAt: number,
+): Promise<void> {
+  await db
+    .prepare(
+      'INSERT INTO revoked_tokens (jti, expires_at, revoked_at) VALUES (?, ?, ?) ON CONFLICT (jti) DO NOTHING',
+    )
+    .bind(jti, expiresAt, now)
+    .run();
 }
 
 export async function issueStsJwt(
@@ -95,6 +110,13 @@ export async function verifyStsJwt(
   if (!payload || typeof payload.sub !== 'string' || typeof payload.exp !== 'number') {
     return null;
   }
+  const jti = typeof payload.jti === 'string' ? payload.jti : undefined;
+  if (jti) {
+    const revoked = await env.DB.prepare('SELECT 1 FROM revoked_tokens WHERE jti = ?')
+      .bind(jti)
+      .first();
+    if (revoked) return null;
+  }
 
   const scope = typeof payload.scope === 'string' ? payload.scope.split(' ').filter(Boolean) : [];
   const clientId = typeof payload.client_id === 'string' ? payload.client_id : '';
@@ -120,5 +142,6 @@ export async function verifyStsJwt(
     scope,
     userId: payload.sub,
     clientId,
+    ...(jti ? { jti } : {}),
   };
 }

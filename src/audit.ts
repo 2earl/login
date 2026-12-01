@@ -147,7 +147,13 @@ export type AuditEvent =
   | 'authz.review_finished'
   | 'sts.token_exchanged'
   | 'sts.policy_created'
-  | 'sts.policy_deleted';
+  | 'sts.policy_deleted'
+  | 'oauth.token_revoked'
+  | 'oauth.client_registered'
+  | 'oidc.backchannel_logout_sent'
+  | 'saml_idp.app_created'
+  | 'saml_idp.app_deleted'
+  | 'saml_idp.sso_issued';
 
 export async function audit(
   db: D1Database,
