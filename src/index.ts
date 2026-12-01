@@ -17,6 +17,7 @@ import { expiredAssignmentsStatement } from './authz/store';
 import { oldAccessHistoryStatements } from './authz/requests';
 import { oldReviewsStatement } from './authz/reviews';
 import { cleanUpServiceAccounts } from './service-accounts';
+import { verifyStsJwt } from './sts-jwt';
 import { boundKey, challenge, checkAccessToken } from './token-check';
 
 export { PromptshareDirectory } from './directory';
@@ -76,14 +77,12 @@ export default class LoginWorker extends WorkerEntrypoint<Env> {
     if (!serviceForResource(this.env, resource)) {
       throw new Error('resource must name one registered protected resource');
     }
-    const validated = await authorizationServer(this.env).validateToken<GrantProps>(
-      resource,
-      token,
-      this.env,
-    );
+    const now = Math.floor(Date.now() / 1000);
+    const validated =
+      (await authorizationServer(this.env).validateToken<GrantProps>(resource, token, this.env)) ??
+      (await verifyStsJwt(this.env, now, resource, token));
     // A DPoP-bound token is never accepted as a bearer token: validateRequest checks its proof.
     if (!validated || boundKey(validated.props)) return null;
-    const now = Math.floor(Date.now() / 1000);
     if (validated.props.stsExpiresAt !== undefined && now >= validated.props.stsExpiresAt) {
       return null;
     }

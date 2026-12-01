@@ -50,6 +50,7 @@ import {
   serviceAccountResources,
   serviceAccountScopes,
 } from './service-accounts';
+import { deleteStsPolicy, listStsPolicies, upsertStsPolicy } from './sts-policies';
 import type { Hono } from 'hono';
 import type { Deps } from './app';
 import { audit, type AuditEvent } from './audit';
@@ -1480,6 +1481,12 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         scopes: serviceAccountScopes(c.env, account.resource),
         serviceName: serviceForResource(c.env, account.resource)?.name ?? account.resource,
         issuer: c.env.ISSUER,
+        policies: await listStsPolicies(c.env.DB, accountId),
+        allResources: serviceAccountResources(c.env).map((resource) => ({
+          resource,
+          label: serviceForResource(c.env, resource)?.name ?? resource,
+          scopes: serviceAccountScopes(c.env, resource),
+        })),
         ...flash,
       }),
       status,
@@ -1581,6 +1588,60 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
               ? 'Enabled again.'
               : 'Saved.',
       });
+    }
+    if (what === 'add_sts_policy') {
+      const ticked = ctx.form
+        .getAll('scope')
+        .filter((v): v is string => typeof v === 'string')
+        .map((v) => v.split(' '));
+      const resources = [...new Set(ticked.map(([r]) => r ?? '').filter(Boolean))];
+      const ttlRaw = ctx.form.get('max_ttl_seconds');
+      const maxTtlSeconds = typeof ttlRaw === 'string' && ttlRaw.trim() ? Number(ttlRaw) : 300;
+      const requireAal2 = ctx.form.get('require_aal2') === '1';
+      if (resources.length !== 1) {
+        return show({ error: 'Pick scopes from one target service.' }, 400);
+      }
+      const saved = await upsertStsPolicy(c.env, now, {
+        orgId: ctx.orgId,
+        actorAccountId: id,
+        targetResource: resources[0] ?? '',
+        allowedScopes: ticked.map(([, scope]) => scope ?? '').filter(Boolean),
+        maxTtlSeconds,
+        requireAal2,
+        createdBy: ctx.session.user.id,
+      });
+      if (!saved.ok) {
+        const msg =
+          saved.reason === 'too_many_policies'
+            ? 'Too many delegation policies for this service account.'
+            : saved.reason === 'invalid_ttl'
+              ? 'Max token lifetime must be between 60 and 900 seconds.'
+              : 'Pick at least one valid scope for a target service.';
+        return show({ error: msg }, saved.reason === 'too_many_policies' ? 409 : 400);
+      }
+      await record(c, ctx.session, 'sts.policy_created', {
+        org: ctx.orgId,
+        service_account: id,
+        target_resource: saved.policy.targetResource,
+        scope: saved.policy.allowedScopes.join(' '),
+        max_ttl: saved.policy.maxTtlSeconds,
+        require_aal2: saved.policy.requireAal2,
+      });
+      return show({ notice: 'Delegation policy saved.' });
+    }
+    if (what === 'remove_sts_policy') {
+      const policyId = ctx.form.get('policy_id');
+      if (typeof policyId !== 'string' || !policyId) {
+        return show({ error: 'Policy not found.' }, 400);
+      }
+      const removed = await deleteStsPolicy(c.env.DB, ctx.orgId, id, policyId);
+      if (!removed) return show({ error: 'Policy not found.' }, 400);
+      await record(c, ctx.session, 'sts.policy_deleted', {
+        org: ctx.orgId,
+        service_account: id,
+        policy_id: policyId,
+      });
+      return show({ notice: 'Delegation policy removed.' });
     }
     return show({ error: 'Unknown action.' }, 400);
   });

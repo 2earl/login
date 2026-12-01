@@ -1,3 +1,4 @@
+import { decodeJwt } from 'jose';
 import { audit } from './audit';
 import { pkceChallenge, randomToken } from './crypto';
 import { dpopOf } from './dpop';
@@ -19,6 +20,8 @@ import {
   type ServiceAccountRow,
 } from './service-accounts';
 import { allResources, scopesFor, serviceForResource } from './services';
+import { JWT_ACCESS_TOKEN_TYPE, issueStsJwt, verifyStsJwt } from './sts-jwt';
+import { findStsPolicy } from './sts-policies';
 import { boundKey } from './token-check';
 
 /**
@@ -71,7 +74,9 @@ async function resolveAccessToken(
       : candidates;
   const server = authorizationServer(env);
   for (const resource of ordered) {
-    const validated = await server.validateToken<GrantProps>(resource, token, env);
+    const validated =
+      (await server.validateToken<GrantProps>(resource, token, env)) ??
+      (await verifyStsJwt(env, now, resource, token));
     if (!validated) continue;
     const props = validated.props;
     if (props.stsExpiresAt !== undefined && now >= props.stsExpiresAt) return null;
@@ -242,10 +247,19 @@ export async function stsTokenExchangeResponse(
   };
 
   const subjectType = field('subject_token_type');
-  if (subjectType && JWT_TOKEN_TYPES.has(subjectType)) {
+  const subjectToken = field('subject_token');
+  let isOwnStsJwt = false;
+  if (subjectType === JWT_ACCESS_TOKEN_TYPE && subjectToken) {
+    try {
+      isOwnStsJwt = decodeJwt(subjectToken).iss === c.env.ISSUER;
+    } catch {
+      /* malformed JWT will be rejected by federated or STS validation */
+    }
+  }
+  if (subjectType && JWT_TOKEN_TYPES.has(subjectType) && !isOwnStsJwt) {
     return federatedTokenExchangeResponse(c, now, form, exchangeEnv);
   }
-  if (subjectType !== ACCESS_TOKEN_TYPE) {
+  if (subjectType !== ACCESS_TOKEN_TYPE && !isOwnStsJwt) {
     return tokenError(
       c,
       'invalid_request',
@@ -253,16 +267,11 @@ export async function stsTokenExchangeResponse(
     );
   }
 
-  const requestedType = field('requested_token_type');
-  if (requestedType !== null && requestedType !== ACCESS_TOKEN_TYPE) {
-    return tokenError(
-      c,
-      'invalid_request',
-      'requested_token_type must be urn:ietf:params:oauth:token-type:access_token',
-    );
+  const requestedType = field('requested_token_type') ?? ACCESS_TOKEN_TYPE;
+  if (requestedType !== ACCESS_TOKEN_TYPE && requestedType !== JWT_ACCESS_TOKEN_TYPE) {
+    return tokenError(c, 'invalid_request', 'requested_token_type must be access_token or jwt');
   }
 
-  const subjectToken = field('subject_token');
   if (!subjectToken) {
     return tokenError(c, 'invalid_request', 'subject_token is required');
   }
@@ -287,6 +296,8 @@ export async function stsTokenExchangeResponse(
   let nextAct: ActorClaim | undefined = subject.props.act;
   let org: string | undefined = subject.props.org;
   let stsClientId: string | undefined;
+  let maxTtlSeconds = ACCESS_TOKEN_TTL_SECONDS;
+  let policyId: string | undefined;
 
   if (!actor) {
     // Mode A: Self-attenuation / downscoping.
@@ -317,7 +328,7 @@ export async function stsTokenExchangeResponse(
     redirectUri = serviceAccountCallback(c.env);
     stsClientId = subject.props.stsClientId ?? subject.clientId;
   } else {
-    // Mode B: On-Behalf-Of (OBO) delegation.
+    // Mode B: On-Behalf-Of (OBO) delegation, governed by sts_policies when present.
     if (actDepth(subject.props.act) >= MAX_DELEGATION_DEPTH) {
       return tokenError(c, 'invalid_request', 'Delegation depth limit exceeded');
     }
@@ -350,22 +361,39 @@ export async function stsTokenExchangeResponse(
     }
 
     targetResource = requestedResource ?? actor.resource;
-    if (targetResource !== actor.resource) {
-      return tokenError(c, 'invalid_target', 'This service account is for another resource');
+    const policy = await findStsPolicy(c.env.DB, actor.id, targetResource);
+    if (targetResource !== actor.resource && !policy) {
+      return tokenError(
+        c,
+        'invalid_target',
+        'This service account is not authorized to delegate to that resource',
+      );
     }
     const targetService = serviceForResource(c.env, targetResource);
     if (!targetService) {
       return tokenError(c, 'invalid_target', 'Unknown target resource');
     }
+    if (policy) {
+      if (policy.requireAal2 && subject.props.aal2At === null) {
+        return tokenError(
+          c,
+          'invalid_grant',
+          'This token exchange requires a second factor (aal2)',
+        );
+      }
+      maxTtlSeconds = Math.min(policy.maxTtlSeconds, ACCESS_TOKEN_TTL_SECONDS);
+      policyId = policy.id;
+    }
 
+    const allowedByActor = policy ? policy.allowedScopes : actor.scopes;
     const sameAudience = targetResource === subject.audience;
     const defaultScopes = sameAudience
-      ? actor.scopes.filter((s) => subject.scope.includes(s))
-      : actor.scopes;
+      ? allowedByActor.filter((s) => subject.scope.includes(s))
+      : allowedByActor;
     grantedScopes = requestedScopes ?? defaultScopes;
     if (
       grantedScopes.length === 0 ||
-      !grantedScopes.every((s) => actor.scopes.includes(s)) ||
+      !grantedScopes.every((s) => allowedByActor.includes(s)) ||
       (sameAudience && !grantedScopes.every((s) => subject.scope.includes(s))) ||
       scopesFor(targetService, grantedScopes).length !== grantedScopes.length
     ) {
@@ -381,7 +409,7 @@ export async function stsTokenExchangeResponse(
     redirectUri = serviceAccountCallback(c.env);
   }
 
-  const stsExpiresAt = Math.min(now + ACCESS_TOKEN_TTL_SECONDS, subject.expiresAt);
+  const stsExpiresAt = Math.min(now + maxTtlSeconds, subject.expiresAt);
   const remaining = stsExpiresAt - now;
   if (remaining < 1) {
     return tokenError(c, 'invalid_grant', 'The subject token has expired');
@@ -400,6 +428,45 @@ export async function stsTokenExchangeResponse(
     stsExpiresAt,
     ...(subject.props.oidc ? { oidc: subject.props.oidc } : {}),
   };
+
+  if (requestedType === JWT_ACCESS_TOKEN_TYPE) {
+    const targetService = serviceForResource(c.env, targetResource);
+    const dpop = dpopOf(exchangeEnv);
+    const bindKey = dpop && targetService?.dpop ? dpop.jkt : null;
+    const jwt = await issueStsJwt(c.env, now, {
+      userId: subject.userId,
+      clientId: stsClientId ?? targetClientId,
+      audience: targetResource,
+      expiresAt: stsExpiresAt,
+      scopes: grantedScopes,
+      props,
+      dpopJkt: bindKey,
+    });
+    await audit(c.env.DB, now, 'sts.token_exchanged', {
+      ...(subject.props.kind !== 'service_account' ? { actorUserId: subject.userId } : {}),
+      clientId: targetClientId,
+      detail: {
+        mode: actor ? 'delegate' : 'attenuate',
+        token_type: 'jwt',
+        ...(actor ? { actor_id: actor.id } : {}),
+        ...(policyId ? { policy: policyId } : {}),
+        ...(org ? { org } : {}),
+        resource: targetResource,
+        scope: grantedScopes.join(' '),
+      },
+    });
+    return c.json(
+      {
+        access_token: jwt,
+        issued_token_type: JWT_ACCESS_TOKEN_TYPE,
+        token_type: bindKey ? 'DPoP' : 'Bearer',
+        expires_in: remaining,
+        scope: grantedScopes.join(' '),
+      },
+      200,
+      NO_STORE,
+    );
+  }
 
   const oauth = authorizationServer(c.env).getOAuthApi(c.env);
   const verifier = randomToken(48);
@@ -457,7 +524,9 @@ export async function stsTokenExchangeResponse(
     clientId: targetClientId,
     detail: {
       mode: actor ? 'delegate' : 'attenuate',
+      token_type: 'access_token',
       ...(actor ? { actor_id: actor.id } : {}),
+      ...(policyId ? { policy: policyId } : {}),
       ...(org ? { org } : {}),
       resource: targetResource,
       scope: grantedScopes.join(' '),

@@ -1438,6 +1438,8 @@ const EVENT_LABEL: Record<AuditEvent, string> = {
   'admin.scope_policy_changed': 'First-party permissions rule changed',
   'service_account.used': 'Service account signed in',
   'sts.token_exchanged': 'Token exchanged (STS)',
+  'sts.policy_created': 'STS delegation policy saved',
+  'sts.policy_deleted': 'STS delegation policy removed',
   'org.service_account_created': 'Service account created',
   'org.service_account_deleted': 'Service account deleted',
   'org.service_account_credential_added': 'Service account credential added',

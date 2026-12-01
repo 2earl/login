@@ -1,5 +1,6 @@
 import { DPOP_ALGS, DpopError, readAuthorization, verifyDpopProof } from './dpop';
 import { authorizationServer, type ActorClaim, type GrantProps } from './oauth';
+import { verifyStsJwt } from './sts-jwt';
 
 /**
  * Checking an access token presented to a resource (DESIGN §4.15): with `Bearer`, or with `DPoP`
@@ -42,7 +43,9 @@ export async function checkAccessToken(
 ): Promise<TokenCheck> {
   const presented = readAuthorization(request.authorization);
   if (!presented) return { ok: false, error: 'invalid_token', description: 'No access token' };
-  const validated = await authorizationServer(env).validateToken(resource, presented.token, env);
+  const validated =
+    (await authorizationServer(env).validateToken(resource, presented.token, env)) ??
+    (await verifyStsJwt(env, now, resource, presented.token));
   if (!validated)
     return { ok: false, error: 'invalid_token', description: 'Unknown or expired token' };
   const props = validated.props as GrantProps;
