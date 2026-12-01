@@ -523,7 +523,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
     });
     expect(verified.ok).toBe(true);
     if (verified.ok) {
-      expect(verified.token.act?.sub).toBe(`${mcpSa.account.id}`);
+      expect(verified.token.act?.sub).toBe(mcpSa.account.id);
       expect(verified.token.userId).toBe(userId);
     }
   });
@@ -598,7 +598,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
     expect(protectedHeader.typ).toBe('at+jwt');
     expect(payload.sub).toBe(userId);
     expect(payload.scope).toBe('kyc:sessions.read');
-    expect((payload.act as { sub: string }).sub).toBe(`${mcpSa.account.id}`);
+    expect((payload.act as { sub: string }).sub).toBe(mcpSa.account.id);
 
     // Introspection & checkAccessToken accept the STS JWT.
     const intro = await call(app, '/oauth/introspect', {
@@ -615,7 +615,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
     }>();
     expect(introBody.active).toBe(true);
     expect(introBody.sub).toBe(userId);
-    expect(introBody.act?.sub).toBe(`${mcpSa.account.id}`);
+    expect(introBody.act?.sub).toBe(mcpSa.account.id);
 
     const checked = await checkAccessToken(env, now, env.KYC_RESOURCE, {
       authorization: `Bearer ${jwtBody.access_token}`,
@@ -650,8 +650,8 @@ describe('RFC 8693 Security Token Service (STS)', () => {
     });
     expect(chainedCheck.ok).toBe(true);
     if (chainedCheck.ok) {
-      expect(chainedCheck.token.act?.sub).toBe(`${kycSa.account.id}`);
-      expect(chainedCheck.token.act?.act?.sub).toBe(`${mcpSa.account.id}`);
+      expect(chainedCheck.token.act?.sub).toBe(kycSa.account.id);
+      expect(chainedCheck.token.act?.act?.sub).toBe(mcpSa.account.id);
     }
   });
 
