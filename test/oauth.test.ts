@@ -310,6 +310,9 @@ describe('consent page', () => {
     const { path } = await authorizeUrl();
     const { response, html } = await openConsent(path);
     expect(response.status).toBe(200);
+    expect(html).toContain('auth-card consent-card');
+    expect(html).toContain('class="consent-summary"');
+    expect(html).toContain('class="scope-list"');
     expect(html).toContain('Test MCP Client');
     expect(html).toContain('client.example');
     expect(html).toContain('This app named itself');
