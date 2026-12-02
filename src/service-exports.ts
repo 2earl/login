@@ -1,5 +1,5 @@
 import { accountEventsBinding } from './deletion-notices';
-import { SERVICES } from './services';
+import { resolveAllServices } from './service-registry';
 
 /**
  * Each 2earl service's part of "Download your data" (DATA_PROTECTION §6), asked of its
@@ -30,8 +30,9 @@ export async function exportFromServices(
   env: Env,
   userId: string,
 ): Promise<Record<string, ServiceExport>> {
+  const services = await resolveAllServices(env);
   const entries = await Promise.all(
-    SERVICES.map(async (service): Promise<[string, ServiceExport]> => {
+    services.map(async (service): Promise<[string, ServiceExport]> => {
       const binding = accountEventsBinding(env, service.deletionBinding);
       if (!binding) {
         return [

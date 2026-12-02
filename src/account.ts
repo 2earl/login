@@ -94,13 +94,20 @@ export async function deleteAccount(
       )
       .bind(crypto.randomUUID(), now, correlationId, ipPrefix, JSON.stringify({ grants: revoked })),
     // Every service is told to delete its data too (deletion-notices.ts delivers these).
-    ...SERVICES.map((service) =>
+    ...[
+      ...SERVICES.map((s) => s.id),
+      ...(await db
+        .prepare('SELECT id FROM registered_services WHERE enabled = 1')
+        .all<{ id: string }>()
+        .then((r) => r.results.map((x) => x.id))
+        .catch(() => [])),
+    ].map((serviceId) =>
       db
         .prepare(
           `INSERT INTO deletion_notices (service, user_id, created_at) VALUES (?, ?, ?)
            ON CONFLICT (service, user_id) DO NOTHING`,
         )
-        .bind(service.id, userId, now),
+        .bind(serviceId, userId, now),
     ),
   ]);
 

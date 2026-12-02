@@ -13,7 +13,8 @@ import {
 import { authorizationServer } from './oauth';
 import { withIdToken } from './oidc-routes';
 import { deviceDonePage, devicePage } from './pages';
-import { scopesFor, serviceForResource } from './services';
+import { resolveServiceForResource } from './service-registry';
+import { scopesFor } from './services';
 
 /**
  * The device authorization grant, RFC 8628 (DESIGN §4.13): sign in on a device without a browser,
@@ -191,7 +192,7 @@ export function registerDeviceRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!resource && !openid) {
       return oauthError(c, 'invalid_target', 'The resource parameter is required');
     }
-    const service = serviceForResource(c.env, resource ?? `${c.env.ISSUER}/userinfo`);
+    const service = await resolveServiceForResource(c.env, resource ?? `${c.env.ISSUER}/userinfo`);
     if (!service) return oauthError(c, 'invalid_target', 'Unknown resource');
     const scope = scopesFor(service, requested);
     if (scope.length === 0 || scope.length !== requested.length) {
