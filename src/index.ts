@@ -12,7 +12,7 @@ import { deleteAccount } from './account';
 import { audit } from './audit';
 import { dueDeletions } from './managed';
 import { deliverStreams } from './org-audit';
-import { serviceForResource } from './services';
+import { resolveServiceForResource } from './service-registry';
 import { expiredAssignmentsStatement } from './authz/store';
 import { oldAccessHistoryStatements } from './authz/requests';
 import { oldReviewsStatement } from './authz/reviews';
@@ -74,7 +74,7 @@ export default class LoginWorker extends WorkerEntrypoint<Env> {
     // A resource this server doesn't issue tokens for is a misconfigured gateway, not a bad token:
     // fail closed with an error (the gateway answers 503) rather than null (a 401 the client would
     // answer by signing in again, forever). Checked here, so the error is an ordinary RPC exception.
-    if (!serviceForResource(this.env, resource)) {
+    if (!(await resolveServiceForResource(this.env, resource))) {
       throw new Error('resource must name one registered protected resource');
     }
     const now = Math.floor(Date.now() / 1000);
@@ -109,7 +109,7 @@ export default class LoginWorker extends WorkerEntrypoint<Env> {
     resource: string,
     request: { authorization: string | null; dpop: string | null; method: string; url: string },
   ) {
-    if (!serviceForResource(this.env, resource)) {
+    if (!(await resolveServiceForResource(this.env, resource))) {
       throw new Error('resource must name one registered protected resource');
     }
     const checked = await checkAccessToken(

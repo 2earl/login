@@ -1751,6 +1751,13 @@ export const tr: Catalog = {
       'Tek sahip sizsiniz. Önce başka birini sahip yapın ya da kurumu silin.',
     'You’re the only owner. To leave, make someone else an owner first, or delete the organization.':
       'Tek sahip sizsiniz. Ayrılmak için önce başka birini sahip yapın ya da kurumu silin.',
+    Services: 'Servisler',
+    'Service registered': 'Servis kaydedildi',
+    'Service updated': 'Servis güncellendi',
+    'Service deleted': 'Servis silindi',
+    'This organization is not enabled for that app.': 'Bu kurumda o uygulama etkin değil.',
+    'No apps with API access are enabled for this organization yet. Once an app is enabled for your organization, you can create service accounts for it here.':
+      'Bu kurumda henüz API erişimine sahip etkin bir uygulama yok. Kurumunuz için bir uygulama etkinleştirildiğinde burada servis hesapları oluşturabilirsiniz.',
     'You’ve sent {0} invitations today, the most for one day. Try again tomorrow.':
       'Bugün {0} davet gönderdiniz; bir gün için en fazla bu kadar. Yarın yeniden deneyin.',
     'a code by email': 'e-postayla kod',

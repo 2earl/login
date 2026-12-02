@@ -1,0 +1,463 @@
+import {
+  PERMISSION_PATTERN,
+  SYSTEM_ROLE_PATTERN,
+  serviceOf,
+  type ServiceAuthz,
+  type SystemRole,
+} from './authz/types';
+import { IDENTITY, SERVICES, type Service } from './services';
+
+const SERVICE_ID = /^[a-z][a-z0-9_-]{1,30}$/;
+
+export interface RegisteredServiceRecord {
+  id: string;
+  name: string;
+  resource: string;
+  endpoints: { name: string; resource: string; scopes: string[] }[];
+  scopes: Record<string, string>;
+  firstPartyClients: Record<string, string[]>;
+  dpop: boolean;
+  organizationEvents: boolean;
+  deletionBinding: string;
+  deletionWebhookUrl: string | null;
+  authz: ServiceAuthz | null;
+  enabled: boolean;
+  createdAt: number;
+  updatedAt: number;
+  createdBy: string | null;
+}
+
+interface Row {
+  id: string;
+  name: string;
+  resource: string;
+  endpoints_json: string | null;
+  scopes_json: string;
+  first_party_clients_json: string | null;
+  dpop: number;
+  organization_events: number;
+  deletion_binding: string;
+  deletion_webhook_url: string | null;
+  authz_json: string | null;
+  enabled: number;
+  created_at: number;
+  updated_at: number;
+  created_by: string | null;
+}
+
+function parseJson<T>(raw: string | null, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function toRecord(row: Row): RegisteredServiceRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    resource: row.resource,
+    endpoints: parseJson(row.endpoints_json, []),
+    scopes: parseJson(row.scopes_json, {}),
+    firstPartyClients: parseJson(row.first_party_clients_json, {}),
+    dpop: row.dpop === 1,
+    organizationEvents: row.organization_events === 1,
+    deletionBinding: row.deletion_binding,
+    deletionWebhookUrl: row.deletion_webhook_url,
+    authz: parseJson<ServiceAuthz | null>(row.authz_json, null),
+    enabled: row.enabled === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    createdBy: row.created_by,
+  };
+}
+
+export function toService(rec: RegisteredServiceRecord): Service {
+  const firstParty: Record<string, (env: Env) => readonly string[]> = {};
+  for (const [scope, clients] of Object.entries(rec.firstPartyClients)) {
+    firstParty[scope] = () => clients;
+  }
+  return {
+    id: rec.id,
+    name: rec.name,
+    resource: () => rec.resource,
+    scopes: rec.scopes,
+    deletionBinding: rec.deletionBinding,
+    ...(rec.organizationEvents ? { organizationEvents: true } : {}),
+    ...(rec.dpop ? { dpop: true } : {}),
+    ...(rec.endpoints.length > 0
+      ? {
+          endpoints: rec.endpoints.map((ep) => ({
+            name: ep.name,
+            resource: () => ep.resource,
+            scopes: ep.scopes,
+          })),
+        }
+      : {}),
+    ...(rec.authz ? { authz: rec.authz } : {}),
+    ...(Object.keys(firstParty).length > 0 ? { firstPartyClients: firstParty } : {}),
+  };
+}
+
+function isHttpsUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'https:' && !u.username && !u.password;
+  } catch {
+    return false;
+  }
+}
+
+export function validateAuthzManifest(serviceId: string, raw: unknown): ServiceAuthz | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Partial<ServiceAuthz>;
+  if (!obj.permissions || typeof obj.permissions !== 'object') return null;
+  if (!obj.roles || typeof obj.roles !== 'object') return null;
+  if (!obj.scopeGrants || typeof obj.scopeGrants !== 'object') return null;
+
+  const permissions: Record<string, string> = {};
+  for (const [k, v] of Object.entries(obj.permissions)) {
+    if (
+      !PERMISSION_PATTERN.test(k) ||
+      serviceOf(k) !== serviceId ||
+      typeof v !== 'string' ||
+      !v.trim()
+    ) {
+      return null;
+    }
+    permissions[k] = v.trim();
+  }
+
+  const roles: Record<string, SystemRole> = {};
+  for (const [id, rawRole] of Object.entries(obj.roles)) {
+    const r = rawRole as Partial<SystemRole> | null | undefined;
+    if (
+      !SYSTEM_ROLE_PATTERN.test(id) ||
+      serviceOf(id) !== serviceId ||
+      !r ||
+      typeof r !== 'object'
+    ) {
+      return null;
+    }
+    if (r.assignable !== 'org' && r.assignable !== 'platform') return null;
+    if (typeof r.name !== 'string' || !r.name.trim()) return null;
+    if (!Array.isArray(r.permissions) || r.permissions.length === 0) return null;
+    if (!r.permissions.every((p) => typeof p === 'string' && Object.hasOwn(permissions, p))) {
+      return null;
+    }
+    roles[id] = {
+      name: r.name.trim(),
+      assignable: r.assignable,
+      permissions: [...new Set(r.permissions)],
+      ...(r.privileged ? { privileged: true } : {}),
+    };
+  }
+
+  const scopeGrants: Record<string, readonly string[] | '*'> = {};
+  for (const [scope, grants] of Object.entries(obj.scopeGrants)) {
+    if (!scope.startsWith(`${serviceId}:`)) return null;
+    if (grants === '*') {
+      scopeGrants[scope] = '*';
+    } else if (
+      Array.isArray(grants) &&
+      grants.every((p) => typeof p === 'string' && Object.hasOwn(permissions, p))
+    ) {
+      scopeGrants[scope] = [...new Set(grants)];
+    } else {
+      return null;
+    }
+  }
+
+  return {
+    permissions,
+    roles,
+    scopeGrants,
+    ...(obj.orgDefaults ? { orgDefaults: obj.orgDefaults } : {}),
+    ...(obj.staffDefaults ? { staffDefaults: obj.staffDefaults } : {}),
+    ...(obj.teamDefaults ? { teamDefaults: obj.teamDefaults } : {}),
+    ...(obj.supportRole && Object.hasOwn(roles, obj.supportRole)
+      ? { supportRole: obj.supportRole }
+      : {}),
+    ...(obj.customers ? { customers: true } : {}),
+    ...(obj.enrolPermission && Object.hasOwn(permissions, obj.enrolPermission)
+      ? { enrolPermission: obj.enrolPermission }
+      : {}),
+    ...(obj.enrolOnInvite ? { enrolOnInvite: true } : {}),
+  };
+}
+
+export async function listDynamicServices(
+  db: D1Database,
+  includeDisabled = false,
+): Promise<RegisteredServiceRecord[]> {
+  try {
+    const sql = includeDisabled
+      ? 'SELECT * FROM registered_services ORDER BY created_at ASC'
+      : 'SELECT * FROM registered_services WHERE enabled = 1 ORDER BY created_at ASC';
+    const { results } = await db.prepare(sql).all<Row>();
+    return results.map(toRecord);
+  } catch {
+    // Table may not exist in older test schemas before migration runs.
+    return [];
+  }
+}
+
+export async function getDynamicService(
+  db: D1Database,
+  id: string,
+): Promise<RegisteredServiceRecord | null> {
+  try {
+    const row = await db
+      .prepare('SELECT * FROM registered_services WHERE id = ?')
+      .bind(id)
+      .first<Row>();
+    return row ? toRecord(row) : null;
+  } catch {
+    return null;
+  }
+}
+
+export type RegisterServiceResult =
+  | { ok: true; service: RegisteredServiceRecord }
+  | {
+      ok: false;
+      reason:
+        | 'invalid_id'
+        | 'builtin_conflict'
+        | 'invalid_name'
+        | 'invalid_resource'
+        | 'invalid_scopes'
+        | 'invalid_webhook'
+        | 'invalid_authz';
+    };
+
+export async function upsertDynamicService(
+  db: D1Database,
+  now: number,
+  input: {
+    id: string;
+    name: string;
+    resource: string;
+    scopes: Record<string, string>;
+    endpoints?: { name: string; resource: string; scopes: string[] }[];
+    firstPartyClients?: Record<string, string[]>;
+    dpop?: boolean;
+    organizationEvents?: boolean;
+    deletionBinding?: string;
+    deletionWebhookUrl?: string | null;
+    authz?: unknown;
+  },
+  actorId: string,
+): Promise<RegisterServiceResult> {
+  const id = input.id.trim().toLowerCase();
+  if (!SERVICE_ID.test(id)) return { ok: false, reason: 'invalid_id' };
+  if (id === IDENTITY.id || SERVICES.some((s) => s.id === id)) {
+    return { ok: false, reason: 'builtin_conflict' };
+  }
+  const name = input.name.replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!name) return { ok: false, reason: 'invalid_name' };
+  const resource = input.resource.trim();
+  if (!isHttpsUrl(resource)) return { ok: false, reason: 'invalid_resource' };
+
+  const scopes: Record<string, string> = {};
+  for (const [k, v] of Object.entries(input.scopes)) {
+    const scope = k.trim();
+    const label = v.trim();
+    if (!scope.startsWith(`${id}:`) || !label) return { ok: false, reason: 'invalid_scopes' };
+    scopes[scope] = label;
+  }
+
+  let webhook: string | null = null;
+  if (input.deletionWebhookUrl && input.deletionWebhookUrl.trim()) {
+    const w = input.deletionWebhookUrl.trim();
+    if (!isHttpsUrl(w)) return { ok: false, reason: 'invalid_webhook' };
+    webhook = w;
+  }
+
+  let authz: ServiceAuthz | null = null;
+  if (input.authz !== undefined && input.authz !== null) {
+    authz = validateAuthzManifest(id, input.authz);
+    if (!authz) return { ok: false, reason: 'invalid_authz' };
+  }
+
+  const endpoints = (input.endpoints ?? []).filter(
+    (ep) =>
+      ep.name.trim() && isHttpsUrl(ep.resource) && ep.scopes.every((s) => Object.hasOwn(scopes, s)),
+  );
+
+  await db
+    .prepare(
+      `INSERT INTO registered_services
+         (id, name, resource, endpoints_json, scopes_json, first_party_clients_json, dpop, organization_events, deletion_binding, deletion_webhook_url, authz_json, enabled, created_at, updated_at, created_by)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12, ?13)
+       ON CONFLICT(id) DO UPDATE SET
+         name = excluded.name,
+         resource = excluded.resource,
+         endpoints_json = excluded.endpoints_json,
+         scopes_json = excluded.scopes_json,
+         first_party_clients_json = excluded.first_party_clients_json,
+         dpop = excluded.dpop,
+         organization_events = excluded.organization_events,
+         deletion_binding = excluded.deletion_binding,
+         deletion_webhook_url = excluded.deletion_webhook_url,
+         authz_json = excluded.authz_json,
+         updated_at = excluded.updated_at`,
+    )
+    .bind(
+      id,
+      name,
+      resource,
+      endpoints.length > 0 ? JSON.stringify(endpoints) : null,
+      JSON.stringify(scopes),
+      input.firstPartyClients && Object.keys(input.firstPartyClients).length > 0
+        ? JSON.stringify(input.firstPartyClients)
+        : null,
+      input.dpop ? 1 : 0,
+      input.organizationEvents ? 1 : 0,
+      input.deletionBinding?.trim() ?? '',
+      webhook,
+      authz ? JSON.stringify(authz) : null,
+      now,
+      actorId,
+    )
+    .run();
+
+  const saved = await getDynamicService(db, id);
+  if (!saved) throw new Error('registered service not stored');
+  return { ok: true, service: saved };
+}
+
+export async function setDynamicServiceEnabled(
+  db: D1Database,
+  now: number,
+  id: string,
+  enabled: boolean,
+): Promise<boolean> {
+  const res = await db
+    .prepare('UPDATE registered_services SET enabled = ?, updated_at = ? WHERE id = ?')
+    .bind(enabled ? 1 : 0, now, id)
+    .run();
+  return res.meta.changes > 0;
+}
+
+export async function deleteDynamicService(db: D1Database, id: string): Promise<boolean> {
+  const res = await db.prepare('DELETE FROM registered_services WHERE id = ?').bind(id).run();
+  return res.meta.changes > 0;
+}
+
+export async function resolveAllServices(env: Env): Promise<readonly Service[]> {
+  const dynamic = await listDynamicServices(env.DB);
+  if (dynamic.length === 0) return SERVICES;
+  const builtinIds = new Set(SERVICES.map((s) => s.id));
+  return [...SERVICES, ...dynamic.filter((d) => !builtinIds.has(d.id)).map(toService)];
+}
+
+export async function resolveService(env: Env, id: string): Promise<Service | undefined> {
+  if (id === IDENTITY.id) return IDENTITY;
+  const builtin = SERVICES.find((s) => s.id === id);
+  if (builtin) return builtin;
+  const rec = await getDynamicService(env.DB, id);
+  return rec && rec.enabled ? toService(rec) : undefined;
+}
+
+export async function resolveServiceForResource(
+  env: Env,
+  resource: string | undefined,
+): Promise<Service | undefined> {
+  if (resource === undefined) return undefined;
+  if (resource === IDENTITY.resource(env)) return IDENTITY;
+  const all = await resolveAllServices(env);
+  for (const service of all) {
+    if (service.resource(env) === resource) return service;
+    const endpoint = service.endpoints?.find((e) => e.resource(env) === resource);
+    if (endpoint) {
+      return {
+        id: service.id,
+        name: endpoint.name,
+        resource: (e: Env) => endpoint.resource(e),
+        scopes: Object.fromEntries(
+          endpoint.scopes.map((scope) => [scope, service.scopes[scope] ?? scope]),
+        ),
+        deletionBinding: service.deletionBinding,
+        ...(service.dpop ? { dpop: true } : {}),
+        ...(service.authz ? { authz: service.authz } : {}),
+        ...(service.firstPartyClients ? { firstPartyClients: service.firstPartyClients } : {}),
+      };
+    }
+  }
+  return undefined;
+}
+
+export async function resolveAllResources(env: Env): Promise<string[]> {
+  const all = await resolveAllServices(env);
+  return [
+    ...all.flatMap((s) => [s.resource(env), ...(s.endpoints ?? []).map((e) => e.resource(env))]),
+    IDENTITY.resource(env),
+  ];
+}
+
+export async function resolveAuthzServices(
+  env: Env,
+): Promise<(Service & { authz: ServiceAuthz })[]> {
+  const all = await resolveAllServices(env);
+  return [IDENTITY, ...all].filter(
+    (s): s is Service & { authz: ServiceAuthz } => s.authz !== undefined,
+  );
+}
+
+export async function resolveAuthzOf(
+  env: Env,
+  serviceId: string,
+): Promise<ServiceAuthz | undefined> {
+  const svc = await resolveService(env, serviceId);
+  return svc?.authz;
+}
+
+export async function resolveSystemRole(env: Env, roleId: string): Promise<SystemRole | undefined> {
+  const service = roleId.slice(0, Math.max(0, roleId.indexOf(':')));
+  return (await resolveAuthzOf(env, service))?.roles[roleId];
+}
+
+export async function resolvePermissionExists(env: Env, permission: string): Promise<boolean> {
+  const service = permission.slice(0, Math.max(0, permission.indexOf(':')));
+  return Object.hasOwn((await resolveAuthzOf(env, service))?.permissions ?? {}, permission);
+}
+
+export async function resolveCustomerServices(
+  env: Env,
+): Promise<(Service & { authz: ServiceAuthz })[]> {
+  return (await resolveAuthzServices(env)).filter((s) => s.authz.customers === true);
+}
+
+export async function resolveTeamServices(
+  env: Env,
+): Promise<(Service & { authz: ServiceAuthz })[]> {
+  return (await resolveAuthzServices(env)).filter(
+    (s) =>
+      s.id !== 'login' &&
+      Object.values(s.authz.roles).some((role) => role.assignable === 'platform'),
+  );
+}
+
+export async function resolveServiceName(env: Env, serviceId: string): Promise<string> {
+  return (await resolveService(env, serviceId))?.name ?? serviceId;
+}
+
+export async function resolveScopeLabel(env: Env, scope: string): Promise<string> {
+  if (Object.hasOwn(IDENTITY.scopes, scope)) return IDENTITY.scopes[scope] ?? scope;
+  const all = await resolveAllServices(env);
+  for (const s of all) {
+    if (Object.hasOwn(s.scopes, scope)) return s.scopes[scope] ?? scope;
+  }
+  return scope;
+}
+
+export async function resolveDeletionWebhook(
+  db: D1Database,
+  serviceId: string,
+): Promise<string | null> {
+  const rec = await getDynamicService(db, serviceId);
+  return rec?.enabled ? rec.deletionWebhookUrl : null;
+}

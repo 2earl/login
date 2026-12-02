@@ -1,4 +1,9 @@
-import { AUTHZ_SERVICES, authzOf, serviceById } from './services';
+import {
+  resolveCustomerServices,
+  resolveServiceName,
+  resolveTeamServices,
+} from './service-registry';
+import { AUTHZ_SERVICES, IDENTITY, authzOf, serviceById } from './services';
 
 /**
  * Customers and app teams (DESIGN §4.35).
@@ -33,12 +38,17 @@ export const TEAM_SERVICES = AUTHZ_SERVICES.filter(
 export const isCustomerService = (service: string) =>
   CUSTOMER_SERVICES.some((s) => s.id === service);
 
+export async function resolveIsCustomerService(env: Env, service: string): Promise<boolean> {
+  return (await resolveCustomerServices(env)).some((s) => s.id === service);
+}
+
 /** The app's name as people know it. */
 export function serviceName(service: string): string {
+  if (service === IDENTITY.id) return IDENTITY.name;
   return serviceById(service)?.name ?? service;
 }
 
-export async function enrolmentsOf(db: D1Database, orgId: string): Promise<Enrolment[]> {
+export async function enrolmentsOf(db: D1Database, orgId: string, env?: Env): Promise<Enrolment[]> {
   const { results } = await db
     .prepare(
       `SELECT service, status, enrolled_at, updated_at FROM org_services
@@ -46,8 +56,11 @@ export async function enrolmentsOf(db: D1Database, orgId: string): Promise<Enrol
     )
     .bind(orgId)
     .all<{ service: string; status: EnrolmentStatus; enrolled_at: number; updated_at: number }>();
+  const allowed = env
+    ? new Set((await resolveCustomerServices(env)).map((s) => s.id))
+    : new Set(CUSTOMER_SERVICES.map((s) => s.id));
   return results
-    .filter((r) => isCustomerService(r.service))
+    .filter((r) => allowed.has(r.service))
     .map((r) => ({
       service: r.service,
       status: r.status,
@@ -57,9 +70,13 @@ export async function enrolmentsOf(db: D1Database, orgId: string): Promise<Enrol
 }
 
 /** The apps an organization may use now (enrolled and active). */
-export async function activeServicesOf(db: D1Database, orgId: string): Promise<Set<string>> {
+export async function activeServicesOf(
+  db: D1Database,
+  orgId: string,
+  env?: Env,
+): Promise<Set<string>> {
   return new Set(
-    (await enrolmentsOf(db, orgId)).filter((e) => e.status === 'active').map((e) => e.service),
+    (await enrolmentsOf(db, orgId, env)).filter((e) => e.status === 'active').map((e) => e.service),
   );
 }
 
@@ -73,8 +90,10 @@ export async function enrol(
   orgId: string,
   service: string,
   by: string,
+  env?: Env,
 ): Promise<EnrolResult> {
-  if (!isCustomerService(service)) return { ok: false, reason: 'unknown_service' };
+  const valid = env ? await resolveIsCustomerService(env, service) : isCustomerService(service);
+  if (!valid) return { ok: false, reason: 'unknown_service' };
   const org = await db
     .prepare('SELECT kind FROM organizations WHERE id = ?')
     .bind(orgId)
@@ -201,12 +220,17 @@ export async function createTeam(
   service: string,
   ownerId: string,
   idFor: () => string,
+  env?: Env,
 ): Promise<TeamResult> {
-  if (!TEAM_SERVICES.some((s) => s.id === service) || !authzOf(service)) {
+  const validTeam = env
+    ? (await resolveTeamServices(env)).some((s) => s.id === service)
+    : TEAM_SERVICES.some((s) => s.id === service) && Boolean(authzOf(service));
+  if (!validTeam) {
     return { ok: false, reason: 'unknown_service' };
   }
   const id = idFor();
-  const name = `${serviceName(service)} team`;
+  const displayName = env ? await resolveServiceName(env, service) : serviceName(service);
+  const name = `${displayName} team`;
   const [org] = await db.batch([
     db
       .prepare(

@@ -35,7 +35,7 @@ import {
   listGroups as listOrgGroups,
   removeFromGroup,
 } from './authz/groups';
-import { ASSIGNABLE_SERVICES, mayDefineRole, mayGrant, mayRevoke } from './authz/grant';
+import { mayDefineRole, mayGrant, mayRevoke } from './authz/grant';
 import {
   assignRole,
   createCustomRole,
@@ -45,7 +45,7 @@ import {
   listCustomRoles,
   revokeAssignment,
 } from './authz/store';
-import { AUTHZ_SERVICES, serviceForResource, systemRole } from './services';
+import { resolveAuthzServices, resolveServiceForResource } from './service-registry';
 import { activeServicesOf, teamOf } from './customers';
 import {
   addCredential,
@@ -56,8 +56,8 @@ import {
   updateServiceAccount,
   deleteServiceAccount,
   listServiceAccounts,
-  serviceAccountResources,
-  serviceAccountScopes,
+  orgServiceAccountResources,
+  serviceAccountScopesFor,
 } from './service-accounts';
 import { deleteStsPolicy, listStsPolicies, upsertStsPolicy } from './sts-policies';
 import type { Hono } from 'hono';
@@ -493,11 +493,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         ...(found.role === 'owner'
           ? {
               serviceAccounts: await listServiceAccounts(c.env.DB, orgId),
-              serviceAccountResources: serviceAccountResources(c.env).map((resource) => ({
-                resource,
-                label: serviceForResource(c.env, resource)?.name ?? resource,
-                scopes: serviceAccountScopes(c.env, resource),
-              })),
+              serviceAccountResources: await orgServiceAccountResources(c.env, c.env.DB, orgId),
             }
           : {}),
         ...flash,
@@ -660,11 +656,14 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     // Which apps' roles belong here (DESIGN §4.35): a customer's, the apps it is enrolled in; an
     // app team's, that app's roles across 2earl.
     const team = await teamOf(c.env.DB, orgId);
-    const active = team === null ? await activeServicesOf(c.env.DB, orgId) : new Set<string>();
-    const visible = ASSIGNABLE_SERVICES.filter((s) =>
+    const active =
+      team === null ? await activeServicesOf(c.env.DB, orgId, c.env) : new Set<string>();
+    const assignable = (await resolveAuthzServices(c.env)).filter((s) => s.id !== 'login');
+    const visible = assignable.filter((s) =>
       team !== null ? s.id === team : !s.authz.customers || active.has(s.id),
     );
     const scope = team === null ? 'org' : 'platform';
+    const sysRoles = new Map(assignable.flatMap((s) => Object.entries(s.authz.roles)));
     if (!orgRoleCan(found.role, 'login:access.read')) {
       // Members see what they may do, and ask for more (phase 13e).
       const [custom, mine] = await Promise.all([
@@ -672,7 +671,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         openRequests(c.env.DB, orgId, now, session.user.id),
       ]);
       const names = (id: string) =>
-        systemRole(id)?.name ?? custom.find((r) => r.id === id)?.name ?? id;
+        sysRoles.get(id)?.name ?? custom.find((r) => r.id === id)?.name ?? id;
       return c.html(
         orgAccessMinePage({
           org: found.org,
@@ -736,7 +735,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     ]);
     const accountLabel = new Map(accounts.map((a) => [a.id, a.name]));
     const roleName = (id: string) =>
-      systemRole(id)?.name ?? custom.find((r) => r.id === id)?.name ?? id;
+      sysRoles.get(id)?.name ?? custom.find((r) => r.id === id)?.name ?? id;
     return c.html(
       orgAccessPage({
         org: found.org,
@@ -802,7 +801,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         })),
         support: support.map((g) => ({
           id: g.id,
-          service: ASSIGNABLE_SERVICES.find((sv) => sv.id === g.service)?.name ?? g.service,
+          service: assignable.find((sv) => sv.id === g.service)?.name ?? g.service,
           reason: g.reason,
           expiresAt: g.expiresAt,
         })),
@@ -906,7 +905,16 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         label: `Service account: ${sa.name}`,
       })),
     ];
-    const actions = AUTHZ_SERVICES.flatMap((s) => Object.keys(s.authz.permissions));
+    const team = await teamOf(c.env.DB, orgId);
+    const active =
+      team === null ? await activeServicesOf(c.env.DB, orgId, c.env) : new Set<string>();
+    const authzServices = await resolveAuthzServices(c.env);
+    const visibleAuthz = authzServices.filter(
+      (s) =>
+        s.id === 'login' ||
+        (team !== null ? s.id === team : !s.authz.customers || active.has(s.id)),
+    );
+    const actions = visibleAuthz.flatMap((s) => Object.keys(s.authz.permissions));
     return c.html(
       orgIamPage({
         org: found.org,
@@ -1205,13 +1213,15 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
       ...localGroups.map((g) => [`group:${g.id}`, `${g.name} (group)`] as const),
       ...accounts.map((a) => [`service_account:${a.id}`, `${a.name} (service account)`] as const),
     ]);
+    const assignable = (await resolveAuthzServices(c.env)).filter((s) => s.id !== 'login');
+    const sysRoles = new Map(assignable.flatMap((s) => Object.entries(s.authz.roles)));
     const roleName = (id: string) =>
-      systemRole(id)?.name ?? custom.find((r) => r.id === id)?.name ?? id;
-    const serviceName = (id: string) => ASSIGNABLE_SERVICES.find((sv) => sv.id === id)?.name ?? id;
+      sysRoles.get(id)?.name ?? custom.find((r) => r.id === id)?.name ?? id;
+    const serviceName = (id: string) => assignable.find((sv) => sv.id === id)?.name ?? id;
     const whyUser = c.req.query('user');
     const whyService = c.req.query('service');
     const why =
-      whyUser && whyService && ASSIGNABLE_SERVICES.some((sv) => sv.id === whyService)
+      whyUser && whyService && assignable.some((sv) => sv.id === whyService)
         ? {
             who: label.get(`user:${whyUser}`) ?? whyUser,
             service: serviceName(whyService),
@@ -1237,7 +1247,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         canStart: orgRoleCan(found.role, 'login:access.review'),
         canDecide: orgRoleCan(found.role, 'login:access.assign'),
         members: members.map((m) => ({ id: m.userId, label: m.name ?? m.email ?? m.userId })),
-        services: ASSIGNABLE_SERVICES.map((sv) => ({ id: sv.id, name: sv.name })),
+        services: assignable.map((sv) => ({ id: sv.id, name: sv.name })),
         ...(why ? { why } : {}),
         ...flash,
       }),
@@ -1695,20 +1705,17 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!found || found.role !== 'owner' || account?.orgId !== orgId) {
       return c.html(notFoundPage(), 404);
     }
+    const svc = await resolveServiceForResource(c.env, account.resource);
     return c.html(
       serviceAccountPage({
         org: found.org,
         role: found.role,
         account,
-        scopes: serviceAccountScopes(c.env, account.resource),
-        serviceName: serviceForResource(c.env, account.resource)?.name ?? account.resource,
+        scopes: serviceAccountScopesFor(svc),
+        serviceName: svc?.name ?? account.resource,
         issuer: c.env.ISSUER,
         policies: await listStsPolicies(c.env.DB, accountId),
-        allResources: serviceAccountResources(c.env).map((resource) => ({
-          resource,
-          label: serviceForResource(c.env, resource)?.name ?? resource,
-          scopes: serviceAccountScopes(c.env, resource),
-        })),
+        allResources: await orgServiceAccountResources(c.env, c.env.DB, orgId),
         ...flash,
       }),
       status,
@@ -3078,6 +3085,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
 const SA_ERRORS: Record<string, string> = {
   invalid_name: 'Give the service account a name.',
   invalid_resource: 'Choose a service.',
+  resource_not_granted: 'This organization is not enabled for that app.',
   invalid_scopes: 'Tick at least one permission, all for one service.',
   invalid_networks: 'Networks must be CIDR ranges (203.0.113.0/24) or addresses, at most 20.',
   invalid_keys:

@@ -1,5 +1,5 @@
 import { staffRoleOf } from '../staff';
-import { authzOf, systemRole } from '../services';
+import { resolveAuthzOf, resolveSystemRole } from '../service-registry';
 import { conditionHolds, parseCondition } from './conditions';
 import { evaluateIamDecision, type IamEffect } from './iam';
 import { CUSTOM_ROLE_PATTERN, serviceOf, type BaseOrgRole, type BaseStaffRole } from './types';
@@ -81,12 +81,12 @@ export function resourceKey(resource: Resource | undefined): string | null {
   return `${resource.type}:${resource.id}`;
 }
 
-/** Everything `subject` may do in `service`, in `orgId` or (without it) across 2earl. */
-export async function effective(
+/** Pure RBAC/ABAC effective permissions for `subject` in `service`. */
+async function effectiveRbac(
   env: Env,
   query: { subject: Subject; service: string; orgId?: string | null; context?: Context },
 ): Promise<Effective> {
-  const manifest = authzOf(query.service);
+  const manifest = await resolveAuthzOf(env, query.service);
   if (!manifest) throw new AuthzError(`unknown service: ${query.service}`);
   const { subject } = query;
   const orgId = query.orgId ?? null;
@@ -291,7 +291,7 @@ export async function effective(
     if (CUSTOM_ROLE_PATTERN.test(role)) {
       permissions = custom.get(role);
     } else if (serviceOf(role) === query.service) {
-      const system = systemRole(role);
+      const system = await resolveSystemRole(env, role);
       // A role held in the wrong kind of scope gives nothing.
       if (system && system.assignable === (orgId === null ? 'platform' : 'org')) {
         permissions = system.permissions;
@@ -314,6 +314,56 @@ export async function effective(
   result.roles = [...roles];
   for (const permission of result.permissions) result.scoped.delete(permission);
   return limitToScopes(result, manifest.scopeGrants, query.context);
+}
+
+/** Everything `subject` may do in `service` (RBAC/ABAC + IAM policies/boundaries), in `orgId` or across 2earl. */
+export async function effective(
+  env: Env,
+  query: { subject: Subject; service: string; orgId?: string | null; context?: Context },
+): Promise<Effective> {
+  const rbac = await effectiveRbac(env, query);
+  const orgId = query.orgId ?? null;
+  if (orgId === null) return rbac;
+  const hasIam = await env.DB.prepare(
+    'SELECT 1 AS ok FROM iam_policy_attachments WHERE org_id = ? LIMIT 1',
+  )
+    .bind(orgId)
+    .first<{ ok: number }>();
+  if (!hasIam) return rbac;
+
+  const manifest = await resolveAuthzOf(env, query.service);
+  if (!manifest) return rbac;
+  const now = query.context?.now ?? Math.floor(Date.now() / 1000);
+  let managed = false;
+  if (query.subject.type === 'user') {
+    const row = await env.DB.prepare('SELECT 1 AS ok FROM users WHERE id = ? AND managed_by = ?')
+      .bind(query.subject.id, orgId)
+      .first<{ ok: number }>();
+    managed = row !== null;
+  }
+  const iamCtx = {
+    now,
+    aal2At: query.context?.aal2At ?? null,
+    ip: query.context?.ip ?? null,
+    managed,
+  };
+  for (const permission of Object.keys(manifest.permissions)) {
+    const iam = await evaluateIamDecision(env.DB, {
+      subject: query.subject,
+      orgId,
+      action: permission,
+      resourceKey: '*',
+      context: iamCtx,
+    });
+    if (iam.decision === 'deny' || iam.boundaryBlocked) {
+      rbac.permissions.delete(permission);
+      rbac.scoped.delete(permission);
+    } else if (iam.decision === 'allow') {
+      rbac.permissions.add(permission);
+      rbac.scoped.delete(permission);
+    }
+  }
+  return limitToScopes(rbac, manifest.scopeGrants, query.context);
 }
 
 /** The answer, limited to what the token's scopes allow, when the caller passed them. */
@@ -354,13 +404,14 @@ export interface CheckExplanation {
   roles: string[];
 }
 
-function scopesAllowAction(
+async function scopesAllowAction(
+  env: Env,
   service: string,
   scopes: readonly string[] | undefined,
   action: string,
-): boolean {
+): Promise<boolean> {
   if (!scopes) return true;
-  const manifest = authzOf(service);
+  const manifest = await resolveAuthzOf(env, service);
   if (!manifest) return false;
   for (const s of scopes) {
     const granted = manifest.scopeGrants[s];
@@ -382,12 +433,13 @@ export async function explainCheck(
   },
 ): Promise<CheckExplanation> {
   const service = serviceOf(query.action);
-  if (!Object.hasOwn(authzOf(service)?.permissions ?? {}, query.action)) {
+  const manifest = await resolveAuthzOf(env, service);
+  if (!Object.hasOwn(manifest?.permissions ?? {}, query.action)) {
     throw new AuthzError(`unknown permission: ${query.action}`);
   }
   const now = query.context?.now ?? Math.floor(Date.now() / 1000);
   const orgId = query.orgId ?? null;
-  const found = await effective(env, {
+  const found = await effectiveRbac(env, {
     subject: query.subject,
     service,
     orgId,
@@ -441,7 +493,7 @@ export async function explainCheck(
       roles: found.roles,
     };
   }
-  if (!scopesAllowAction(service, query.context?.scopes, query.action)) {
+  if (!(await scopesAllowAction(env, service, query.context?.scopes, query.action))) {
     return {
       allowed: false,
       reason: 'scope_limited',
@@ -508,12 +560,13 @@ export async function subjectsWith(
   query: { action: string; orgId: string; context?: Context },
 ): Promise<Subject[]> {
   const service = serviceOf(query.action);
-  const manifest = authzOf(service);
+  const manifest = await resolveAuthzOf(env, service);
   if (!manifest || !Object.hasOwn(manifest.permissions, query.action)) {
     throw new AuthzError(`unknown permission: ${query.action}`);
   }
   const now = query.context?.now ?? Math.floor(Date.now() / 1000);
-  const holding = (role: string) => systemRole(role)?.permissions.includes(query.action) ?? false;
+  const holding = (role: string) =>
+    manifest.roles[role]?.permissions.includes(query.action) ?? false;
   const baseRoles = Object.entries(manifest.orgDefaults ?? {})
     .filter(([, role]) => holding(role))
     .map(([base]) => base);

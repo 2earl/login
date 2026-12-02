@@ -8,6 +8,7 @@ import { audit } from './audit';
 import { clientScopePolicy, refusedScopes } from './authz/client-policy';
 import { dpopOf } from './dpop';
 import type { SignInMethod } from './sessions';
+import { resolveServiceForResource } from './service-registry';
 import { ALL_SCOPES, IDENTITY, allResources, scopeLabel, serviceForResource } from './services';
 import { isUserActive } from './users';
 
@@ -261,7 +262,7 @@ export function authorizationServer(env: Env): OAuthAuthorizationServer<Env> {
         }
         // An app's own sign-in scope is for that app only (DESIGN §4.32): also checked here, so
         // the device flow, pushed requests and grants made before the rule are covered.
-        const service = serviceForResource(env, resource);
+        const service = await resolveServiceForResource(env, resource);
         const refused = service ? refusedScopes(env, service, clientId, scope) : [];
         if (refused.length > 0) {
           if ((await clientScopePolicy(env.DB)) === 'enforce') {

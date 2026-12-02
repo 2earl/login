@@ -87,7 +87,9 @@ export function orgHeader(org: Organization, role: OrgRole, tab: OrgTab): string
     '<header class="org-head">' +
     '<p class="crumb"><a href="/account/orgs">Organizations</a></p>' +
     `<div class="org-title"><span class="avatar avatar-square org-avatar" aria-hidden="true">${escapeHtml(firstLetter(org.name))}</span><h1>${escapeHtml(org.name)}</h1><span class="role-badge role-${role}">${escapeHtml(ROLE_LABEL[role])}</span>` +
-    (org.team ? `<span class="tag">${escapeHtml(serviceName(org.team))} team</span>` : '') +
+    (org.team
+      ? `<span class="tag tag-muted">${escapeHtml(serviceName(org.team))} app team</span>`
+      : '') +
     '</div>' +
     (org.status === 'active'
       ? ''
