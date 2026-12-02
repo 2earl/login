@@ -273,6 +273,9 @@ export const SERVICES: readonly Service[] = [
       'mcp:promptshare.write': 'Create, change and delete your prompts in Prompt share',
       'mcp:promptshare.state':
         'Save to and read your shared sessions in Prompt share, including ones other people can see',
+      'mcp:books.read':
+        'Search and read indexed classical books, Usul context, and your study notes in 2earl Books',
+      'mcp:books.write': 'Save and delete your personal study notes in 2earl Books',
     },
     deletionBinding: 'MCP_GATEWAY_EVENTS',
     endpoints: [
@@ -281,6 +284,12 @@ export const SERVICES: readonly Service[] = [
         name: 'Prompt share',
         resource: (env) => `${new URL(env.MCP_RESOURCE).origin}/promptshare`,
         scopes: ['mcp:promptshare.read', 'mcp:promptshare.write', 'mcp:promptshare.state'],
+      },
+      {
+        // 2earl Books MCP address (books.2earl.com behind the gateway).
+        name: 'Books',
+        resource: (env) => `${new URL(env.MCP_RESOURCE).origin}/books`,
+        scopes: ['mcp:books.read', 'mcp:books.write'],
       },
     ],
   },
@@ -297,6 +306,17 @@ export const SERVICES: readonly Service[] = [
     firstPartyClients: {
       'promptshare:account': (env) => [`${env.PROMPTSHARE_RESOURCE}/oauth/client.json`],
     },
+  },
+  {
+    // 2earl Books (2earl/resources, books.2earl.com). Keeps per-user study notes, so it receives
+    // account deletion and export events; assistants use the `mcp:books.*` scopes.
+    id: 'books',
+    name: 'Books',
+    resource: (env) => env.BOOKS_RESOURCE,
+    scopes: {
+      'books:account': 'Sign in to 2earl Books',
+    },
+    deletionBinding: 'BOOKS_EVENTS',
   },
   {
     // Emanet (2earl/emanet-core and its apps). One core keeps the data, so one deletion and one

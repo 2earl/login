@@ -59,6 +59,7 @@ async function deleteOwnAccount(
     PROMPTSHARE_EVENTS: undefined,
     EMANET_EVENTS: undefined,
     KYC_EVENTS: undefined,
+    BOOKS_EVENTS: undefined,
   },
 ): Promise<void> {
   const ip = freshIp();
@@ -233,6 +234,7 @@ describe('account-deletion notices', () => {
         PROMPTSHARE_EVENTS: undefined,
         EMANET_EVENTS: undefined,
         KYC_EVENTS: undefined,
+        BOOKS_EVENTS: undefined,
       }),
       NOW,
     );
@@ -249,6 +251,7 @@ describe('account-deletion notices', () => {
         PROMPTSHARE_EVENTS: undefined,
         EMANET_EVENTS: undefined,
         KYC_EVENTS: undefined,
+        BOOKS_EVENTS: undefined,
       }),
       NOW,
     );

@@ -39,6 +39,8 @@
     "MCP_RESOURCE": "https://mcp.2earl.com/mcp",
     // Prompt share's website (phase P2): the audience of its sign-in tokens.
     "PROMPTSHARE_RESOURCE": "https://promptshare.cc",
+    // 2earl Books (2earl/resources): scholarly book corpus and Hanafi-Maturidi Usul.
+    "BOOKS_RESOURCE": "https://books.2earl.com",
     // Emanet's three apps (2earl/emanet-*): each its own resource (src/services.ts).
     "EMANET_KURUMSAL_RESOURCE": "https://kurumsal.emanet.dev",
     "EMANET_SAHA_RESOURCE": "https://saha.emanet.dev",
@@ -78,6 +80,7 @@
     { "binding": "PROMPTSHARE_EVENTS", "service": "promptshare", "entrypoint": "AccountEvents" },
     { "binding": "EMANET_EVENTS", "service": "emanet-core", "entrypoint": "AccountEvents" },
     { "binding": "KYC_EVENTS", "service": "kyc", "entrypoint": "AccountEvents" },
+    { "binding": "BOOKS_EVENTS", "service": "books", "entrypoint": "AccountEvents" },
   ],
 
   // Sign-in codes and security notices (src/mail.ts), from noreply@2earl.com only. Sending to
