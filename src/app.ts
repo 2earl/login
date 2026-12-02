@@ -60,7 +60,11 @@ import { pairwiseSubject, sectorFor } from './oidc';
 import { registerOidcRoutes, withIdToken } from './oidc-routes';
 import { registerIntrospection } from './introspection';
 import { DEVICE_GRANT, deviceTokenResponse, registerDeviceRoutes } from './device';
-import { resolveScopeLabel, resolveServiceForResource } from './service-registry';
+import {
+  resolveScopeLabel,
+  resolveServiceForResource,
+  userHasOrgGrantForService,
+} from './service-registry';
 import { scopesFor, type Service } from './services';
 import {
   MESSAGES,
@@ -1178,6 +1182,30 @@ export function createApp(deps: Deps): Hono<AppEnv> {
           ? `/mfa?step_up=1&return_to=${back}`
           : `/account/security?return_to=${back}`,
         303,
+      );
+    }
+
+    // Org-gated services require the user to belong to an organization with active permission.
+    const orgGrant = await userHasOrgGrantForService(
+      c.env.DB,
+      session.user.id,
+      service.id,
+      request.scope,
+    );
+    if (!orgGrant.allowed) {
+      await audit(c.env.DB, deps.now(), 'grant.refused', {
+        actorUserId: session.user.id,
+        clientId: request.clientId,
+        ipPrefix: clientIp(c),
+        detail: { reason: 'org_grant_required', service: orgGrant.deniedService ?? service.id },
+      });
+      return c.redirect(
+        authorizationErrorRedirect(
+          request,
+          'access_denied',
+          'Your organization does not have permission to use this service',
+        ),
+        302,
       );
     }
 

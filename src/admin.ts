@@ -1707,9 +1707,11 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
 
   // ---- Dynamic Service Registry (/admin/services) ----------------------------------------------
 
-  const servicesHtml = async (c: AppContext, view: AdminView) =>
-    adminServicesPage({
-      builtin: SERVICES.map((s) => ({
+  const servicesHtml = async (c: AppContext, view: AdminView) => {
+    const dynamic = await listDynamicServices(c.env.DB, true);
+    const dynamicIds = new Set(dynamic.map((d) => d.id));
+    return adminServicesPage({
+      builtin: SERVICES.filter((s) => !dynamicIds.has(s.id)).map((s) => ({
         id: s.id,
         name: s.name,
         resource: s.resource(c.env),
@@ -1717,18 +1719,19 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         hasAuthz: Boolean(s.authz),
         customers: Boolean(s.authz?.customers),
       })),
-      dynamic: await listDynamicServices(c.env.DB, true),
+      dynamic,
       ...view,
     });
+  };
 
   app.get('/admin/services', async (c) => {
-    const who = await staff(c, staffCan.manageStaff);
+    const who = await staff(c, staffCan.manageOrgs);
     if (who instanceof Response) return who;
     return c.html(await servicesHtml(c, flash(c, who.role)));
   });
 
   app.post('/admin/services', async (c) => {
-    const who = await staffForChange(c, '/admin/services', staffCan.manageStaff);
+    const who = await staffForChange(c, '/admin/services', staffCan.manageOrgs);
     if (who instanceof Response) return who;
     const { session, role } = who;
     const form = await c.req.raw.formData();
@@ -1760,6 +1763,30 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         }
         scopes[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim();
       }
+      const endpointsRaw = field('endpoints');
+      const endpoints: { name: string; resource: string; scopes: string[] }[] = [];
+      for (const line of endpointsRaw.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const parts = trimmed.split('|').map((p) => p.trim());
+        if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
+          return c.html(
+            await servicesHtml(c, {
+              role,
+              error: 'Each endpoint line must be `Name | https://... | scope1,scope2`.',
+            }),
+            400,
+          );
+        }
+        endpoints.push({
+          name: parts[0],
+          resource: parts[1],
+          scopes: parts[2]
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean),
+        });
+      }
       let authz: unknown;
       const authzRaw = field('authz_json');
       if (authzRaw) {
@@ -1772,6 +1799,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           );
         }
       }
+      const deletionBindingRaw = form.get('deletion_binding');
       const saved = await upsertDynamicService(
         c.env.DB,
         now,
@@ -1780,8 +1808,13 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           name,
           resource,
           scopes,
+          endpoints,
           dpop: form.get('dpop') === '1',
           organizationEvents: form.get('organization_events') === '1',
+          requireOrgGrant: form.get('require_org_grant') === '1',
+          ...(typeof deletionBindingRaw === 'string'
+            ? { deletionBinding: deletionBindingRaw.trim() }
+            : {}),
           deletionWebhookUrl: field('deletion_webhook_url') || null,
           ...(authz !== undefined ? { authz } : {}),
         },

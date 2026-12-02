@@ -12,6 +12,7 @@ import {
   resolveAllResources,
   resolveAllServices,
   resolveServiceForResource,
+  userHasOrgGrantForService,
 } from './service-registry';
 import { ALL_SCOPES, IDENTITY, allResources, scopeLabel } from './services';
 import { isUserActive } from './users';
@@ -269,6 +270,23 @@ function buildServer(
         // An app's own sign-in scope is for that app only (DESIGN §4.32): also checked here, so
         // the device flow, pushed requests and grants made before the rule are covered.
         const service = await resolveServiceForResource(env, resource);
+        if (service) {
+          const orgGrant = await userHasOrgGrantForService(env.DB, userId, service.id, scope);
+          if (!orgGrant.allowed) {
+            await authorizationServer(env).getOAuthApi(env).revokeGrant(grantId, userId);
+            await audit(env.DB, clock(), 'grant.refused', {
+              actorUserId: userId,
+              clientId,
+              detail: {
+                reason: 'org_grant_required',
+                service: orgGrant.deniedService ?? service.id,
+              },
+            });
+            throw new OAuthError('invalid_grant', {
+              description: 'Your organization does not have permission to use this service.',
+            });
+          }
+        }
         const refused = service ? refusedScopes(env, service, clientId, scope) : [];
         if (refused.length > 0) {
           if ((await clientScopePolicy(env.DB)) === 'enforce') {

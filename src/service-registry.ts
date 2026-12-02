@@ -22,6 +22,7 @@ export interface RegisteredServiceRecord {
   deletionWebhookUrl: string | null;
   authz: ServiceAuthz | null;
   enabled: boolean;
+  requireOrgGrant: boolean;
   createdAt: number;
   updatedAt: number;
   createdBy: string | null;
@@ -40,6 +41,7 @@ interface Row {
   deletion_webhook_url: string | null;
   authz_json: string | null;
   enabled: number;
+  require_org_grant?: number;
   created_at: number;
   updated_at: number;
   created_by: string | null;
@@ -68,6 +70,7 @@ function toRecord(row: Row): RegisteredServiceRecord {
     deletionWebhookUrl: row.deletion_webhook_url,
     authz: parseJson<ServiceAuthz | null>(row.authz_json, null),
     enabled: row.enabled === 1,
+    requireOrgGrant: row.require_org_grant === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     createdBy: row.created_by,
@@ -87,6 +90,7 @@ export function toService(rec: RegisteredServiceRecord): Service {
     deletionBinding: rec.deletionBinding,
     ...(rec.organizationEvents ? { organizationEvents: true } : {}),
     ...(rec.dpop ? { dpop: true } : {}),
+    ...(rec.requireOrgGrant ? { requireOrgGrant: true } : {}),
     ...(rec.endpoints.length > 0
       ? {
           endpoints: rec.endpoints.map((ep) => ({
@@ -291,6 +295,7 @@ export async function upsertDynamicService(
     firstPartyClients?: Record<string, string[]>;
     dpop?: boolean;
     organizationEvents?: boolean;
+    requireOrgGrant?: boolean;
     deletionBinding?: string;
     deletionWebhookUrl?: string | null;
     authz?: unknown;
@@ -299,7 +304,7 @@ export async function upsertDynamicService(
 ): Promise<RegisterServiceResult> {
   const id = input.id.trim().toLowerCase();
   if (!SERVICE_ID.test(id)) return { ok: false, reason: 'invalid_id' };
-  if (id === IDENTITY.id || SERVICES.some((s) => s.id === id)) {
+  if (id === IDENTITY.id) {
     return { ok: false, reason: 'builtin_conflict' };
   }
   const name = input.name.replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -333,11 +338,22 @@ export async function upsertDynamicService(
       ep.name.trim() && isHttpsUrl(ep.resource) && ep.scopes.every((s) => Object.hasOwn(scopes, s)),
   );
 
+  // Preserve existing firstPartyClients / deletionBinding if omitted on partial edit.
+  const existing = await getDynamicService(db, id);
+  const firstPartyClients =
+    input.firstPartyClients !== undefined
+      ? input.firstPartyClients
+      : (existing?.firstPartyClients ?? {});
+  const deletionBinding =
+    input.deletionBinding !== undefined
+      ? input.deletionBinding.trim()
+      : (existing?.deletionBinding ?? '');
+
   await db
     .prepare(
       `INSERT INTO registered_services
-         (id, name, resource, endpoints_json, scopes_json, first_party_clients_json, dpop, organization_events, deletion_binding, deletion_webhook_url, authz_json, enabled, created_at, updated_at, created_by)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12, ?13)
+         (id, name, resource, endpoints_json, scopes_json, first_party_clients_json, dpop, organization_events, deletion_binding, deletion_webhook_url, authz_json, enabled, require_org_grant, created_at, updated_at, created_by)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?13, ?13, ?14)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          resource = excluded.resource,
@@ -349,6 +365,7 @@ export async function upsertDynamicService(
          deletion_binding = excluded.deletion_binding,
          deletion_webhook_url = excluded.deletion_webhook_url,
          authz_json = excluded.authz_json,
+         require_org_grant = excluded.require_org_grant,
          updated_at = excluded.updated_at`,
     )
     .bind(
@@ -357,14 +374,13 @@ export async function upsertDynamicService(
       resource,
       endpoints.length > 0 ? JSON.stringify(endpoints) : null,
       JSON.stringify(scopes),
-      input.firstPartyClients && Object.keys(input.firstPartyClients).length > 0
-        ? JSON.stringify(input.firstPartyClients)
-        : null,
+      Object.keys(firstPartyClients).length > 0 ? JSON.stringify(firstPartyClients) : null,
       input.dpop ? 1 : 0,
       input.organizationEvents ? 1 : 0,
-      input.deletionBinding?.trim() ?? '',
+      deletionBinding,
       webhook,
       authz ? JSON.stringify(authz) : null,
+      input.requireOrgGrant ? 1 : 0,
       now,
       actorId,
     )
@@ -393,19 +409,76 @@ export async function deleteDynamicService(db: D1Database, id: string): Promise<
   return res.meta.changes > 0;
 }
 
+/**
+ * Resolves all enabled services from D1 (`registered_services`).
+ * Falls back to static `SERVICES` only if the table has not been populated yet.
+ */
 export async function resolveAllServices(env: Env): Promise<readonly Service[]> {
-  const dynamic = await listDynamicServices(env.DB);
-  if (dynamic.length === 0) return SERVICES;
-  const builtinIds = new Set(SERVICES.map((s) => s.id));
-  return [...SERVICES, ...dynamic.filter((d) => !builtinIds.has(d.id)).map(toService)];
+  const allRows = await listDynamicServices(env.DB, true);
+  if (allRows.length === 0) return SERVICES;
+  return allRows.filter((r) => r.enabled).map(toService);
 }
 
 export async function resolveService(env: Env, id: string): Promise<Service | undefined> {
   if (id === IDENTITY.id) return IDENTITY;
-  const builtin = SERVICES.find((s) => s.id === id);
-  if (builtin) return builtin;
-  const rec = await getDynamicService(env.DB, id);
+  const allRows = await listDynamicServices(env.DB, true);
+  if (allRows.length === 0) return SERVICES.find((s) => s.id === id);
+  const rec = allRows.find((r) => r.id === id);
   return rec && rec.enabled ? toService(rec) : undefined;
+}
+
+/**
+ * Checks whether `userId` belongs to an active organization (or app team) with permission
+ * (`org_services.status = 'active'`) to use `serviceId` and any MCP sub-services implied by
+ * `requestedScopes` (e.g. `mcp:books.read` → `books`).
+ */
+export async function userHasOrgGrantForService(
+  db: D1Database,
+  userId: string,
+  serviceId: string,
+  requestedScopes: readonly string[],
+): Promise<{ allowed: boolean; deniedService?: string }> {
+  const targets = new Set<string>([serviceId]);
+  if (serviceId === 'mcp') {
+    for (const sc of requestedScopes) {
+      if (!sc.startsWith('mcp:')) continue;
+      const rest = sc.slice(4);
+      const dot = rest.indexOf('.');
+      if (dot > 0) {
+        const sub = rest.slice(0, dot);
+        if (sub !== 'tools') targets.add(sub);
+      }
+    }
+  }
+
+  for (const targetId of targets) {
+    const rec = await getDynamicService(db, targetId);
+    if (!rec || !rec.enabled || !rec.requireOrgGrant) continue;
+
+    const granted = await db
+      .prepare(
+        `SELECT 1 AS ok
+         FROM org_members m
+         JOIN organizations o ON o.id = m.org_id
+         LEFT JOIN org_services s
+           ON s.org_id = o.id AND s.service = ?2 AND s.status = 'active'
+         WHERE m.user_id = ?1
+           AND o.status = 'active'
+           AND (
+             (o.kind = 'customer' AND s.org_id IS NOT NULL)
+             OR (o.kind = 'internal' AND o.internal_service = ?2)
+           )
+         LIMIT 1`,
+      )
+      .bind(userId, targetId)
+      .first<{ ok: number }>();
+
+    if (!granted) {
+      return { allowed: false, deniedService: targetId };
+    }
+  }
+
+  return { allowed: true };
 }
 
 export async function resolveServiceForResource(
@@ -530,10 +603,10 @@ export async function resolveAuthzOfDb(
   db: D1Database,
   serviceId: string,
 ): Promise<ServiceAuthz | undefined> {
-  const staticAuthz = authzOf(serviceId);
-  if (staticAuthz) return staticAuthz;
+  if (serviceId === IDENTITY.id) return IDENTITY.authz;
   const rec = await getDynamicService(db, serviceId);
-  return rec?.enabled ? (rec.authz ?? undefined) : undefined;
+  if (rec) return rec.enabled ? (rec.authz ?? undefined) : undefined;
+  return authzOf(serviceId);
 }
 
 export async function resolveSystemRoleDb(
@@ -546,10 +619,10 @@ export async function resolveSystemRoleDb(
 
 export async function resolveServiceNameDb(db: D1Database, serviceId: string): Promise<string> {
   if (serviceId === IDENTITY.id) return IDENTITY.name;
-  const builtin = serviceById(serviceId);
-  if (builtin) return builtin.name;
   const rec = await getDynamicService(db, serviceId);
-  return rec ? rec.name : serviceId;
+  if (rec) return rec.name;
+  const builtin = serviceById(serviceId);
+  return builtin ? builtin.name : serviceId;
 }
 
 export async function resolveIsCustomerServiceDb(

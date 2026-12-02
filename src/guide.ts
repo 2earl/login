@@ -286,6 +286,23 @@ const ADMIN: Guide = {
       know: ['Enforce the first-party permissions once only strangers are listed in the report.'],
     },
     {
+      id: 'services',
+      icon: 'shield',
+      title: 'Services',
+      href: '/admin/services',
+      intro:
+        'All 2earl protected resources—including migrated services and new ones—configured in the database without code changes.',
+      can: [
+        'Register a new service with its resource URL, scopes, sub-endpoints, deletion webhook or binding, and optional RBAC/IAM manifest.',
+        'Edit, enable, disable, or delete any existing service (including MCP, Prompt share, Books, Emanet, and KYC) directly from the admin panel.',
+        'Turn on "Require organization permission" so only users in organizations granted access under Organizations can authorize or refresh tokens for that service (including its MCP scopes).',
+      ],
+      know: [
+        'To grant an organization access to an org-gated service, include `"customers": true` in its Authz manifest and enrol the organization under Organizations.',
+        'Suspending or removing an organization’s enrolment immediately blocks new authorizations and revokes token refreshes for that service.',
+      ],
+    },
+    {
       id: 'log',
       icon: 'log',
       title: 'Security log',
@@ -298,6 +315,10 @@ const ADMIN: Guide = {
   ],
   terms: [
     ['Customer', 'An organization that uses at least one of 2earl’s apps.'],
+    [
+      'Org-gated service',
+      'A service configured on Services with "Require organization permission": only members of an actively enrolled organization can use it.',
+    ],
     [
       'App team',
       'An organization whose members are one app’s staff; its owners give them that app’s roles.',
@@ -321,8 +342,12 @@ const ADMIN: Guide = {
       'Sign the person out everywhere under Users, then check the security log for what else that account did.',
     ],
     [
-      'A new company wants to use KYC or Emanet.',
+      'A new company wants to use KYC, Emanet, or Books.',
       'Organizations → Invite an organization with its future owner’s address. Once they’ve set it up and the agreement is signed, open it and turn the app on.',
+    ],
+    [
+      'We want to launch a new service or restrict an existing one to approved organizations.',
+      'Open Services → Register a new service (or Edit an existing service), tick "Require organization permission", set `"customers": true` in its Authz manifest, then enrol approved organizations under Organizations.',
     ],
     [
       'A company wants its people to sign in with Okta or Entra ID.',

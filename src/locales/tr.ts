@@ -2829,6 +2829,27 @@ export const tr: Catalog = {
       'Kullanıcılar bölümünden kişinin her yerdeki oturumunu kapatın, ardından o hesabın başka neler yaptığını güvenlik kaydında kontrol edin.',
     'A new company wants to use KYC or Emanet.':
       'Yeni bir şirket KYC ya da Emanet kullanmak istiyor.',
+    'A new company wants to use KYC, Emanet, or Books.':
+      'Yeni bir şirket KYC, Emanet ya da Books kullanmak istiyor.',
+    'All 2earl protected resources—including migrated services and new ones—configured in the database without code changes.':
+      'Kod değişikliği gerektirmeden veritabanında yapılandırılan tüm 2earl korumalı kaynakları (taşınan mevcut hizmetler ve yenileri dahil).',
+    'Register a new service with its resource URL, scopes, sub-endpoints, deletion webhook or binding, and optional RBAC/IAM manifest.':
+      'Kaynak URL’si, kapsamları, alt uç noktaları, silme webhook’u veya bağlaması ve isteğe bağlı RBAC/IAM bildirimiyle yeni bir hizmet kaydedin.',
+    'Edit, enable, disable, or delete any existing service (including MCP, Prompt share, Books, Emanet, and KYC) directly from the admin panel.':
+      'Mevcut herhangi bir hizmeti (MCP, Prompt share, Books, Emanet ve KYC dahil) doğrudan yönetim panelinden düzenleyin, etkinleştirin, devre dışı bırakın veya silin.',
+    'Turn on &quot;Require organization permission&quot; so only users in organizations granted access under Organizations can authorize or refresh tokens for that service (including its MCP scopes).':
+      'Yalnızca Kurumlar altında erişim izni verilen kurumlardaki kullanıcıların o hizmet (ve MCP kapsamları) için yetkilendirme yapabilmesi veya belirteç yenileyebilmesi için “Kurum izni gerektir” seçeneğini açın.',
+    'To grant an organization access to an org-gated service, include `&quot;customers&quot;: true` in its Authz manifest and enrol the organization under Organizations.':
+      'Bir kuruma kurum-izinli bir hizmete erişim vermek için Authz bildirimine `&quot;customers&quot;: true` ekleyin ve kurumu Kurumlar altında kaydedin.',
+    'Suspending or removing an organization’s enrolment immediately blocks new authorizations and revokes token refreshes for that service.':
+      'Bir kurumun kaydını askıya almak veya kaldırmak, yeni yetkilendirmeleri anında engeller ve o hizmet için belirteç yenilemelerini iptal eder.',
+    'Org-gated service': 'Kurum izinli hizmet',
+    'A service configured on Services with &quot;Require organization permission&quot;: only members of an actively enrolled organization can use it.':
+      'Hizmetler sayfasında “Kurum izni gerektir” ile yapılandırılmış hizmet: yalnızca etkin olarak kayıtlı bir kurumun üyeleri kullanabilir.',
+    'We want to launch a new service or restrict an existing one to approved organizations.':
+      'Yeni bir hizmet başlatmak veya mevcut bir hizmeti onaylı kurumlarla sınırlandırmak istiyoruz.',
+    'Open Services → Register a new service (or Edit an existing service), tick &quot;Require organization permission&quot;, set `&quot;customers&quot;: true` in its Authz manifest, then enrol approved organizations under Organizations.':
+      'Hizmetler → Yeni hizmet kaydet (veya mevcut bir hizmeti düzenle) yolunu açın, “Kurum izni gerektir” kutusunu işaretleyin, Authz bildiriminde `&quot;customers&quot;: true` ayarlayın ve onaylı kurumları Kurumlar altında kaydedin.',
     'Organizations → Invite an organization with its future owner’s address. Once they’ve set it up and the agreement is signed, open it and turn the app on.':
       'Kurumlar → Bir kurumu davet et ile gelecekteki sahibinin adresini girin. Kurumu kurduktan ve sözleşme imzalandıktan sonra kurumu açın ve uygulamayı açın.',
     'A company wants its people to sign in with Okta or Entra ID.':

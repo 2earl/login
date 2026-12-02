@@ -32,6 +32,11 @@ export interface Service {
    */
   organizationEvents?: boolean;
   /**
+   * Whether only users belonging to an organization with an active enrolment (`org_services`)
+   * for this service may authorize or obtain tokens for it.
+   */
+  requireOrgGrant?: boolean;
+  /**
    * Whether the resource checks DPoP proofs (DESIGN §4.15). Only then are its access tokens bound
    * to the client's key; for any other resource a client with a proof gets a bearer token
    * (`token_type: bearer`, RFC 9449 §5), and its refresh token is bound all the same.

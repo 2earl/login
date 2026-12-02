@@ -1,6 +1,6 @@
 import { env, exports } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { enrol } from '../src/customers';
+import { enrol, setEnrolmentStatus } from '../src/customers';
 import { effective } from '../src/authz/engine';
 import { attachIamPolicy, createIamPolicy } from '../src/authz/iam';
 import { assignRole, createCustomRole } from '../src/authz/store';
@@ -9,6 +9,7 @@ import { explain } from '../src/authz/reviews';
 import { pendingNotices } from '../src/deletion-notices';
 import { createServiceAccount, orgServiceAccountResources } from '../src/service-accounts';
 import {
+  listDynamicServices,
   resolveAllResources,
   resolveAllScopes,
   resolveCustomerServices,
@@ -16,6 +17,7 @@ import {
   resolveServiceForResource,
   resolveTeamServices,
   upsertDynamicService,
+  userHasOrgGrantForService,
 } from '../src/service-registry';
 import { createOrganization } from '../src/orgs';
 import { FakeGoogle, NOW, makeApp, resetDatabase, signIn } from './helpers';
@@ -101,6 +103,68 @@ describe('dynamic service registry', () => {
       orgId: null,
     });
     expect(r2.decision).toBe('neutral');
+  });
+
+  it('migrates all existing services into D1 and enforces organization permission gating on org-gated services', async () => {
+    const all = await listDynamicServices(env.DB, true);
+    const ids = all.map((s) => s.id);
+    expect(ids).toEqual(expect.arrayContaining(['mcp', 'promptshare', 'books', 'emanet', 'kyc']));
+
+    // Existing migrated services are editable in D1 without builtin_conflict.
+    const booksBefore = all.find((s) => s.id === 'books');
+    expect(booksBefore?.requireOrgGrant).toBe(true);
+    const updated = await upsertDynamicService(
+      env.DB,
+      NOW,
+      {
+        id: 'books',
+        name: '2earl Books',
+        resource: 'https://books.2earl.com',
+        scopes: { 'books:account': 'Sign in to 2earl Books' },
+        requireOrgGrant: true,
+        authz: booksBefore?.authz,
+      },
+      'usr_admin',
+    );
+    expect(updated.ok).toBe(true);
+    expect((await resolveService(env, 'books'))?.name).toBe('2earl Books');
+
+    // Organization permission gating: user without an enrolled org is denied both direct and MCP access.
+    await signIn(app, google);
+    const userRow = await env.DB.prepare('SELECT id FROM users LIMIT 1').first<{ id: string }>();
+    const userId = userRow?.id ?? '';
+    const orgId = await createOrganization(env.DB, NOW, userId, 'Approved Research Org');
+    expect(orgId).toMatch(/^org_/);
+    if (!orgId) return;
+
+    expect(await userHasOrgGrantForService(env.DB, userId, 'books', ['books:account'])).toEqual({
+      allowed: false,
+      deniedService: 'books',
+    });
+    expect(await userHasOrgGrantForService(env.DB, userId, 'mcp', ['mcp:books.read'])).toEqual({
+      allowed: false,
+      deniedService: 'books',
+    });
+    // Non-org-gated MCP scopes remain allowed.
+    expect(
+      await userHasOrgGrantForService(env.DB, userId, 'mcp', ['mcp:promptshare.read']),
+    ).toEqual({ allowed: true });
+
+    // Once the organization is enrolled in books, both direct and MCP scopes are allowed.
+    expect(await enrol(env.DB, NOW, orgId, 'books', userId, env)).toEqual({ ok: true });
+    expect(await userHasOrgGrantForService(env.DB, userId, 'books', ['books:account'])).toEqual({
+      allowed: true,
+    });
+    expect(await userHasOrgGrantForService(env.DB, userId, 'mcp', ['mcp:books.read'])).toEqual({
+      allowed: true,
+    });
+
+    // Suspending the organization's enrolment immediately blocks access again.
+    expect(await setEnrolmentStatus(env.DB, NOW, orgId, 'books', 'suspended')).toBe(true);
+    expect(await userHasOrgGrantForService(env.DB, userId, 'mcp', ['mcp:books.read'])).toEqual({
+      allowed: false,
+      deniedService: 'books',
+    });
   });
 });
 
