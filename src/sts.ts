@@ -19,7 +19,8 @@ import {
   type ServiceAccount,
   type ServiceAccountRow,
 } from './service-accounts';
-import { allResources, scopesFor, serviceForResource } from './services';
+import { resolveAllResources, resolveServiceForResource } from './service-registry';
+import { scopesFor } from './services';
 import { JWT_ACCESS_TOKEN_TYPE, issueStsJwt, verifyStsJwt } from './sts-jwt';
 import { findStsPolicy } from './sts-policies';
 import { boundKey } from './token-check';
@@ -67,7 +68,7 @@ async function resolveAccessToken(
   token: string,
   preferredResource?: string | null,
 ): Promise<ResolvedToken | null> {
-  const candidates = allResources(env);
+  const candidates = await resolveAllResources(env);
   const ordered =
     preferredResource && candidates.includes(preferredResource)
       ? [preferredResource, ...candidates.filter((r) => r !== preferredResource)]
@@ -306,8 +307,8 @@ export async function stsTokenExchangeResponse(
       return tokenError(c, 'invalid_grant', 'The subject token needs a matching DPoP proof');
     }
     targetResource = requestedResource ?? subject.audience;
-    const subjectService = serviceForResource(c.env, subject.audience);
-    const targetService = serviceForResource(c.env, targetResource);
+    const subjectService = await resolveServiceForResource(c.env, subject.audience);
+    const targetService = await resolveServiceForResource(c.env, targetResource);
     if (!targetService || !subjectService || targetService.id !== subjectService.id) {
       return tokenError(
         c,
@@ -369,7 +370,7 @@ export async function stsTokenExchangeResponse(
         'This service account is not authorized to delegate to that resource',
       );
     }
-    const targetService = serviceForResource(c.env, targetResource);
+    const targetService = await resolveServiceForResource(c.env, targetResource);
     if (!targetService) {
       return tokenError(c, 'invalid_target', 'Unknown target resource');
     }
@@ -430,7 +431,7 @@ export async function stsTokenExchangeResponse(
   };
 
   if (requestedType === JWT_ACCESS_TOKEN_TYPE) {
-    const targetService = serviceForResource(c.env, targetResource);
+    const targetService = await resolveServiceForResource(c.env, targetResource);
     const dpop = dpopOf(exchangeEnv);
     const bindKey = dpop && targetService?.dpop ? dpop.jkt : null;
     const jwt = await issueStsJwt(c.env, now, {

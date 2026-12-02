@@ -122,7 +122,16 @@ export function navFor(path: string): NavKey {
 
 /** The admin area's own navigation (DESIGN §4.6): who may see each entry is `staffCan`'s. */
 export type AdminNavKey =
-  'overview' | 'users' | 'orgs' | 'invitations' | 'signin' | 'apps' | 'log' | 'team' | 'guide';
+  | 'overview'
+  | 'users'
+  | 'orgs'
+  | 'invitations'
+  | 'signin'
+  | 'apps'
+  | 'services'
+  | 'log'
+  | 'team'
+  | 'guide';
 
 export const ADMIN_NAV: {
   key: AdminNavKey;
@@ -156,6 +165,7 @@ export const ADMIN_NAV: {
     icon: 'key',
   },
   { key: 'apps', label: 'Apps', href: '/admin/apps', group: 'Platform', icon: 'apps' },
+  { key: 'services', label: 'Services', href: '/admin/services', group: 'Platform', icon: 'apps' },
   { key: 'log', label: 'Security log', href: '/admin/log', group: 'Platform', icon: 'log' },
   { key: 'guide', label: 'Admin guide', href: '/admin/guide', group: 'Help', icon: 'book' },
 ];

@@ -1,5 +1,5 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import { AUTHZ_SERVICES, authzOf } from '../services';
+import { resolveAuthzOf, resolveService } from '../service-registry';
 import {
   check,
   effective,
@@ -121,18 +121,21 @@ function contextOf(raw: unknown): Context | undefined {
 
 export class Authorization extends WorkerEntrypoint<Env, AuthorizationProps> {
   /** The calling app's service, from its binding's props. */
-  private caller(): string {
+  private async caller(requireAuthz = true): Promise<string> {
     const service = (this.ctx.props as Partial<AuthorizationProps> | undefined)?.service;
-    if (typeof service !== 'string' || !AUTHZ_SERVICES.some((s) => s.id === service)) {
+    const resolved =
+      typeof service === 'string' ? await resolveService(this.env, service) : undefined;
+    if (!resolved || (requireAuthz && !resolved.authz)) {
       throw new BadQuery('bind Authorization with props: { service: "<your service ID>" }');
     }
-    return service;
+    return resolved.id;
   }
 
-  private ownAction(action: unknown): string {
+  private async ownAction(action: unknown): Promise<string> {
     if (typeof action !== 'string') throw new BadQuery('action must be a permission');
-    if (serviceOf(action) !== this.caller()) {
-      throw new BadQuery(`${this.caller()} may only ask about its own permissions`);
+    const caller = await this.caller(true);
+    if (serviceOf(action) !== caller) {
+      throw new BadQuery(`${caller} may only ask about its own permissions`);
     }
     return action;
   }
@@ -143,7 +146,7 @@ export class Authorization extends WorkerEntrypoint<Env, AuthorizationProps> {
     const resource = resourceOf(query.resource);
     const decision = await check(this.env, {
       subject: subjectOf(query.subject),
-      action: this.ownAction(query.action),
+      action: await this.ownAction(query.action),
       orgId: orgOf(query.orgId),
       ...(resource ? { resource } : {}),
       ...(context ? { context } : {}),
@@ -164,10 +167,12 @@ export class Authorization extends WorkerEntrypoint<Env, AuthorizationProps> {
     const subject = subjectOf(query.subject);
     const orgId = orgOf(query.orgId);
     const context = contextOf(query.context);
-    const actions = query.evaluations.map((e) => ({
-      action: this.ownAction(e.action),
-      resource: resourceOf(e.resource),
-    }));
+    const actions = await Promise.all(
+      query.evaluations.map(async (e) => ({
+        action: await this.ownAction(e.action),
+        resource: resourceOf(e.resource),
+      })),
+    );
     return Promise.all(
       actions.map(async ({ action, resource }) => ({
         decision: await check(this.env, {
@@ -183,7 +188,7 @@ export class Authorization extends WorkerEntrypoint<Env, AuthorizationProps> {
 
   /** Evaluates a decision and explains which RBAC roles or IAM policies allowed/denied it. */
   async explain(query: CheckQuery): Promise<CheckExplanation> {
-    const action = this.ownAction(query.action);
+    const action = await this.ownAction(query.action);
     const resource = resourceOf(query.resource);
     const context = contextOf(query.context);
     return explainCheck(this.env, {
@@ -197,7 +202,7 @@ export class Authorization extends WorkerEntrypoint<Env, AuthorizationProps> {
 
   /** Evaluates IAM policies & boundaries for any service action (including mcp / promptshare). */
   async checkIam(query: CheckQuery): Promise<IamEvaluation> {
-    const caller = this.caller();
+    const caller = await this.caller(false);
     if (typeof query.action !== 'string' || !query.action.startsWith(`${caller}:`)) {
       throw new BadQuery(`action must belong to ${caller}`);
     }
@@ -235,7 +240,7 @@ export class Authorization extends WorkerEntrypoint<Env, AuthorizationProps> {
     const context = contextOf(query.context);
     const found = await effective(this.env, {
       subject: subjectOf(query.subject),
-      service: this.caller(),
+      service: await this.caller(true),
       orgId: orgOf(query.orgId),
       ...(context ? { context } : {}),
     });
@@ -253,7 +258,7 @@ export class Authorization extends WorkerEntrypoint<Env, AuthorizationProps> {
   async subjectsWith(query: { action: string; orgId: string }): Promise<Subject[]> {
     const orgId = orgOf(query.orgId);
     if (orgId === null) throw new BadQuery('orgId is required');
-    return subjectsWith(this.env, { action: this.ownAction(query.action), orgId });
+    return subjectsWith(this.env, { action: await this.ownAction(query.action), orgId });
   }
 
   /**
@@ -269,7 +274,7 @@ export class Authorization extends WorkerEntrypoint<Env, AuthorizationProps> {
       `SELECT s.status, o.status AS org_status, o.name, s.enrolled_at FROM org_services s
        JOIN organizations o ON o.id = s.org_id WHERE s.org_id = ? AND s.service = ?`,
     )
-      .bind(orgId, this.caller())
+      .bind(orgId, await this.caller(true))
       .first<{
         status: 'active' | 'suspended';
         org_status: string;
@@ -293,13 +298,13 @@ export class Authorization extends WorkerEntrypoint<Env, AuthorizationProps> {
     orgId: string;
     by: string;
   }): Promise<{ status: 'active' | 'suspended'; enrolled: boolean }> {
-    const service = this.caller();
+    const service = await this.caller(true);
     const orgId = orgOf(query.orgId);
     if (orgId === null) throw new BadQuery('orgId is required');
     if (typeof query.by !== 'string' || query.by.length === 0 || query.by.length > 100) {
       throw new BadQuery('by must be the user who decided');
     }
-    const permission = authzOf(service)?.enrolPermission;
+    const permission = (await resolveAuthzOf(this.env, service))?.enrolPermission;
     if (!permission) throw new BadQuery(`${service} is enrolled on /admin only`);
     const held = await effective(this.env, {
       subject: { type: 'user', id: query.by },
@@ -308,7 +313,7 @@ export class Authorization extends WorkerEntrypoint<Env, AuthorizationProps> {
     });
     if (!held.permissions.has(permission)) throw new BadQuery(`by doesn’t hold ${permission}`);
     const now = Math.floor(Date.now() / 1000);
-    const result = await enrol(this.env.DB, now, orgId, service, query.by);
+    const result = await enrol(this.env.DB, now, orgId, service, query.by, this.env);
     if (result.ok) {
       await audit(this.env.DB, now, 'admin.org_app_enrolled', {
         actorUserId: query.by,
@@ -323,7 +328,7 @@ export class Authorization extends WorkerEntrypoint<Env, AuthorizationProps> {
 
   /** The calling app's customer organizations, by name; up to 1,000. */
   async customers(): Promise<{ orgId: string; name: string; status: 'active' | 'suspended' }[]> {
-    return (await customersOf(this.env.DB, this.caller())).map((c) => ({
+    return (await customersOf(this.env.DB, await this.caller(true))).map((c) => ({
       orgId: c.orgId,
       name: c.name,
       status: c.status === 'active' && c.orgActive ? 'active' : 'suspended',

@@ -1,7 +1,7 @@
 import { randomToken } from './crypto';
 import { ACCESS_TOKEN_TTL_SECONDS } from './oauth';
-import { serviceAccountScopes } from './service-accounts';
-import { serviceForResource } from './services';
+import { orgServiceAccountResources, serviceAccountScopesFor } from './service-accounts';
+import { resolveServiceForResource } from './service-registry';
 
 /**
  * Per-service-account STS delegation policies (migrations/0038_sts_policies.sql).
@@ -99,9 +99,13 @@ export async function upsertStsPolicy(
     createdBy: string | null;
   },
 ): Promise<{ ok: true; policy: StsPolicy } | { ok: false; reason: PolicyRefusal }> {
-  const validScopes = serviceAccountScopes(env, input.targetResource);
-  const service = serviceForResource(env, input.targetResource);
+  const service = await resolveServiceForResource(env, input.targetResource);
+  const validScopes = serviceAccountScopesFor(service);
   if (!service || validScopes.length === 0) {
+    return { ok: false, reason: 'invalid_resource' };
+  }
+  const granted = await orgServiceAccountResources(env, env.DB, input.orgId);
+  if (!granted.some((g) => g.resource === input.targetResource)) {
     return { ok: false, reason: 'invalid_resource' };
   }
   const scopes = [...new Set(input.allowedScopes.filter((s) => validScopes.includes(s)))];

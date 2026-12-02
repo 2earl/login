@@ -39,6 +39,7 @@ export type Refusal =
   | 'not_found'
   | 'invalid_name'
   | 'invalid_resource'
+  | 'resource_not_granted'
   | 'invalid_scopes'
   | 'invalid_networks'
   | 'too_many'

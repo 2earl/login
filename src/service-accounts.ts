@@ -23,7 +23,9 @@ import { inRange, parseRanges } from './org-policy';
 import { pkceChallenge, randomToken, sha256Hex, timingSafeEqual } from './crypto';
 import { workerCtx, type AppContext } from './http';
 import { ACCESS_TOKEN_TTL_SECONDS, authorizationServer, type GrantProps } from './oauth';
-import { IDENTITY, allResources, scopesFor, serviceForResource } from './services';
+import { activeServicesOf } from './customers';
+import { resolveAllResources, resolveServiceForResource } from './service-registry';
+import { IDENTITY, allResources, scopesFor, serviceForResource, type Service } from './services';
 
 /**
  * Service accounts (DESIGN §4.33): an organization's backends, which act for the organization and
@@ -112,15 +114,53 @@ const toAccount = toServiceAccount;
  * The scopes a service account may hold for a resource: the service's, but never login's own
  * (`openid`, `email`, …: an account is nobody's sign-in) and never an app's own sign-in scope.
  */
-export function serviceAccountScopes(env: Env, resource: string): string[] {
-  const service = serviceForResource(env, resource);
+export function serviceAccountScopesFor(service: Service | undefined): string[] {
   if (!service || service.id === IDENTITY.id) return [];
   return Object.keys(service.scopes).filter((s) => !service.firstPartyClients?.[s]);
 }
 
-/** Resources a service account can be made for. */
+export function serviceAccountScopes(env: Env, resource: string): string[] {
+  return serviceAccountScopesFor(serviceForResource(env, resource));
+}
+
+/** Resources a service account can be made for (global). */
 export function serviceAccountResources(env: Env): string[] {
   return allResources(env).filter((r) => serviceAccountScopes(env, r).length > 0);
+}
+
+/**
+ * Resources a specific organization may create service accounts or STS policies for:
+ * customer-enrolled apps (`authz.customers`) are shown ONLY when the org is an active customer
+ * of that app; internal app teams never see customer-only apps.
+ */
+export async function orgServiceAccountResources(
+  env: Env,
+  db: D1Database,
+  orgId: string,
+): Promise<{ resource: string; label: string; scopes: string[] }[]> {
+  const org = await db
+    .prepare('SELECT kind, internal_service FROM organizations WHERE id = ?')
+    .bind(orgId)
+    .first<{ kind: string; internal_service: string | null }>();
+  if (!org) return [];
+  const active =
+    org.kind === 'customer' ? await activeServicesOf(db, orgId, env) : new Set<string>();
+  const resources = await resolveAllResources(env);
+  const out: { resource: string; label: string; scopes: string[] }[] = [];
+  for (const resource of resources) {
+    const svc = await resolveServiceForResource(env, resource);
+    if (!svc) continue;
+    const scopes = serviceAccountScopesFor(svc);
+    if (scopes.length === 0) continue;
+    if (svc.authz?.customers) {
+      if (org.kind !== 'customer' || !active.has(svc.id)) continue;
+    } else if (org.kind === 'internal' && org.internal_service && svc.id !== org.internal_service) {
+      // Internal teams only manage service accounts for their own service (if any).
+      continue;
+    }
+    out.push({ resource, label: svc.name, scopes });
+  }
+  return out;
 }
 
 export type CreateResult =
@@ -130,6 +170,7 @@ export type CreateResult =
       reason:
         | 'invalid_name'
         | 'invalid_resource'
+        | 'resource_not_granted'
         | 'invalid_scopes'
         | 'invalid_networks'
         | 'too_many'
@@ -159,8 +200,13 @@ export async function createServiceAccount(
 ): Promise<CreateResult> {
   const name = input.name.replace(/\s+/g, ' ').trim().slice(0, 60);
   if (!name) return { ok: false, reason: 'invalid_name' };
-  const allowed = serviceAccountScopes(env, input.resource);
+  const svc = await resolveServiceForResource(env, input.resource);
+  const allowed = serviceAccountScopesFor(svc);
   if (allowed.length === 0) return { ok: false, reason: 'invalid_resource' };
+  const granted = await orgServiceAccountResources(env, env.DB, input.orgId);
+  if (!granted.some((g) => g.resource === input.resource)) {
+    return { ok: false, reason: 'resource_not_granted' };
+  }
   const scopes = [...new Set(input.scopes)].sort();
   if (scopes.length === 0 || !scopes.every((s) => allowed.includes(s))) {
     return { ok: false, reason: 'invalid_scopes' };
@@ -285,7 +331,7 @@ export async function updateServiceAccount(
     binds.push(name);
   }
   if (change.scopes !== undefined) {
-    const allowed = serviceAccountScopes(env, account.resource);
+    const allowed = serviceAccountScopesFor(await resolveServiceForResource(env, account.resource));
     const scopes = [...new Set(change.scopes)].sort();
     if (scopes.length === 0 || !scopes.every((s) => allowed.includes(s))) {
       return { ok: false, reason: 'invalid_scopes' };
@@ -683,7 +729,7 @@ async function issueToken(
   const scopeField = form.get('scope');
   const requested =
     typeof scopeField === 'string' ? scopeField.split(' ').filter(Boolean) : account.scopes;
-  const service = serviceForResource(c.env, resource);
+  const service = await resolveServiceForResource(c.env, resource);
   if (
     !service ||
     requested.length === 0 ||

@@ -26,6 +26,7 @@ import {
   adminOrgPage,
   adminOrgsPage,
   adminOverviewPage,
+  adminServicesPage,
   adminTeamPage,
   adminUsersPage,
   type AdminOrgDetail,
@@ -47,16 +48,25 @@ import {
 } from './http';
 import { deliverDeletionNotices, pendingNotices } from './deletion-notices';
 import {
-  CUSTOMER_SERVICES,
   createTeam,
   enrol,
-  isCustomerService,
+  resolveIsCustomerService,
   setEnrolmentStatus,
   teams,
   unenrol,
 } from './customers';
+import {
+  deleteDynamicService,
+  listDynamicServices,
+  resolveAllResources,
+  resolveCustomerServices,
+  resolveServiceForResource,
+  resolveTeamServices,
+  setDynamicServiceEnabled,
+  upsertDynamicService,
+} from './service-registry';
 import { createResourceServer, deleteResourceServer, listResourceServers } from './introspection';
-import { allResources, serviceForResource, systemRole } from './services';
+import { SERVICES, systemRole } from './services';
 import { isStepUpFresh, listFactors, remainingRecoveryCodes } from './mfa';
 import { randomToken } from './crypto';
 import { setSignupMode, signupMode } from './settings';
@@ -316,7 +326,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         suspendedOrgs: counts?.suspended_orgs ?? 0,
         unusedOrgs: counts?.unused ?? 0,
         staff: counts?.staff ?? 0,
-        apps: CUSTOMER_SERVICES.map((service) => {
+        apps: (await resolveCustomerServices(c.env)).map((service) => {
           const row = perApp.results.find((r) => r.service === service.id);
           return {
             service: service.id,
@@ -845,10 +855,12 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         })),
       },
       resourceServers: await listResourceServers(c.env.DB),
-      resources: allResources(c.env).map((resource) => {
-        const service = serviceForResource(c.env, resource);
-        return { resource, label: `${service?.name ?? 'Unknown'} (${resource})` };
-      }),
+      resources: await Promise.all(
+        (await resolveAllResources(c.env)).map(async (resource) => {
+          const service = await resolveServiceForResource(c.env, resource);
+          return { resource, label: `${service?.name ?? 'Unknown'} (${resource})` };
+        }),
+      ),
       trusted: results.map((r) => ({
         clientId: r.client_id,
         note: r.note,
@@ -921,24 +933,34 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       // Rules saved and different from the defaults (DESIGN §4.19).
       rules: r.rules !== null && r.rules !== '00google,email,passkey',
       team: r.kind === 'internal' ? r.internal_service : null,
-      apps: (r.apps ? r.apps.split(',') : [])
-        .map((entry) => {
-          const [service = '', status = ''] = entry.split(':');
-          return { service, status: status === 'active' ? 'active' : 'suspended' } as const;
-        })
-        .filter((a) => isCustomerService(a.service)),
+      apps: (r.apps ? r.apps.split(',') : []).map((entry) => {
+        const [service = '', status = ''] = entry.split(':');
+        return { service, status: status === 'active' ? 'active' : 'suspended' } as const;
+      }),
     }));
   }
 
-  const orgsHtml = async (c: AppContext, view: AdminView, form?: { email: string; name: string }) =>
-    adminOrgsPage({
-      orgs: (await listOrgs(c)).filter((o) => o.team === null),
-      teams: await teams(c.env.DB),
-      setup: await listSetupInvitations(c.env.DB, deps.now()),
+  const orgsHtml = async (
+    c: AppContext,
+    view: AdminView,
+    form?: { email: string; name: string },
+  ) => {
+    const [allOrgs, teamList, teamServices, setup] = await Promise.all([
+      listOrgs(c),
+      teams(c.env.DB),
+      resolveTeamServices(c.env),
+      listSetupInvitations(c.env.DB, deps.now()),
+    ]);
+    return adminOrgsPage({
+      orgs: allOrgs.filter((o) => o.team === null),
+      teams: teamList,
+      teamServices,
+      setup,
       now: deps.now(),
       ...(form ? { form } : {}),
       ...view,
     });
+  };
 
   app.get('/admin/orgs', async (c) => {
     const who = await staff(c);
@@ -1048,6 +1070,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         service,
         session.user.id,
         () => `org_${randomToken(12)}`,
+        c.env,
       );
       if (!made.ok) {
         return fail(
@@ -1105,11 +1128,11 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const service = typeof raw === 'string' ? raw : '';
     const now = deps.now();
     const refuse = (code: keyof typeof ERRORS) => c.redirect(`${back}?error=${code}`, 303);
-    if (!isCustomerService(service)) return refuse('app_unknown');
+    if (!(await resolveIsCustomerService(c.env, service))) return refuse('app_unknown');
     let event: AuditEvent;
     let done: string;
     if (action === 'enrol') {
-      const result = await enrol(c.env.DB, now, orgId, service, who.session.user.id);
+      const result = await enrol(c.env.DB, now, orgId, service, who.session.user.id, c.env);
       if (!result.ok) {
         return refuse(result.reason === 'enrolled' ? 'app_enrolled' : 'app_not_customer');
       }
@@ -1253,7 +1276,13 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         via: e.via,
       })),
     };
-    return c.html(adminOrgPage({ detail, ...flash(c, who.role) }));
+    return c.html(
+      adminOrgPage({
+        detail,
+        customerServices: await resolveCustomerServices(c.env),
+        ...flash(c, who.role),
+      }),
+    );
   });
 
   // ---- Staff (DESIGN §4.29) -----------------------------------------------------------------
@@ -1533,7 +1562,8 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         const name = field('name').slice(0, 100);
         const resource = field('resource');
         if (!name) return fail('Enter a name for the resource server.');
-        if (!allResources(c.env).includes(resource)) return fail('Choose a resource.');
+        if (!(await resolveAllResources(c.env)).includes(resource))
+          return fail('Choose a resource.');
         const created = await createResourceServer(c.env.DB, now, name, resource);
         await record(c, session, 'admin.resource_server_created', {
           resource_server: created.id,
@@ -1639,5 +1669,139 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         })),
       }),
     );
+  });
+
+  // ---- Dynamic Service Registry (/admin/services) ----------------------------------------------
+
+  const servicesHtml = async (c: AppContext, view: AdminView) =>
+    adminServicesPage({
+      builtin: SERVICES.map((s) => ({
+        id: s.id,
+        name: s.name,
+        resource: s.resource(c.env),
+        scopes: Object.keys(s.scopes),
+        hasAuthz: Boolean(s.authz),
+        customers: Boolean(s.authz?.customers),
+      })),
+      dynamic: await listDynamicServices(c.env.DB, true),
+      ...view,
+    });
+
+  app.get('/admin/services', async (c) => {
+    const who = await staff(c, staffCan.manageStaff);
+    if (who instanceof Response) return who;
+    return c.html(await servicesHtml(c, flash(c, who.role)));
+  });
+
+  app.post('/admin/services', async (c) => {
+    const who = await staffForChange(c, '/admin/services', staffCan.manageStaff);
+    if (who instanceof Response) return who;
+    const { session, role } = who;
+    const form = await c.req.raw.formData();
+    const action = form.get('action');
+    const field = (k: string) => {
+      const v = form.get(k);
+      return typeof v === 'string' ? v.trim() : '';
+    };
+    const now = deps.now();
+
+    if (action === 'register') {
+      const id = field('id').toLowerCase();
+      const name = field('name');
+      const resource = field('resource');
+      const scopesRaw = field('scopes');
+      const scopes: Record<string, string> = {};
+      for (const line of scopesRaw.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const eq = trimmed.indexOf('=');
+        if (eq === -1) {
+          return c.html(
+            await servicesHtml(c, {
+              role,
+              error: 'Each scope line must be `<id>:<scope> = Consent description`.',
+            }),
+            400,
+          );
+        }
+        scopes[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim();
+      }
+      let authz: unknown;
+      const authzRaw = field('authz_json');
+      if (authzRaw) {
+        try {
+          authz = JSON.parse(authzRaw);
+        } catch {
+          return c.html(
+            await servicesHtml(c, { role, error: 'Authz manifest JSON is not valid JSON.' }),
+            400,
+          );
+        }
+      }
+      const saved = await upsertDynamicService(
+        c.env.DB,
+        now,
+        {
+          id,
+          name,
+          resource,
+          scopes,
+          dpop: form.get('dpop') === '1',
+          organizationEvents: form.get('organization_events') === '1',
+          deletionWebhookUrl: field('deletion_webhook_url') || null,
+          ...(authz !== undefined ? { authz } : {}),
+        },
+        session.user.id,
+      );
+      if (!saved.ok) {
+        const msgs: Record<string, string> = {
+          invalid_id: 'Service ID must be 2–31 lowercase letters, digits, hyphens, or underscores.',
+          builtin_conflict: 'That service ID is reserved by a built-in service.',
+          invalid_name: 'Enter a display name.',
+          invalid_resource: 'Canonical resource URL must be https.',
+          invalid_scopes: `Every scope must start with "${id}:" and have a consent description.`,
+          invalid_webhook: 'Deletion webhook URL must be https.',
+          invalid_authz:
+            'Authz manifest JSON is invalid or has permissions not prefixed with the service ID.',
+        };
+        return c.html(
+          await servicesHtml(c, {
+            role,
+            error: msgs[saved.reason] ?? 'Invalid service definition.',
+          }),
+          400,
+        );
+      }
+      await record(c, session, 'admin.service_registered', { service: saved.service.id });
+      return c.html(
+        await servicesHtml(c, { role, notice: `Registered service "${saved.service.name}".` }),
+      );
+    }
+
+    if (action === 'enable' || action === 'disable') {
+      const id = field('id');
+      if (await setDynamicServiceEnabled(c.env.DB, now, id, action === 'enable')) {
+        await record(c, session, 'admin.service_updated', {
+          service: id,
+          enabled: action === 'enable',
+        });
+      }
+      return c.html(
+        await servicesHtml(c, {
+          role,
+          notice: action === 'enable' ? 'Service enabled.' : 'Service disabled.',
+        }),
+      );
+    }
+
+    if (action === 'delete') {
+      const id = field('id');
+      if (await deleteDynamicService(c.env.DB, id)) {
+        await record(c, session, 'admin.service_deleted', { service: id });
+      }
+      return c.html(await servicesHtml(c, { role, notice: 'Service deleted.' }));
+    }
+
+    return c.html(await servicesHtml(c, { role, error: 'Unknown action.' }), 400);
   });
 }
