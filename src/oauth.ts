@@ -8,8 +8,12 @@ import { audit } from './audit';
 import { clientScopePolicy, refusedScopes } from './authz/client-policy';
 import { dpopOf } from './dpop';
 import type { SignInMethod } from './sessions';
-import { resolveServiceForResource } from './service-registry';
-import { ALL_SCOPES, IDENTITY, allResources, scopeLabel, serviceForResource } from './services';
+import {
+  resolveAllResources,
+  resolveAllServices,
+  resolveServiceForResource,
+} from './service-registry';
+import { ALL_SCOPES, IDENTITY, allResources, scopeLabel } from './services';
 import { isUserActive } from './users';
 
 /**
@@ -99,11 +103,11 @@ export interface GrantProps {
  * - The access token is bound (`cnf.jkt`) only for a resource that checks proofs; otherwise the
  *   client gets a bearer token, as RFC 9449 allows.
  */
-function dpopBinding(
+async function dpopBinding(
   env: Env,
   props: GrantProps,
   resource: string,
-): { newProps?: GrantProps; accessTokenProps?: GrantProps } | undefined {
+): Promise<{ newProps?: GrantProps; accessTokenProps?: GrantProps } | undefined> {
   const dpop = dpopOf(env);
   const bound = props.dpopJkt ?? null;
   if (bound && dpop?.jkt !== bound) {
@@ -115,7 +119,7 @@ function dpopBinding(
   const result: { newProps?: GrantProps; accessTokenProps?: GrantProps } = {};
   const grantProps = bound ? props : { ...props, dpopJkt: dpop.jkt };
   if (!bound) result.newProps = grantProps;
-  if (serviceForResource(env, resource)?.dpop) {
+  if ((await resolveServiceForResource(env, resource))?.dpop) {
     result.accessTokenProps = { ...grantProps, cnf: { jkt: dpop.jkt } };
     dpop.accessTokenBound = true;
   }
@@ -135,10 +139,12 @@ export function setOAuthClock(now: () => number): void {
 
 const servers = new Map<string, OAuthAuthorizationServer<Env>>();
 
-/** One server per issuer/resource configuration; built once per isolate. */
-export function authorizationServer(env: Env): OAuthAuthorizationServer<Env> {
-  const resources = allResources(env);
-  const key = `${env.ISSUER}|${resources.join(' ')}`;
+function buildServer(
+  env: Env,
+  resources: string[],
+  scopesSupported: string[],
+): OAuthAuthorizationServer<Env> {
+  const key = `${env.ISSUER}|${resources.join(' ')}|${scopesSupported.join(' ')}`;
   let server = servers.get(key);
   if (!server) {
     server = new OAuthAuthorizationServer<Env>({
@@ -147,7 +153,7 @@ export function authorizationServer(env: Env): OAuthAuthorizationServer<Env> {
       // An OpenID Connect client that sends no `resource` gets a token for the UserInfo
       // endpoint; every other client must name its resource (app.ts checks that).
       defaultResource: IDENTITY.resource(env),
-      scopesSupported: Object.keys(SCOPES),
+      scopesSupported,
       // MCP 2026-07-28 client registration. Needs the global_fetch_strictly_public flag
       // (wrangler.jsonc), which keeps metadata fetches off private and same-zone addresses.
       clientIdMetadataDocumentEnabled: true,
@@ -196,7 +202,7 @@ export function authorizationServer(env: Env): OAuthAuthorizationServer<Env> {
               description: 'This service account is no longer active.',
             });
           }
-          return { ...dpopBinding(env, grantProps, resource), refreshTokenTTL: 0 };
+          return { ...(await dpopBinding(env, grantProps, resource)), refreshTokenTTL: 0 };
         }
         // Every code exchange and refresh checks that the account still exists and is active.
         // Deletion and suspension revoke grants, but a grant created while that was running (a
@@ -284,7 +290,7 @@ export function authorizationServer(env: Env): OAuthAuthorizationServer<Env> {
             });
           }
         }
-        const binding = dpopBinding(env, grantProps, resource);
+        const binding = await dpopBinding(env, grantProps, resource);
         if (grantProps.stsExpiresAt !== undefined) {
           if (grantType !== GrantType.AUTHORIZATION_CODE) {
             await authorizationServer(env).getOAuthApi(env).revokeGrant(grantId, userId);
@@ -317,4 +323,24 @@ export function authorizationServer(env: Env): OAuthAuthorizationServer<Env> {
     servers.set(key, server);
   }
   return server;
+}
+
+/** One server per issuer/resource configuration; built once per isolate. */
+export function authorizationServer(env: Env): OAuthAuthorizationServer<Env> {
+  return buildServer(env, allResources(env), Object.keys(SCOPES));
+}
+
+/** Dynamic authorization server including D1-registered services. */
+export async function resolveAuthorizationServer(env: Env): Promise<OAuthAuthorizationServer<Env>> {
+  const [resources, services] = await Promise.all([
+    resolveAllResources(env),
+    resolveAllServices(env),
+  ]);
+  const scopes = [
+    ...new Set([
+      ...Object.keys(IDENTITY.scopes),
+      ...services.flatMap((s) => Object.keys(s.scopes)),
+    ]),
+  ];
+  return buildServer(env, resources, scopes);
 }

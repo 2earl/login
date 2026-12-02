@@ -1,4 +1,3 @@
-import { ASSIGNABLE_SERVICES } from './authz/grant';
 import { NEVER_ASSIGNABLE } from './authz/login-manifest';
 import { assignRole, listAssignments, revokeAssignment } from './authz/store';
 import type { Hono } from 'hono';
@@ -59,14 +58,16 @@ import {
   deleteDynamicService,
   listDynamicServices,
   resolveAllResources,
+  resolveAuthzServices,
   resolveCustomerServices,
   resolveServiceForResource,
+  resolveSystemRole,
   resolveTeamServices,
   setDynamicServiceEnabled,
   upsertDynamicService,
 } from './service-registry';
 import { createResourceServer, deleteResourceServer, listResourceServers } from './introspection';
-import { SERVICES, systemRole } from './services';
+import { SERVICES } from './services';
 import { isStepUpFresh, listFactors, remainingRecoveryCodes } from './mfa';
 import { randomToken } from './crypto';
 import { setSignupMode, signupMode } from './settings';
@@ -1292,11 +1293,16 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const session = c.get('session');
     const label = new Map<string, string>(members.map((m) => [m.userId, m.email ?? m.userId]));
     if (session) label.set(session.user.id, `${session.user.primaryEmail ?? 'You'} (owner)`);
-    const held = await listAssignments(c.env.DB, null, deps.now());
+    const [held, authzServices] = await Promise.all([
+      listAssignments(c.env.DB, null, deps.now()),
+      resolveAuthzServices(c.env),
+    ]);
+    const assignable = authzServices.filter((s) => s.id !== 'login');
+    const roleMap = new Map(assignable.flatMap((s) => Object.entries(s.authz.roles)));
     return adminTeamPage({
       staff: members,
       platform: {
-        roles: ASSIGNABLE_SERVICES.flatMap((service) =>
+        roles: assignable.flatMap((service) =>
           Object.entries(service.authz.roles)
             .filter(([, r]) => r.assignable === 'platform')
             .filter(([, r]) => !r.permissions.some((p) => NEVER_ASSIGNABLE.has(p)))
@@ -1310,8 +1316,8 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         held: held.map((a) => ({
           id: a.id,
           person: label.get(a.principal.id) ?? a.principal.id,
-          role: systemRole(a.role)?.name ?? a.role,
-          service: ASSIGNABLE_SERVICES.find((s) => s.id === a.service)?.name ?? a.service,
+          role: roleMap.get(a.role)?.name ?? a.role,
+          service: assignable.find((s) => s.id === a.service)?.name ?? a.service,
           expiresAt: a.expiresAt,
           reason: a.reason,
         })),
@@ -1393,10 +1399,11 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     // App roles across 2earl (DESIGN §4.32): the owner gives them to staff, for one app.
     if (action === 'platform_grant') {
       const roleId = field('role');
-      const system = systemRole(roleId);
+      const system = await resolveSystemRole(c.env, roleId);
+      const assignable = (await resolveAuthzServices(c.env)).filter((s) => s.id !== 'login');
       if (
         system?.assignable !== 'platform' ||
-        !ASSIGNABLE_SERVICES.some((s) => s.authz.roles[roleId] === system)
+        !assignable.some((s) => s.authz.roles[roleId] === system)
       ) {
         return fail('Choose a role.');
       }
