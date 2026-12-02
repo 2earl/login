@@ -946,14 +946,38 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     view: AdminView,
     form?: { email: string; name: string },
   ) => {
+    const query = (c.req.query('q') ?? '').trim();
+    const filterRaw = c.req.query('filter') ?? 'all';
+    const filter =
+      filterRaw === 'active' || filterRaw === 'suspended' || filterRaw === 'unused'
+        ? filterRaw
+        : 'all';
     const [allOrgs, teamList, teamServices, setup] = await Promise.all([
       listOrgs(c),
       teams(c.env.DB),
       resolveTeamServices(c.env),
       listSetupInvitations(c.env.DB, deps.now()),
     ]);
+    const customerOrgs = allOrgs.filter((o) => o.team === null);
+    const counts = {
+      all: customerOrgs.length,
+      active: customerOrgs.filter((o) => o.status === 'active').length,
+      suspended: customerOrgs.filter((o) => o.status === 'suspended').length,
+      unused: customerOrgs.filter((o) => o.apps.length === 0).length,
+    };
+    const needle = query.toLowerCase();
+    const filteredOrgs = customerOrgs.filter((o) => {
+      if (filter === 'active' && o.status !== 'active') return false;
+      if (filter === 'suspended' && o.status !== 'suspended') return false;
+      if (filter === 'unused' && o.apps.length > 0) return false;
+      if (!needle) return true;
+      return o.name.toLowerCase().includes(needle) || o.id.toLowerCase().includes(needle);
+    });
     return adminOrgsPage({
-      orgs: allOrgs.filter((o) => o.team === null),
+      orgs: filteredOrgs,
+      counts,
+      query,
+      filter,
       teams: teamList,
       teamServices,
       setup,

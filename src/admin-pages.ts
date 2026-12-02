@@ -15,7 +15,7 @@ import { STAFF_LABEL, staffCan, type StaffMember, type StaffRole } from './staff
  */
 
 export type AdminTab =
-  'users' | 'invitations' | 'signin' | 'orgs' | 'apps' | 'services' | 'log' | 'team';
+  'overview' | 'users' | 'invitations' | 'signin' | 'orgs' | 'apps' | 'services' | 'log' | 'team';
 
 /** Who is looking, and the flash message. */
 export interface AdminView {
@@ -164,12 +164,31 @@ export function adminOverviewPage(params: AdminView & AdminOverview): string {
         '</li>',
     )
     .join('');
+  const quickActions: string[] = [
+    '<a class="button secondary small" href="/admin/users">Find user</a>',
+  ];
+  if (staffCan.createOrgs(role)) {
+    quickActions.push(
+      '<a class="button secondary small" href="/admin/orgs">Invite organization</a>',
+    );
+  }
+  if (staffCan.manageStaff(role)) {
+    quickActions.push(
+      '<a class="button secondary small" href="/admin/services">Manage services</a>',
+    );
+  }
+  if (staffCan.manageApps(role)) {
+    quickActions.push('<a class="button secondary small" href="/admin/apps">Clients &amp; IdP</a>');
+  }
+  quickActions.push('<a class="button secondary small" href="/admin/log">Security log</a>');
+
   return adminPage(
-    'users',
+    'overview',
     'Overview',
     (todo.length
       ? `<section class="callout" aria-labelledby="todo-heading"><h2 id="todo-heading">Needs attention</h2><ul>${todo.join('')}</ul></section>`
       : '<p class="message message-good" role="status">Nothing needs attention.</p>') +
+      `<div class="quick-actions" aria-label="Quick actions">${quickActions.join('')}</div>` +
       '<div class="stats">' +
       tile(
         'Accounts',
@@ -187,12 +206,16 @@ export function adminOverviewPage(params: AdminView & AdminOverview): string {
       '</div>' +
       '<section class="section" aria-labelledby="apps-heading">' +
       '<h2 id="apps-heading">2earl’s apps</h2>' +
-      `<ul class="admin-list">${apps}</ul></section>` +
+      `<ul class="admin-list">${apps}</ul>` +
+      (staffCan.manageStaff(role)
+        ? '<p><a href="/admin/services">Register or configure services</a></p>'
+        : '') +
+      '</section>' +
       '<section class="section" aria-labelledby="settings-heading">' +
       '<h2 id="settings-heading">Settings</h2>' +
       '<ul class="admin-list">' +
       `<li class="admin-row"><div class="app-main"><p class="app-name">Sign-up${params.signup === 'open' ? chip('Anyone', 'good') : chip('By invitation', 'wait')}</p></div>${staffCan.manageSignUp(role) ? '<div class="row-actions"><a class="button secondary small" href="/admin/invitations">Change</a></div>' : ''}</li>` +
-      `<li class="admin-row"><div class="app-main"><p class="app-name">First-party permissions${params.scopePolicy === 'enforce' ? chip('Enforced', 'good') : chip('Reporting', 'wait')}</p></div>${staffCan.manageApps(role) ? '<div class="row-actions"><a class="button secondary small" href="/admin/apps">Change</a></div>' : ''}</li>` +
+      `<li class="admin-row"><div class="app-main"><p class="app-name">First-party permissions${params.scopePolicy === 'enforce' ? chip('Enforced', 'good') : chip('Reporting', 'wait')}</p></div>${staffCan.manageApps(role) ? '<div class="row-actions"><a class="button secondary small" href="/admin/apps#scope-policy-heading">Change</a></div>' : ''}</li>` +
       '</ul></section>' +
       '<section class="section" aria-labelledby="recent-heading">' +
       '<h2 id="recent-heading">Latest in the security log</h2>' +
@@ -824,6 +847,9 @@ function teamsSection(
 export function adminOrgsPage(
   params: AdminView & {
     orgs: AdminOrg[];
+    counts?: { all: number; active: number; suspended: number; unused: number };
+    query?: string;
+    filter?: 'all' | 'active' | 'suspended' | 'unused';
     teams?: Team[];
     teamServices?: readonly Pick<Service, 'id' | 'name'>[];
     setup: SetupInvitation[];
@@ -832,6 +858,34 @@ export function adminOrgsPage(
   },
 ): string {
   const canCreate = staffCan.createOrgs(params.role);
+  const query = params.query ?? '';
+  const filter = params.filter ?? 'all';
+  const counts = params.counts ?? {
+    all: params.orgs.length,
+    active: params.orgs.filter((o) => o.status === 'active').length,
+    suspended: params.orgs.filter((o) => o.status === 'suspended').length,
+    unused: params.orgs.filter((o) => o.apps.length === 0).length,
+  };
+  const filterHref = (nextFilter: string) => {
+    const qs = new URLSearchParams();
+    if (nextFilter !== 'all') qs.set('filter', nextFilter);
+    if (query) qs.set('q', query);
+    const s = qs.toString();
+    return `/admin/orgs${s ? `?${s}` : ''}`;
+  };
+  const filterPills = (
+    [
+      ['all', 'All', counts.all],
+      ['active', 'Active', counts.active],
+      ['suspended', 'Suspended', counts.suspended],
+      ['unused', 'No apps yet', counts.unused],
+    ] as const
+  )
+    .map(
+      ([key, label, count]) =>
+        `<a class="filter" href="${filterHref(key)}"${filter === key ? ' aria-current="true"' : ''}>${escapeHtml(label)} <span class="count">${String(count)}</span></a>`,
+    )
+    .join('');
   const waiting = params.setup.filter((i) => i.usedAt === null && i.expiresAt > params.now);
   const invite = canCreate
     ? `<details class="panel"${params.form || params.error ? ' open' : ''}>` +
@@ -853,9 +907,21 @@ export function adminOrgsPage(
     invite +
       '<section class="section section-first" aria-labelledby="orgs-heading">' +
       `<h2 id="orgs-heading">Customers <span class="count">${String(params.orgs.length)}</span></h2>` +
+      '<form method="get" action="/admin/orgs" class="search-bar" role="search">' +
+      (filter !== 'all'
+        ? `<input type="hidden" name="filter" value="${escapeHtml(filter)}">`
+        : '') +
+      '<label class="field"><span class="visually-hidden">Find by organization name, ID, or domain</span>' +
+      `<input name="q" type="search" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Find by name, ID, or domain" value="${escapeHtml(query)}"></label>` +
+      '<button class="button secondary" type="submit">Find</button>' +
+      (query || filter !== 'all'
+        ? '<a class="button secondary" href="/admin/orgs">Reset</a>'
+        : '') +
+      '</form>' +
+      `<nav class="filters" aria-label="Filter organizations">${filterPills}</nav>` +
       (params.orgs.length > 0
         ? `<ul class="admin-list">${params.orgs.map((o) => orgRow(o, params.role)).join('')}</ul>`
-        : '<p class="empty">No organizations yet. Invite the first one above.</p>') +
+        : `<p class="empty">${query || filter !== 'all' ? 'No organization matches this filter.' : 'No organizations yet. Invite the first one above.'}</p>`) +
       '</section>' +
       '<section class="section" aria-labelledby="setup-heading">' +
       `<h2 id="setup-heading">Setup invitations <span class="count">${String(waiting.length)} waiting</span></h2>` +
@@ -1369,10 +1435,20 @@ export function adminAppsPage(
           )
           .join('')}</ul>`;
 
+  const jumpNav =
+    '<nav class="filters" aria-label="Jump to section">' +
+    `<a class="filter" href="#verified-heading">Verified apps <span class="count">${String(params.trusted.length)}</span></a>` +
+    `<a class="filter" href="#registered-heading">Registered clients <span class="count">${String(params.registered.length)}</span></a>` +
+    `<a class="filter" href="#saml-idp-heading">SAML IdP <span class="count">${String((params.samlIdpApps ?? []).length)}</span></a>` +
+    `<a class="filter" href="#resource-servers-heading">Resource servers <span class="count">${String(servers.length)}</span></a>` +
+    '<a class="filter" href="#scope-policy-heading">Scope policy</a>' +
+    '</nav>';
+
   return adminPage(
     'apps',
-    'Apps',
-    '<section class="section" aria-labelledby="verified-heading">' +
+    'Clients & IdP',
+    jumpNav +
+      '<section class="section" aria-labelledby="verified-heading">' +
       '<h2 id="verified-heading">Verified apps</h2>' +
       '<p class="section-text">The consent page shows these as verified instead of “This app named itself”. Verify only apps whose publisher you have checked.</p>' +
       trusted +
@@ -1764,8 +1840,12 @@ export function adminServicesPage(
     params.dynamic.length === 0
       ? '<p class="empty">No dynamically registered services yet.</p>'
       : `<ul class="admin-list">${params.dynamic
-          .map(
-            (s) =>
+          .map((s) => {
+            const scopesText = Object.entries(s.scopes)
+              .map(([k, v]) => `${k} = ${v}`)
+              .join('\n');
+            const authzText = s.authz ? JSON.stringify(s.authz, null, 2) : '';
+            return (
               '<li class="admin-row"><div class="app-main">' +
               `<p class="app-name">${escapeHtml(s.name)} ${chip(s.enabled ? 'Enabled' : 'Disabled', s.enabled ? 'good' : 'alert')}` +
               (s.authz?.customers ? ` ${chip('Customer app', 'good')}` : '') +
@@ -1777,21 +1857,44 @@ export function adminServicesPage(
                 : '') +
               '</p>' +
               `<p class="app-meta">ID <code>${escapeHtml(s.id)}</code> · <code>${escapeHtml(s.resource)}</code></p>` +
-              `<p class="app-meta">Scopes: ${Object.keys(s.scopes)
-                .map((sc) => `<code>${escapeHtml(sc)}</code>`)
+              `<p class="app-meta">Scopes: ${Object.entries(s.scopes)
+                .map(
+                  ([sc, desc]) =>
+                    `<span class="scope-pill"><code>${escapeHtml(sc)}</code> <span class="muted">— ${escapeHtml(desc)}</span></span>`,
+                )
                 .join(' ')}</p>` +
               (s.deletionWebhookUrl
                 ? `<p class="app-meta">Deletion webhook: <code>${escapeHtml(s.deletionWebhookUrl)}</code></p>`
                 : '') +
+              '<details class="panel"><summary class="panel-summary"><span>Edit service</span></summary><div class="panel-body">' +
+              '<form method="post" action="/admin/services" class="stack-form">' +
+              '<input type="hidden" name="action" value="register">' +
+              `<input type="hidden" name="id" value="${escapeHtml(s.id)}">` +
+              `<label class="field"><span>Display name</span><input name="name" type="text" required maxlength="80" value="${escapeHtml(s.name)}" autocomplete="off"></label>` +
+              `<label class="field"><span>Canonical resource URL (https)</span><input name="resource" type="url" required value="${escapeHtml(s.resource)}" autocomplete="off"></label>` +
+              `<label class="field"><span>Scopes (one per line: <code>${escapeHtml(s.id)}:&lt;scope&gt; = Consent description</code>)</span>` +
+              `<textarea name="scopes" rows="3" required spellcheck="false">${escapeHtml(scopesText)}</textarea></label>` +
+              `<label class="field"><span>Deletion webhook URL (optional, https)</span><input name="deletion_webhook_url" type="url" value="${escapeHtml(s.deletionWebhookUrl ?? '')}" autocomplete="off"></label>` +
+              `<label class="confirm"><input type="checkbox" name="dpop" value="1"${s.dpop ? ' checked' : ''}><span>Require DPoP proof-of-possession</span></label>` +
+              `<label class="confirm"><input type="checkbox" name="organization_events" value="1"${s.organizationEvents ? ' checked' : ''}><span>Send organization deletion events</span></label>` +
+              '<label class="field"><span>Authz manifest JSON (optional)</span>' +
+              `<textarea name="authz_json" rows="6" spellcheck="false">${escapeHtml(authzText)}</textarea></label>` +
+              '<button class="button primary small" type="submit">Save changes</button></form></div></details>' +
               '</div><div class="row-actions">' +
               actionForm(
                 '/admin/services',
                 { action: s.enabled ? 'disable' : 'enable', id: s.id },
                 s.enabled ? 'Disable' : 'Enable',
               ) +
-              actionForm('/admin/services', { action: 'delete', id: s.id }, 'Delete', 'danger') +
-              '</div></li>',
-          )
+              '<details class="confirm-delete"><summary>Delete…</summary>' +
+              '<form method="post" action="/admin/services" class="stack-form">' +
+              '<input type="hidden" name="action" value="delete">' +
+              `<input type="hidden" name="id" value="${escapeHtml(s.id)}">` +
+              `<p class="section-text">Removes <strong>${escapeHtml(s.name)}</strong> (<code>${escapeHtml(s.id)}</code>) from the registry. Existing tokens will stop validating for this resource.</p>` +
+              '<button class="button danger small" type="submit">Delete service</button></form></details>' +
+              '</div></li>'
+            );
+          })
           .join('')}</ul>`;
 
   return adminPage(

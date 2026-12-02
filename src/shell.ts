@@ -164,8 +164,14 @@ export const ADMIN_NAV: {
     group: 'Platform',
     icon: 'key',
   },
-  { key: 'apps', label: 'Apps', href: '/admin/apps', group: 'Platform', icon: 'apps' },
-  { key: 'services', label: 'Services', href: '/admin/services', group: 'Platform', icon: 'apps' },
+  { key: 'apps', label: 'Clients & IdP', href: '/admin/apps', group: 'Platform', icon: 'apps' },
+  {
+    key: 'services',
+    label: 'Services',
+    href: '/admin/services',
+    group: 'Platform',
+    icon: 'sliders',
+  },
   { key: 'log', label: 'Security log', href: '/admin/log', group: 'Platform', icon: 'log' },
   { key: 'guide', label: 'Admin guide', href: '/admin/guide', group: 'Help', icon: 'book' },
 ];
@@ -188,6 +194,7 @@ export function guideHref(path: string): string {
       invitations: 'invitations',
       'sign-in': 'signin',
       apps: 'apps',
+      services: 'services',
       log: 'log',
     };
     return `/admin/guide#${map[key] ?? 'overview'}`;
