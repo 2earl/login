@@ -3,12 +3,15 @@ import { AUTHZ_SERVICES, authzOf } from '../services';
 import {
   check,
   effective,
+  explainCheck,
   subjectsWith,
+  type CheckExplanation,
   type Context,
   type Resource,
   type Subject,
 } from './engine';
 import { serviceOf } from './types';
+import { evaluateIamDecision, type IamEvaluation } from './iam';
 import { customersOf, enrol } from '../customers';
 import { audit } from '../audit';
 
@@ -176,6 +179,42 @@ export class Authorization extends WorkerEntrypoint<Env, AuthorizationProps> {
         }),
       })),
     );
+  }
+
+  /** Evaluates a decision and explains which RBAC roles or IAM policies allowed/denied it. */
+  async explain(query: CheckQuery): Promise<CheckExplanation> {
+    const action = this.ownAction(query.action);
+    const resource = resourceOf(query.resource);
+    const context = contextOf(query.context);
+    return explainCheck(this.env, {
+      subject: subjectOf(query.subject),
+      action,
+      orgId: orgOf(query.orgId),
+      ...(resource ? { resource } : {}),
+      ...(context ? { context } : {}),
+    });
+  }
+
+  /** Evaluates IAM policies & boundaries for any service action (including mcp / promptshare). */
+  async checkIam(query: CheckQuery): Promise<IamEvaluation> {
+    const caller = this.caller();
+    if (typeof query.action !== 'string' || !query.action.startsWith(`${caller}:`)) {
+      throw new BadQuery(`action must belong to ${caller}`);
+    }
+    const resource = resourceOf(query.resource);
+    const context = contextOf(query.context);
+    const key = resource ? `${resource.type}:${resource.id}` : '*';
+    return evaluateIamDecision(this.env.DB, {
+      subject: subjectOf(query.subject),
+      orgId: orgOf(query.orgId),
+      action: query.action,
+      resourceKey: key,
+      context: {
+        now: context?.now ?? Math.floor(Date.now() / 1000),
+        aal2At: context?.aal2At ?? null,
+        ip: context?.ip ?? null,
+      },
+    });
   }
 
   /**

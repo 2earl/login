@@ -8,7 +8,16 @@ import {
 } from './authz/reviews';
 import type { CredentialInput } from './machine-credentials';
 import { serviceAccountPage } from './service-account-pages';
-import { effective } from './authz/engine';
+import { effective, explainCheck } from './authz/engine';
+import {
+  attachIamPolicy,
+  createIamPolicy,
+  deleteIamPolicy,
+  detachIamPolicy,
+  listIamAttachments,
+  listIamPolicies,
+} from './authz/iam';
+import { orgIamPage, type IamPrincipalOption } from './iam-pages';
 import {
   closeRequest,
   createRequest,
@@ -36,7 +45,7 @@ import {
   listCustomRoles,
   revokeAssignment,
 } from './authz/store';
-import { serviceForResource, systemRole } from './services';
+import { AUTHZ_SERVICES, serviceForResource, systemRole } from './services';
 import { activeServicesOf, teamOf } from './customers';
 import {
   addCredential,
@@ -855,6 +864,219 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (Object.keys(raw).length === 0) return null;
     return parseCondition(raw) ?? false;
   }
+
+  async function showIam(
+    c: AppContext,
+    session: Session,
+    orgId: string,
+    extra: {
+      notice?: string;
+      error?: string;
+      simulation?: Parameters<typeof orgIamPage>[0]['simulation'];
+    } = {},
+    status: 200 | 400 | 409 = 200,
+  ) {
+    const found = await membership(c.env.DB, orgId, session.user.id);
+    if (!found || found.role !== 'owner') return c.html(notFoundPage(), 404);
+    const now = deps.now();
+    const [policies, attachments, membersRes, groups, serviceAccounts] = await Promise.all([
+      listIamPolicies(c.env.DB, orgId),
+      listIamAttachments(c.env.DB, orgId, now),
+      c.env.DB.prepare(
+        `SELECT u.id, u.primary_email, u.display_name FROM org_members m
+         JOIN users u ON u.id = m.user_id AND u.status = 'active'
+         WHERE m.org_id = ? ORDER BY u.primary_email`,
+      )
+        .bind(orgId)
+        .all<{ id: string; primary_email: string | null; display_name: string | null }>(),
+      listOrgGroups(c.env.DB, orgId),
+      listServiceAccounts(c.env.DB, orgId),
+    ]);
+    const principals: IamPrincipalOption[] = [
+      ...membersRes.results.map((m) => ({
+        value: `user:${m.id}`,
+        label: `User: ${m.display_name ?? m.primary_email ?? m.id}`,
+      })),
+      ...groups.map((g) => ({
+        value: `group:${g.id}`,
+        label: `Group: ${g.name}`,
+      })),
+      ...serviceAccounts.map((sa) => ({
+        value: `service_account:${sa.id}`,
+        label: `Service account: ${sa.name}`,
+      })),
+    ];
+    const actions = AUTHZ_SERVICES.flatMap((s) => Object.keys(s.authz.permissions));
+    return c.html(
+      orgIamPage({
+        org: found.org,
+        role: found.role,
+        policies,
+        attachments,
+        principals,
+        actions,
+        ...extra,
+      }),
+      status,
+    );
+  }
+
+  app.get('/orgs/:org/iam', async (c) => {
+    const session = c.get('session');
+    if (!session) return signIn(c);
+    return showIam(c, session, c.req.param('org'));
+  });
+
+  app.post('/orgs/:org/iam', async (c) => {
+    const ctx = await ownerChange(c);
+    if (ctx instanceof Response) return ctx;
+    const now = deps.now();
+    const redirect = changeCheck(ctx.session, now, `/orgs/${ctx.orgId}/iam`);
+    if (redirect) return c.redirect(redirect, 303);
+    const what = text(ctx.form, 'action');
+
+    if (what === 'create_policy') {
+      const effectRaw = text(ctx.form, 'effect');
+      const effect = effectRaw === 'deny' ? 'deny' : 'allow';
+      const actions = text(ctx.form, 'actions')
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const resources = text(ctx.form, 'resources')
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const requireAal2 = ctx.form.get('require_aal2') === '1';
+      const created = await createIamPolicy(c.env.DB, now, {
+        orgId: ctx.orgId,
+        name: text(ctx.form, 'name'),
+        effect,
+        actions,
+        resources,
+        condition: requireAal2 ? { aal2Within: 900 } : null,
+        createdBy: ctx.session.user.id,
+      });
+      if (!created.ok) {
+        return showIam(
+          c,
+          ctx.session,
+          ctx.orgId,
+          { error: 'Enter a policy name, actions, and resources.' },
+          created.reason === 'too_many' ? 409 : 400,
+        );
+      }
+      await record(c, ctx.session, 'iam.policy_created', {
+        org: ctx.orgId,
+        policy: created.policy.id,
+        effect,
+      });
+      return showIam(c, ctx.session, ctx.orgId, { notice: 'IAM policy created.' });
+    }
+
+    if (what === 'delete_policy') {
+      const policyId = text(ctx.form, 'policy_id');
+      if (!(await deleteIamPolicy(c.env.DB, ctx.orgId, policyId))) {
+        return showIam(c, ctx.session, ctx.orgId, { error: 'Policy not found.' }, 400);
+      }
+      await record(c, ctx.session, 'iam.policy_deleted', { org: ctx.orgId, policy: policyId });
+      return showIam(c, ctx.session, ctx.orgId, { notice: 'IAM policy deleted.' });
+    }
+
+    if (what === 'attach_policy') {
+      const policyId = text(ctx.form, 'policy_id');
+      const principalRaw = text(ctx.form, 'principal');
+      const colon = principalRaw.indexOf(':');
+      const pType = colon > 0 ? principalRaw.slice(0, colon) : '';
+      const pId = colon > 0 ? principalRaw.slice(colon + 1) : '';
+      if (pType !== 'user' && pType !== 'group' && pType !== 'service_account') {
+        return showIam(c, ctx.session, ctx.orgId, { error: 'Choose a valid principal.' }, 400);
+      }
+      const ttlRaw = text(ctx.form, 'ttl_minutes');
+      const ttlMin = ttlRaw ? Number(ttlRaw) : null;
+      const expiresAt =
+        ttlMin !== null && Number.isFinite(ttlMin) && ttlMin > 0
+          ? now + Math.round(ttlMin * 60)
+          : null;
+      const isBoundary = ctx.form.get('is_boundary') === '1';
+      const attached = await attachIamPolicy(c.env.DB, now, {
+        policyId,
+        orgId: ctx.orgId,
+        principalType: pType,
+        principalId: pId,
+        isBoundary,
+        expiresAt,
+        createdBy: ctx.session.user.id,
+      });
+      if (!attached.ok) {
+        return showIam(
+          c,
+          ctx.session,
+          ctx.orgId,
+          { error: 'Could not attach policy (check that a boundary is an Allow policy).' },
+          400,
+        );
+      }
+      await record(c, ctx.session, 'iam.policy_attached', {
+        org: ctx.orgId,
+        policy: policyId,
+        principal: principalRaw,
+        boundary: isBoundary,
+      });
+      return showIam(c, ctx.session, ctx.orgId, { notice: 'IAM policy attached.' });
+    }
+
+    if (what === 'detach_policy') {
+      const attachmentId = text(ctx.form, 'attachment_id');
+      if (!(await detachIamPolicy(c.env.DB, ctx.orgId, attachmentId))) {
+        return showIam(c, ctx.session, ctx.orgId, { error: 'Attachment not found.' }, 400);
+      }
+      await record(c, ctx.session, 'iam.policy_detached', {
+        org: ctx.orgId,
+        attachment: attachmentId,
+      });
+      return showIam(c, ctx.session, ctx.orgId, { notice: 'IAM policy detached.' });
+    }
+
+    if (what === 'simulate') {
+      const principalRaw = text(ctx.form, 'principal');
+      const colon = principalRaw.indexOf(':');
+      const pType = colon > 0 ? principalRaw.slice(0, colon) : '';
+      const pId = colon > 0 ? principalRaw.slice(colon + 1) : '';
+      const simAction = text(ctx.form, 'sim_action');
+      const rType = text(ctx.form, 'resource_type');
+      const rId = text(ctx.form, 'resource_id');
+      if ((pType !== 'user' && pType !== 'service_account') || !pId || !simAction) {
+        return showIam(
+          c,
+          ctx.session,
+          ctx.orgId,
+          { error: 'Select a user or service account and an action to simulate.' },
+          400,
+        );
+      }
+      try {
+        const result = await explainCheck(c.env, {
+          subject: { type: pType, id: pId },
+          action: simAction,
+          orgId: ctx.orgId,
+          ...(rType && rId ? { resource: { type: rType, id: rId } } : {}),
+          context: { now, aal2At: ctx.session.aal2At, ip: clientIp(c) },
+        });
+        return await showIam(c, ctx.session, ctx.orgId, {
+          simulation: {
+            action: simAction,
+            principal: principalRaw,
+            resource: rType && rId ? `${rType}:${rId}` : '*',
+            result,
+          },
+        });
+      } catch {
+        return showIam(c, ctx.session, ctx.orgId, { error: 'Unknown action.' }, 400);
+      }
+    }
+
+    return showIam(c, ctx.session, ctx.orgId, { error: 'Unknown action.' }, 400);
+  });
 
   app.get('/orgs/:org/access', async (c) => {
     const session = c.get('session');

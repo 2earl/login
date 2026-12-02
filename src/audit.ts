@@ -153,7 +153,11 @@ export type AuditEvent =
   | 'oidc.backchannel_logout_sent'
   | 'saml_idp.app_created'
   | 'saml_idp.app_deleted'
-  | 'saml_idp.sso_issued';
+  | 'saml_idp.sso_issued'
+  | 'iam.policy_created'
+  | 'iam.policy_deleted'
+  | 'iam.policy_attached'
+  | 'iam.policy_detached';
 
 export async function audit(
   db: D1Database,

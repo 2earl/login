@@ -70,7 +70,7 @@ export function flash(params: { notice?: string | undefined; error?: string | un
   );
 }
 
-export type OrgTab = 'members' | 'activity' | 'access' | 'directory' | 'settings';
+export type OrgTab = 'members' | 'activity' | 'access' | 'iam' | 'directory' | 'settings';
 
 /** The organization's name, your role, and its tabs: the same on each of its pages. */
 export function orgHeader(org: Organization, role: OrgRole, tab: OrgTab): string {
@@ -79,6 +79,7 @@ export function orgHeader(org: Organization, role: OrgRole, tab: OrgTab): string
     ['members', 'Members', base, true, 'users'],
     ['activity', 'Activity', `${base}/activity`, canSeeActivity(role), 'activity'],
     ['access', 'Roles in apps', `${base}/access`, true, 'lock'],
+    ['iam', 'IAM policies', `${base}/iam`, role === 'owner', 'lock'],
     ['directory', 'Domains & SSO', `${base}/directory`, role === 'owner', 'globe'],
     ['settings', 'Settings', `${base}/settings`, true, 'sliders'],
   ];
