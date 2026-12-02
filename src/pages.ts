@@ -38,6 +38,7 @@ export function escapeHtml(value: string): string {
 /** Legal links and the language switcher (DESIGN §4.31), under every page. */
 const legalLinks = () =>
   '<footer class="legal">' +
+  '<a href="https://2earl.com">How 2earl works</a>' +
   '<a href="https://2earl.com/privacy">Privacy</a>' +
   '<a href="https://2earl.com/terms">Terms</a>' +
   '<a href="https://2earl.com/imprint">Imprint</a>' +
@@ -317,13 +318,16 @@ export function signInPage(
   const invite = params.mode === 'invite';
   return page(
     reauth ? 'Confirm it’s you' : 'Sign in',
-    (reauth
-      ? '<h1>Confirm it’s you</h1>' +
-        '<p class="lede">Sign in again to continue. It keeps someone who finds your browser signed in from changing your account.</p>'
-      : '<h1>Sign in or create your account</h1>' +
-        '<p class="lede">One 2earl account for every 2earl service, and one place to decide which apps may act for you.</p>') +
+    '<div class="auth-card">' +
+      '<div class="auth-head">' +
+      `<div class="auth-icon">${icon('shield', 'icon')}</div>` +
+      (reauth
+        ? '<h1>Confirm it’s you</h1>' + '<p class="lede">Sign in again to continue.</p>'
+        : '<h1>Sign in</h1>') +
+      '</div>' +
+      '<div class="auth-body">' +
       (params.error && !showEmail
-        ? `<p class="warning" role="alert">${escapeHtml(params.error)}</p>`
+        ? `<p class="warning auth-alert" role="alert">${escapeHtml(params.error)}</p>`
         : '') +
       (none
         ? '<p class="warning" role="status">None of the ways you can sign in is available right now. Sign in with your organization below, or write to us through the contact form on 2earl.com.</p>'
@@ -334,18 +338,20 @@ export function signInPage(
       passkeyButton +
       (reauth
         ? ''
-        : `<p class="note"><a href="${escapeHtml(withReturn('/login/sso', returnTo))}">Sign in with your organization (SSO)</a></p>`) +
-      (reauth
-        ? ''
         : invite
           ? '<p class="note">Sign-up is by invitation for now. Use the Google account or the address you were invited with.</p>'
-          : '<p class="note">New here? The same buttons create your account. With email, there’s no password: we send you a code each time.</p>') +
+          : '') +
       (reauth
         ? ''
         : '<p class="fine">By continuing, you agree to the ' +
           '<a href="https://2earl.com/terms">Terms of service</a> and acknowledge the ' +
-          '<a href="https://2earl.com/privacy">Privacy policy</a>.</p>'),
-    { passkeyScript: passkey, hero: true },
+          '<a href="https://2earl.com/privacy">Privacy policy</a>.</p>') +
+      '</div>' +
+      (reauth
+        ? ''
+        : `<div class="auth-foot"><a href="${escapeHtml(withReturn('/login/sso', returnTo))}">Sign in with your organization (SSO)</a></div>`) +
+      '</div>',
+    { passkeyScript: passkey },
   );
 }
 

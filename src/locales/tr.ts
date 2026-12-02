@@ -3077,5 +3077,7 @@ export const tr: Catalog = {
     'Scope policy': 'Kapsam politikası',
     'Edit service': 'Hizmeti düzenle',
     'Delete service': 'Hizmeti sil',
+    'How 2earl works': '2earl nasıl çalışır?',
+    'Sign in again to continue.': 'Devam etmek için yeniden giriş yapın.',
   },
 };
