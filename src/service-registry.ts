@@ -5,7 +5,7 @@ import {
   type ServiceAuthz,
   type SystemRole,
 } from './authz/types';
-import { IDENTITY, SERVICES, type Service } from './services';
+import { ALL_SCOPES, IDENTITY, SERVICES, authzOf, serviceById, type Service } from './services';
 
 const SERVICE_ID = /^[a-z][a-z0-9_-]{1,30}$/;
 
@@ -170,13 +170,59 @@ export function validateAuthzManifest(serviceId: string, raw: unknown): ServiceA
     }
   }
 
+  const validDefaults = (rawDefaults: unknown): Record<string, string> | undefined => {
+    if (!rawDefaults || typeof rawDefaults !== 'object') return undefined;
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(rawDefaults as Record<string, unknown>)) {
+      if (typeof v === 'string' && Object.hasOwn(roles, v)) {
+        out[k] = v;
+      }
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  };
+
+  const orgDefaults = validDefaults(obj.orgDefaults);
+  const staffDefaults = validDefaults(obj.staffDefaults);
+  const teamDefaults = validDefaults(obj.teamDefaults);
+
+  let exclusive: readonly (readonly [string, string])[] | undefined;
+  if (Array.isArray(obj.exclusive)) {
+    const pairs: [string, string][] = [];
+    for (const item of obj.exclusive) {
+      if (
+        Array.isArray(item) &&
+        item.length === 2 &&
+        typeof item[0] === 'string' &&
+        typeof item[1] === 'string' &&
+        item[0] !== item[1] &&
+        Object.hasOwn(roles, item[0]) &&
+        Object.hasOwn(roles, item[1])
+      ) {
+        pairs.push([item[0], item[1]]);
+      }
+    }
+    if (pairs.length > 0) exclusive = pairs;
+  }
+
+  let resourceTypes: readonly string[] | undefined;
+  if (Array.isArray(obj.resourceTypes)) {
+    const types = [
+      ...new Set(
+        obj.resourceTypes.filter((t): t is string => typeof t === 'string' && t.trim().length > 0),
+      ),
+    ];
+    if (types.length > 0) resourceTypes = types;
+  }
+
   return {
     permissions,
     roles,
     scopeGrants,
-    ...(obj.orgDefaults ? { orgDefaults: obj.orgDefaults } : {}),
-    ...(obj.staffDefaults ? { staffDefaults: obj.staffDefaults } : {}),
-    ...(obj.teamDefaults ? { teamDefaults: obj.teamDefaults } : {}),
+    ...(orgDefaults ? { orgDefaults } : {}),
+    ...(staffDefaults ? { staffDefaults } : {}),
+    ...(teamDefaults ? { teamDefaults } : {}),
+    ...(exclusive ? { exclusive } : {}),
+    ...(resourceTypes ? { resourceTypes } : {}),
     ...(obj.supportRole && Object.hasOwn(roles, obj.supportRole)
       ? { supportRole: obj.supportRole }
       : {}),
@@ -460,4 +506,55 @@ export async function resolveDeletionWebhook(
 ): Promise<string | null> {
   const rec = await getDynamicService(db, serviceId);
   return rec?.enabled ? rec.deletionWebhookUrl : null;
+}
+
+export async function resolveAllScopes(env: Env): Promise<Record<string, string>> {
+  const out: Record<string, string> = { ...ALL_SCOPES };
+  const all = await resolveAllServices(env);
+  for (const s of all) {
+    Object.assign(out, s.scopes);
+  }
+  return out;
+}
+
+export async function resolveServiceNames(env: Env): Promise<Record<string, string>> {
+  const out: Record<string, string> = { [IDENTITY.id]: IDENTITY.name };
+  const all = await resolveAllServices(env);
+  for (const s of all) {
+    out[s.id] = s.name;
+  }
+  return out;
+}
+
+export async function resolveAuthzOfDb(
+  db: D1Database,
+  serviceId: string,
+): Promise<ServiceAuthz | undefined> {
+  const staticAuthz = authzOf(serviceId);
+  if (staticAuthz) return staticAuthz;
+  const rec = await getDynamicService(db, serviceId);
+  return rec?.enabled ? (rec.authz ?? undefined) : undefined;
+}
+
+export async function resolveSystemRoleDb(
+  db: D1Database,
+  roleId: string,
+): Promise<SystemRole | undefined> {
+  const service = roleId.slice(0, Math.max(0, roleId.indexOf(':')));
+  return (await resolveAuthzOfDb(db, service))?.roles[roleId];
+}
+
+export async function resolveServiceNameDb(db: D1Database, serviceId: string): Promise<string> {
+  if (serviceId === IDENTITY.id) return IDENTITY.name;
+  const builtin = serviceById(serviceId);
+  if (builtin) return builtin.name;
+  const rec = await getDynamicService(db, serviceId);
+  return rec ? rec.name : serviceId;
+}
+
+export async function resolveIsCustomerServiceDb(
+  db: D1Database,
+  serviceId: string,
+): Promise<boolean> {
+  return (await resolveAuthzOfDb(db, serviceId))?.customers === true;
 }

@@ -1,6 +1,5 @@
 import { audit } from './audit';
-import { resolveDeletionWebhook, resolveService } from './service-registry';
-import { serviceById } from './services';
+import { resolveDeletionWebhook, resolveService, resolveServiceNameDb } from './service-registry';
 
 /**
  * Delivers account-deletion notices to the services in src/services.ts (DESIGN §4.8). Each
@@ -183,12 +182,14 @@ export async function pendingNotices(db: D1Database): Promise<PendingNotices[]> 
       attempts: number;
       last_error: string | null;
     }>();
-  return results.map((row) => ({
-    service: row.service,
-    name: serviceById(row.service)?.name ?? row.service,
-    count: row.count,
-    oldest: row.oldest,
-    attempts: row.attempts,
-    lastError: row.last_error,
-  }));
+  return Promise.all(
+    results.map(async (row) => ({
+      service: row.service,
+      name: await resolveServiceNameDb(db, row.service),
+      count: row.count,
+      oldest: row.oldest,
+      attempts: row.attempts,
+      lastError: row.last_error,
+    })),
+  );
 }

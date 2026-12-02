@@ -1,5 +1,5 @@
 import { randomToken } from '../crypto';
-import { authzOf, systemRole } from '../services';
+import { resolveAuthzOfDb, resolveSystemRoleDb } from '../service-registry';
 import { customRole } from './store';
 import { CUSTOM_ROLE_PATTERN, serviceOf } from './types';
 
@@ -65,10 +65,10 @@ const toRequest = (r: Row): AccessRequest => ({
 /** The service of a role that can be asked for in an organization, or null. */
 async function askable(db: D1Database, orgId: string, role: string): Promise<string | null> {
   if (CUSTOM_ROLE_PATTERN.test(role)) return (await customRole(db, orgId, role))?.service ?? null;
-  const system = systemRole(role);
+  const system = await resolveSystemRoleDb(db, role);
   if (system?.assignable !== 'org' || system.privileged) return null;
   const service = serviceOf(role);
-  return service !== 'login' && authzOf(service) ? service : null;
+  return service !== 'login' && (await resolveAuthzOfDb(db, service)) ? service : null;
 }
 
 export type RequestResult =
@@ -201,7 +201,9 @@ export async function grantSupport(
   | { ok: true; id: string }
   | { ok: false; reason: 'unknown_service' | 'invalid_hours' | 'invalid_reason' }
 > {
-  if (!authzOf(input.service)?.supportRole) return { ok: false, reason: 'unknown_service' };
+  if (!(await resolveAuthzOfDb(db, input.service))?.supportRole) {
+    return { ok: false, reason: 'unknown_service' };
+  }
   if (!Number.isInteger(input.hours) || input.hours < 1 || input.hours > MAX_SUPPORT_HOURS) {
     return { ok: false, reason: 'invalid_hours' };
   }

@@ -1322,6 +1322,9 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           reason: a.reason,
         })),
         people: [...label].map(([id, l]) => ({ id, label: l })),
+        permissionLabels: Object.fromEntries(
+          assignable.flatMap((s) => Object.entries(s.authz.permissions)),
+        ),
       },
       ...(form ? { form } : {}),
       ...view,
