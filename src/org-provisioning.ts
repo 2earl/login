@@ -40,7 +40,7 @@ export type SelfServiceEnrolment =
  * 2026-11-28: KYC customers register themselves and choose a plan). login's own `/orgs/new`
  * stays closed; the service decides who may sign up and records why.
  */
-export const SELF_SERVICE = ['kyc'] as const;
+export const SELF_SERVICE = ['kyc', 'hr'] as const;
 /** At most this many self-service organizations per account in a day. */
 export const SELF_SERVICE_PER_DAY = 3;
 

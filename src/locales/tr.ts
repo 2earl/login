@@ -2192,6 +2192,35 @@ export const tr: Catalog = {
     'KYC sensitive-documents reviewer': 'KYC hassas belge inceleyicisi',
     'KYC back-office lead': 'KYC arka ofis sorumlusu',
     'KYC support': 'KYC destek',
+    'View job openings': 'Açık pozisyonları görüntüleme',
+    'Create, edit, publish, and close job openings':
+      'Açık pozisyon oluşturma, düzenleme, yayınlama ve kapatma',
+    'View candidate applications and structured feedback':
+      'Aday başvurularını ve yapılandırılmış geri bildirimleri görüntüleme',
+    'Move candidate pipeline stages and record feedback':
+      'Aday aşamalarını güncelleme ve geri bildirim kaydetme',
+    'View people directory and onboarding status':
+      'Ekip rehberini ve işe alım hazırlık durumunu görüntüleme',
+    'Create and update people profiles, SCIM groups, and onboarding':
+      'Kişi profillerini, SCIM gruplarını ve işe alım görevlerini yönetme',
+    'View leave policies, balances, and requests':
+      'İzin politikalarını, bakiyeleri ve talepleri görüntüleme',
+    'Submit and cancel leave requests': 'İzin talebi oluşturma ve iptal etme',
+    'Approve or reject leave requests and manage policies':
+      'İzin taleplerini onaylama/reddetme ve politikaları yönetme',
+    'Read immutable organization audit logs': 'Değişmez kurum denetim kayıtlarını okuma',
+    'Manage organization HR settings, SSO/SCIM, and data retention':
+      'Kurum İK ayarlarını, SSO/SCIM ve veri saklama sürelerini yönetme',
+    'Enrol and manage HR tenant organizations (platform)':
+      'İK müşteri kurumlarını kaydetme ve yönetme (platform)',
+    'Inspect tenant status for platform support': 'Platform desteği için kurum durumunu inceleme',
+    '2earl HR': '2earl İK',
+    'HR Organization Owner': 'İK Kurum Sahibi',
+    'People and Compliance Admin': 'İnsan ve Uyum Yöneticisi',
+    Recruiter: 'İşe Alım Uzmanı',
+    'Hiring Manager': 'İşe Alım Yöneticisi',
+    'HR Viewer': 'İK Görüntüleyici',
+    '2earl HR Support': '2earl İK Destek',
     'Partner admin': 'İş ortağı yöneticisi',
     'Case manager': 'Dosya sorumlusu',
     Viewer: 'Görüntüleyen',
