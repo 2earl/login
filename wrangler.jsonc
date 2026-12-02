@@ -45,6 +45,8 @@
     "EMANET_MERKEZ_RESOURCE": "https://merkez.emanet.dev",
     // 2earl KYC (2earl/kyc): console and customer API (src/services.ts).
     "KYC_RESOURCE": "https://kyc.2earl.com",
+    // 2earl HR (2earl/hr): recruiting, people directory, and leave management (src/services.ts).
+    "HR_RESOURCE": "https://hr.2earl.com",
     // Second factor (DESIGN §4.7). "true" makes every user enrol before using the account.
     // Users who enrolled are challenged either way, and /admin always requires it.
     "MFA_REQUIRED": "false",
@@ -78,6 +80,7 @@
     { "binding": "PROMPTSHARE_EVENTS", "service": "promptshare", "entrypoint": "AccountEvents" },
     { "binding": "EMANET_EVENTS", "service": "emanet-core", "entrypoint": "AccountEvents" },
     { "binding": "KYC_EVENTS", "service": "kyc", "entrypoint": "AccountEvents" },
+    { "binding": "HR_EVENTS", "service": "hr", "entrypoint": "AccountEvents" },
   ],
 
   // Sign-in codes and security notices (src/mail.ts), from noreply@2earl.com only. Sending to

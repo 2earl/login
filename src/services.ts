@@ -260,6 +260,125 @@ const KYC_AUTHZ: ServiceAuthz = {
   },
 };
 
+/** 2earl HR's permissions and system roles (2earl/hr). */
+const HR_AUTHZ: ServiceAuthz = {
+  permissions: {
+    'hr:jobs.read': 'View job openings',
+    'hr:jobs.write': 'Create, edit, publish, and close job openings',
+    'hr:candidates.read': 'View candidate applications and structured feedback',
+    'hr:candidates.write': 'Move candidate pipeline stages and record feedback',
+    'hr:people.read': 'View people directory and onboarding status',
+    'hr:people.write': 'Create and update people profiles, SCIM groups, and onboarding',
+    'hr:leave.read': 'View leave policies, balances, and requests',
+    'hr:leave.write': 'Submit and cancel leave requests',
+    'hr:leave.approve': 'Approve or reject leave requests and manage policies',
+    'hr:audit.read': 'Read immutable organization audit logs',
+    'hr:org.admin': 'Manage organization HR settings, SSO/SCIM, and data retention',
+    'hr:tenants.manage': 'Enrol and manage HR tenant organizations (platform)',
+    'hr:support.read': 'Inspect tenant status for platform support',
+  },
+  roles: {
+    'hr:org_owner': {
+      name: 'HR Organization Owner',
+      assignable: 'org',
+      privileged: true,
+      permissions: [
+        'hr:jobs.read',
+        'hr:jobs.write',
+        'hr:candidates.read',
+        'hr:candidates.write',
+        'hr:people.read',
+        'hr:people.write',
+        'hr:leave.read',
+        'hr:leave.write',
+        'hr:leave.approve',
+        'hr:audit.read',
+        'hr:org.admin',
+      ],
+    },
+    'hr:people_admin': {
+      name: 'People and Compliance Admin',
+      assignable: 'org',
+      privileged: true,
+      permissions: [
+        'hr:jobs.read',
+        'hr:people.read',
+        'hr:people.write',
+        'hr:leave.read',
+        'hr:leave.write',
+        'hr:leave.approve',
+        'hr:audit.read',
+        'hr:org.admin',
+      ],
+    },
+    'hr:recruiter': {
+      name: 'Recruiter',
+      assignable: 'org',
+      permissions: [
+        'hr:jobs.read',
+        'hr:jobs.write',
+        'hr:candidates.read',
+        'hr:candidates.write',
+        'hr:people.read',
+      ],
+    },
+    'hr:hiring_manager': {
+      name: 'Hiring Manager',
+      assignable: 'org',
+      permissions: [
+        'hr:jobs.read',
+        'hr:candidates.read',
+        'hr:candidates.write',
+        'hr:people.read',
+        'hr:leave.read',
+        'hr:leave.approve',
+      ],
+    },
+    'hr:viewer': {
+      name: 'HR Viewer',
+      assignable: 'org',
+      permissions: ['hr:jobs.read', 'hr:people.read', 'hr:leave.read', 'hr:leave.write'],
+    },
+    'hr:support': {
+      name: '2earl HR Support',
+      assignable: 'platform',
+      privileged: true,
+      permissions: ['hr:tenants.manage', 'hr:support.read', 'hr:audit.read'],
+    },
+  },
+  orgDefaults: {
+    owner: 'hr:org_owner',
+    admin: 'hr:people_admin',
+    auditor: 'hr:viewer',
+    member: 'hr:viewer',
+  },
+  staffDefaults: {
+    owner: 'hr:support',
+    admin: 'hr:support',
+    support: 'hr:support',
+  },
+  supportRole: 'hr:viewer',
+  customers: true,
+  enrolPermission: 'hr:tenants.manage',
+  enrolOnInvite: true,
+  scopeGrants: {
+    'hr:console': '*',
+    'hr:jobs.read': ['hr:jobs.read'],
+    'hr:jobs.write': ['hr:jobs.read', 'hr:jobs.write'],
+    'hr:candidates.read': ['hr:candidates.read'],
+    'hr:candidates.write': ['hr:candidates.read', 'hr:candidates.write'],
+    'hr:people.read': ['hr:people.read', 'hr:leave.read'],
+    'hr:people.write': [
+      'hr:people.read',
+      'hr:people.write',
+      'hr:leave.read',
+      'hr:leave.write',
+      'hr:leave.approve',
+    ],
+    'hr:org.admin': ['hr:org.admin', 'hr:audit.read', 'hr:leave.approve'],
+  },
+};
+
 export const SERVICES: readonly Service[] = [
   {
     id: 'mcp',
@@ -459,6 +578,27 @@ export const SERVICES: readonly Service[] = [
     // until now in KYC's own tenant_members and staff_members (2earl/kyc docs/ADMIN.md §4),
     // live here. Nothing changes for KYC until it asks login (2earl/kyc, next).
     authz: KYC_AUTHZ,
+  },
+  {
+    id: 'hr',
+    name: '2earl HR',
+    resource: (env) => env.HR_RESOURCE,
+    scopes: {
+      'hr:console': 'Sign in to 2earl HR',
+      'hr:jobs.read': 'Read job openings',
+      'hr:jobs.write': 'Create, update, and publish job openings',
+      'hr:candidates.read': 'Read candidate applications and interview feedback',
+      'hr:candidates.write': 'Manage candidate pipeline stages and submit feedback',
+      'hr:people.read': 'Read employee and contractor directory',
+      'hr:people.write': 'Manage employee profiles, onboarding, and leave',
+      'hr:org.admin': 'Manage organization HR settings, SSO/SCIM, and compliance',
+    },
+    deletionBinding: 'HR_EVENTS',
+    organizationEvents: true,
+    firstPartyClients: {
+      'hr:console': (env) => [`${env.HR_RESOURCE}/auth/client.json`],
+    },
+    authz: HR_AUTHZ,
   },
 ];
 

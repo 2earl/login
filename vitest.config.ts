@@ -55,6 +55,7 @@ export default defineConfig(async () => {
             standIn('promptshare', 'Prompt share'),
             standIn('emanet-core', 'Emanet'),
             standIn('kyc', '2earl KYC'),
+            standIn('hr', '2earl HR'),
           ],
         },
       }),
