@@ -24,7 +24,7 @@ import { DPOP_ALGS } from './dpop';
 import { DEVICE_GRANT } from './device';
 import { signedOutPage, signOutPage } from './pages';
 import { deleteSession } from './sessions';
-import { ALL_SCOPES } from './services';
+import { resolveAllScopes } from './service-registry';
 import { dispatchBackchannelLogout, sessionSid } from './backchannel-logout';
 
 /**
@@ -182,7 +182,7 @@ export function registerOidcRoutes(app: Hono<AppEnv>, deps: Deps): void {
         end_session_endpoint: `${c.env.ISSUER}/oidc/logout`,
         backchannel_logout_supported: true,
         backchannel_logout_session_supported: true,
-        scopes_supported: Object.keys(ALL_SCOPES),
+        scopes_supported: Object.keys(await resolveAllScopes(c.env)),
         response_types_supported: ['code'],
         response_modes_supported: ['query'],
         subject_types_supported: ['pairwise'],

@@ -3,9 +3,14 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { enrol } from '../src/customers';
 import { effective } from '../src/authz/engine';
 import { attachIamPolicy, createIamPolicy } from '../src/authz/iam';
+import { assignRole, createCustomRole } from '../src/authz/store';
+import { createRequest, grantSupport } from '../src/authz/requests';
+import { explain } from '../src/authz/reviews';
+import { pendingNotices } from '../src/deletion-notices';
 import { createServiceAccount, orgServiceAccountResources } from '../src/service-accounts';
 import {
   resolveAllResources,
+  resolveAllScopes,
   resolveCustomerServices,
   resolveService,
   resolveServiceForResource,
@@ -188,5 +193,105 @@ describe('organization service accounts & IAM effective()', () => {
     });
     expect(afterDeny.permissions.has('kyc:data.delete')).toBe(false);
     expect(afterDeny.permissions.has('kyc:sessions.read')).toBe(true);
+  });
+
+  it('supports custom roles, assignments, access requests, support grants, explain, scopes, and deletion notices for dynamic services', async () => {
+    await signIn(app, google);
+    const userRow = await env.DB.prepare('SELECT id FROM users LIMIT 1').first<{ id: string }>();
+    const userId = userRow?.id ?? '';
+    const orgId = await createOrganization(env.DB, NOW, userId, 'Dynamic Authz Org');
+    expect(orgId).toMatch(/^org_/);
+    if (!orgId) return;
+
+    const reg = await upsertDynamicService(
+      env.DB,
+      NOW,
+      {
+        id: 'vault',
+        name: '2earl Vault',
+        resource: 'https://vault.2earl.com',
+        scopes: { 'vault:secrets.read': 'Read organization secrets' },
+        authz: {
+          customers: true,
+          supportRole: 'vault:support',
+          resourceTypes: ['vault'],
+          permissions: {
+            'vault:secrets.read': 'Read secrets',
+            'vault:secrets.write': 'Write secrets',
+          },
+          roles: {
+            'vault:reader': {
+              name: 'Secret reader',
+              assignable: 'org',
+              permissions: ['vault:secrets.read'],
+            },
+            'vault:writer': {
+              name: 'Secret writer',
+              assignable: 'org',
+              permissions: ['vault:secrets.read', 'vault:secrets.write'],
+            },
+            'vault:support': {
+              name: 'Vault support',
+              assignable: 'platform',
+              permissions: ['vault:secrets.read'],
+            },
+          },
+          orgDefaults: { owner: 'vault:writer' },
+          scopeGrants: { 'vault:secrets.read': ['vault:secrets.read'] },
+        },
+      },
+      userId,
+    );
+    expect(reg.ok).toBe(true);
+
+    const allScopes = await resolveAllScopes(env);
+    expect(allScopes['vault:secrets.read']).toBe('Read organization secrets');
+
+    const custom = await createCustomRole(env.DB, NOW, {
+      orgId,
+      service: 'vault',
+      name: 'Auditor Vault',
+      permissions: ['vault:secrets.read'],
+      createdBy: userId,
+    });
+    expect(custom.ok).toBe(true);
+
+    const assigned = await assignRole(env, NOW, {
+      orgId,
+      principal: { kind: 'user', id: userId },
+      role: 'vault:reader',
+      resource: { type: 'vault', id: 'prod' },
+      grantedBy: userId,
+    });
+    expect(assigned.ok).toBe(true);
+
+    const req = await createRequest(env.DB, NOW, {
+      orgId,
+      requester: userId,
+      role: 'vault:reader',
+      hours: 4,
+      reason: 'Need temporary vault access for deploy',
+    });
+    expect(req.ok).toBe(true);
+
+    const sup = await grantSupport(env.DB, NOW, {
+      orgId,
+      service: 'vault',
+      hours: 2,
+      reason: 'Investigating secret rotation issue',
+      grantedBy: userId,
+    });
+    expect(sup.ok).toBe(true);
+
+    const sources = await explain(env.DB, NOW, { orgId, userId, service: 'vault' });
+    expect(sources.some((s) => s.kind === 'default' && s.role === 'vault:writer')).toBe(true);
+
+    await env.DB.prepare(
+      'INSERT INTO deletion_notices (service, user_id, created_at) VALUES (?, ?, ?)',
+    )
+      .bind('vault', 'usr_deleted_1', NOW)
+      .run();
+    const notices = await pendingNotices(env.DB);
+    expect(notices.find((n) => n.service === 'vault')?.name).toBe('2earl Vault');
   });
 });

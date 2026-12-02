@@ -8,7 +8,7 @@ import {
   listServiceAccounts,
   removeCredential,
   serviceAccount,
-  serviceAccountScopes,
+  resolveServiceAccountScopes,
   serviceAccountView,
   updateServiceAccount,
   type ServiceAccountView,
@@ -119,7 +119,7 @@ export class ServiceAccounts extends WorkerEntrypoint<Env, { service?: string }>
       accounts: (await listServiceAccounts(this.env.DB, q.orgId)).filter(
         (a) => a.resource === resource,
       ),
-      scopes: serviceAccountScopes(this.env, resource),
+      scopes: await resolveServiceAccountScopes(this.env, resource),
     };
   }
 

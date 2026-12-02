@@ -1,7 +1,7 @@
 import { randomToken } from '../crypto';
 import { orgName } from '../orgs';
 import { staffRoleOf } from '../staff';
-import { authzOf, systemRole } from '../services';
+import { resolveAuthzOfDb, resolveSystemRoleDb } from '../service-registry';
 import { parseCondition, type Condition } from './conditions';
 import { effective, resourceKey } from './engine';
 import { NEVER_ASSIGNABLE } from './login-manifest';
@@ -44,8 +44,12 @@ export type RoleResult =
     };
 
 /** The permissions a custom role may hold: the service's own, never the ones that make owners. */
-function validPermissions(service: string, permissions: readonly string[]): string[] | null {
-  const manifest = authzOf(service);
+async function validPermissions(
+  db: D1Database,
+  service: string,
+  permissions: readonly string[],
+): Promise<string[] | null> {
+  const manifest = await resolveAuthzOfDb(db, service);
   if (!manifest) return null;
   const unique = [...new Set(permissions)].sort();
   if (unique.length === 0 || unique.length > MAX_ROLE_PERMISSIONS) return null;
@@ -76,10 +80,10 @@ export async function createCustomRole(
     createdBy: string;
   },
 ): Promise<RoleResult> {
-  if (!authzOf(input.service)) return { ok: false, reason: 'unknown_service' };
+  if (!(await resolveAuthzOfDb(db, input.service))) return { ok: false, reason: 'unknown_service' };
   const name = orgName(input.name);
   if (!name) return { ok: false, reason: 'invalid_name' };
-  const permissions = validPermissions(input.service, input.permissions);
+  const permissions = await validPermissions(db, input.service, input.permissions);
   if (!permissions) return { ok: false, reason: 'invalid_permissions' };
   const id = `rol_${randomToken(12)}`;
   const description = cleanDescription(input.description);
@@ -150,7 +154,7 @@ export async function updateCustomRole(
   if (!current) return { ok: false, reason: 'not_found' };
   const name = orgName(input.name);
   if (!name) return { ok: false, reason: 'invalid_name' };
-  const permissions = validPermissions(current.service, input.permissions);
+  const permissions = await validPermissions(db, current.service, input.permissions);
   if (!permissions) return { ok: false, reason: 'invalid_permissions' };
   const clash = await db
     .prepare(
@@ -321,7 +325,7 @@ async function roleInfo(
       ? { service: custom.service, permissions: custom.permissions, assignable: 'org' }
       : null;
   }
-  const system = systemRole(role);
+  const system = await resolveSystemRoleDb(db, role);
   return system ? { service: serviceOf(role), ...system } : null;
 }
 
@@ -333,7 +337,7 @@ async function rolesHeld(
   orgId: string | null,
   userId: string,
 ): Promise<Set<string>> {
-  const manifest = authzOf(service);
+  const manifest = await resolveAuthzOfDb(db, service);
   const held = new Set<string>();
   if (orgId !== null) {
     const member = await db
@@ -396,7 +400,7 @@ export async function assignRole(
   let resource = '';
   if (input.resource) {
     const key = resourceKey(input.resource);
-    const types = authzOf(info.service)?.resourceTypes ?? [];
+    const types = (await resolveAuthzOfDb(db, info.service))?.resourceTypes ?? [];
     if (orgId === null || team !== null || !key || !types.includes(input.resource.type)) {
       return { ok: false, reason: 'invalid_resource' };
     }
@@ -417,7 +421,7 @@ export async function assignRole(
     } else if (!(await staffRoleOf(env, principal.id))) {
       return { ok: false, reason: 'unknown_principal' };
     }
-    const exclusive = authzOf(info.service)?.exclusive ?? [];
+    const exclusive = (await resolveAuthzOfDb(db, info.service))?.exclusive ?? [];
     if (exclusive.length > 0) {
       const held =
         team !== null

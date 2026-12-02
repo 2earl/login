@@ -61,7 +61,7 @@ import { registerOidcRoutes, withIdToken } from './oidc-routes';
 import { registerIntrospection } from './introspection';
 import { DEVICE_GRANT, deviceTokenResponse, registerDeviceRoutes } from './device';
 import { resolveScopeLabel, resolveServiceForResource } from './service-registry';
-import { ALL_SCOPES, scopesFor, type Service } from './services';
+import { scopesFor, type Service } from './services';
 import {
   MESSAGES,
   accountDeletedPage,
@@ -754,7 +754,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
         email: session.user.primaryEmail,
         name: session.user.displayName,
         memberSince: session.user.createdAt,
-        apps: await connectedApps(oauth, session.user.id),
+        apps: await connectedApps(oauth, session.user.id, c.env),
         factors: await listFactors(c.env.DB, session.user.id),
         isOwner: await isOwnerUser(c.env, session.user.id),
         methods: await listIdentities(c.env, session.user.id),
@@ -783,7 +783,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     const oauth = (await resolveAuthorizationServer(c.env)).getOAuthApi(c.env);
     return c.html(
       appsPage({
-        apps: await connectedApps(oauth, session.user.id),
+        apps: await connectedApps(oauth, session.user.id, c.env),
         notice: c.req.query('disconnected') === '1' ? 'App disconnected.' : null,
       }),
     );
@@ -1285,10 +1285,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     }
     const scope = form
       .getAll('scope')
-      .filter(
-        (s): s is string =>
-          typeof s === 'string' && Object.hasOwn(ALL_SCOPES, s) && offered.includes(s),
-      );
+      .filter((s): s is string => typeof s === 'string' && offered.includes(s));
     // Signing in is what an OpenID Connect app asked for: `openid` can't be left out, only the
     // name and address can.
     if (offered.includes('openid') && scope.length > 0 && !scope.includes('openid')) {

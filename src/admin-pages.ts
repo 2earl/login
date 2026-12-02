@@ -1074,13 +1074,16 @@ export interface PlatformRoleView {
   }[];
   /** Staff who can be given one: the owner and everyone on staff. */
   people: { id: string; label: string }[];
+  permissionLabels?: Record<string, string>;
 }
 
 /** Platform roles in 2earl's apps for staff (DESIGN §4.32, phase 13b). */
 function platformRolesSection(view: PlatformRoleView | undefined): string {
   if (!view || view.roles.length === 0) return '';
   const permissionLabel = (permission: string) =>
-    authzOf(permission.slice(0, permission.indexOf(':')))?.permissions[permission] ?? permission;
+    view.permissionLabels?.[permission] ??
+    authzOf(permission.slice(0, permission.indexOf(':')))?.permissions[permission] ??
+    permission;
   const held = view.held.length
     ? `<ul class="admin-list">${view.held
         .map(
@@ -1767,6 +1770,11 @@ export function adminServicesPage(
               `<p class="app-name">${escapeHtml(s.name)} ${chip(s.enabled ? 'Enabled' : 'Disabled', s.enabled ? 'good' : 'alert')}` +
               (s.authz?.customers ? ` ${chip('Customer app', 'good')}` : '') +
               (s.authz ? ` ${chip('RBAC/IAM', 'muted')}` : '') +
+              (s.dpop ? ` ${chip('DPoP', 'muted')}` : '') +
+              (s.organizationEvents ? ` ${chip('Org events', 'muted')}` : '') +
+              (s.endpoints.length > 0
+                ? ` ${chip(`${String(s.endpoints.length)} endpoint${s.endpoints.length === 1 ? '' : 's'}`, 'muted')}`
+                : '') +
               '</p>' +
               `<p class="app-meta">ID <code>${escapeHtml(s.id)}</code> · <code>${escapeHtml(s.resource)}</code></p>` +
               `<p class="app-meta">Scopes: ${Object.keys(s.scopes)

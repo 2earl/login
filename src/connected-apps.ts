@@ -1,9 +1,14 @@
 import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import type { ConnectedApp } from './pages';
+import { resolveScopeLabel } from './service-registry';
 import { scopeLabel } from './services';
 
 /** The apps an account allowed to act for it, with their names and what they may do. */
-export async function connectedApps(oauth: OAuthHelpers, userId: string): Promise<ConnectedApp[]> {
+export async function connectedApps(
+  oauth: OAuthHelpers,
+  userId: string,
+  env?: Env,
+): Promise<ConnectedApp[]> {
   const { items } = await oauth.listUserGrants(userId);
   return Promise.all(
     items
@@ -24,11 +29,14 @@ export async function connectedApps(oauth: OAuthHelpers, userId: string): Promis
             domain = null;
           }
         }
+        const scopes = env
+          ? await Promise.all(grant.scope.map((s) => resolveScopeLabel(env, s)))
+          : grant.scope.map(scopeLabel);
         return {
           grantId: grant.id,
           name,
           domain,
-          scopes: grant.scope.map(scopeLabel),
+          scopes,
           allowedAt: grant.createdAt,
         };
       }),

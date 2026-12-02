@@ -128,6 +128,10 @@ export function serviceAccountResources(env: Env): string[] {
   return allResources(env).filter((r) => serviceAccountScopes(env, r).length > 0);
 }
 
+export async function resolveServiceAccountScopes(env: Env, resource: string): Promise<string[]> {
+  return serviceAccountScopesFor(await resolveServiceForResource(env, resource));
+}
+
 /**
  * Resources a specific organization may create service accounts or STS policies for:
  * customer-enrolled apps (`authz.customers`) are shown ONLY when the org is an active customer

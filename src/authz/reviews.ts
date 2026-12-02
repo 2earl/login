@@ -1,5 +1,6 @@
 import { randomToken } from '../crypto';
-import { authzOf, systemRole } from '../services';
+import { resolveAuthzOfDb } from '../service-registry';
+import { systemRole } from '../services';
 import { conditionHolds, describeCondition, parseCondition } from './conditions';
 import { listAssignments, revokeAssignment } from './store';
 import { CUSTOM_ROLE_PATTERN } from './types';
@@ -189,7 +190,7 @@ export async function explain(
   now: number,
   input: { orgId: string; userId: string; service: string },
 ): Promise<Source[]> {
-  const manifest = authzOf(input.service);
+  const manifest = await resolveAuthzOfDb(db, input.service);
   if (!manifest) return [];
   const out: Source[] = [];
   const member = await db
