@@ -187,6 +187,13 @@ export function networksOf(input: readonly string[] | string | null | undefined)
   return invalid.length > 0 || ranges.length > 20 ? null : ranges;
 }
 
+/** Whether an organization may use a resource now: its service is on and active for it. */
+export async function resourceOnFor(env: Env, orgId: string, resource: string): Promise<boolean> {
+  return (await orgServiceAccountResources(env, env.DB, orgId)).some(
+    (r) => r.resource === resource,
+  );
+}
+
 export async function createServiceAccount(
   env: Env,
   now: number,
@@ -742,6 +749,15 @@ async function issueToken(
     scopesFor(service, requested).length !== requested.length
   ) {
     return tokenError(c, 'invalid_scope', 'Ask for scopes this service account was given');
+  }
+  // A service account outlives the day it was made: no token once the service is off or
+  // suspended for its organization (DESIGN §4.38, §4.40).
+  if (!(await resourceOnFor(c.env, account.orgId, resource))) {
+    return tokenError(
+      c,
+      'unauthorized_client',
+      'This service is not turned on for the organization',
+    );
   }
 
   const oauth = authorizationServer(c.env).getOAuthApi(c.env);

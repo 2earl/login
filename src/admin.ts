@@ -1180,7 +1180,11 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       done = action === 'suspend' ? 'app_suspended' : 'app_resumed';
     } else if (action === 'remove') {
       if (form.get('confirm') !== 'on') return refuse('confirm');
-      if (!(await unenrol(c.env.DB, orgId, service))) return refuse('app_not_enrolled');
+      const removed = await unenrol(c.env.DB, orgId, service, {
+        by: who.session.user.id,
+        now,
+      });
+      if (!removed) return refuse('app_not_enrolled');
       event = 'admin.org_app_removed';
       done = 'app_removed';
     } else {

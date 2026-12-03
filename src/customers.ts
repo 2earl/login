@@ -79,11 +79,28 @@ export async function activeServicesOf(db: D1Database, orgId: string): Promise<S
 }
 
 export type EnrolResult =
-  { ok: true } | { ok: false; reason: 'unknown_service' | 'not_customer' | 'enrolled' };
+  { ok: true } | { ok: false; reason: 'unknown_service' | 'not_customer' | 'enrolled' | 'removed' };
+
+/** Whether 2earl staff took this service away from the organization (DESIGN §4.40). */
+export async function removedByStaff(
+  db: D1Database,
+  orgId: string,
+  service: string,
+): Promise<boolean> {
+  const row = await db
+    .prepare('SELECT 1 AS ok FROM org_service_removals WHERE org_id = ? AND service = ?')
+    .bind(orgId, service)
+    .first<{ ok: number }>();
+  return row !== null;
+}
 
 /**
  * Turns a service on for a customer organization: any service in the catalog. Teams can't be
  * enrolled (a trigger also refuses).
+ *
+ * `by` says who decides (DESIGN §4.40). `staff`: 2earl staff, or the app's staff who hold its
+ * `enrolPermission`; this also lifts an earlier removal. `customer`: the organization's own
+ * owner or admin at a self-service app; refused (`removed`) while staff's removal stands.
  */
 export async function enrol(
   db: D1Database,
@@ -91,6 +108,7 @@ export async function enrol(
   orgId: string,
   service: string,
   by: string | null,
+  decidedBy: 'staff' | 'customer' = 'staff',
 ): Promise<EnrolResult> {
   await ensureCatalog(db);
   if (!serviceById(service)) return { ok: false, reason: 'unknown_service' };
@@ -99,14 +117,25 @@ export async function enrol(
     .bind(orgId)
     .first<{ kind: string }>();
   if (org?.kind !== 'customer') return { ok: false, reason: 'not_customer' };
-  const result = await db
-    .prepare(
-      `INSERT INTO org_services (org_id, service, status, enrolled_by, enrolled_at, updated_at)
-       VALUES (?1, ?2, 'active', ?3, ?4, ?4) ON CONFLICT DO NOTHING`,
-    )
-    .bind(orgId, service, by, now)
-    .run();
-  return result.meta.changes > 0 ? { ok: true } : { ok: false, reason: 'enrolled' };
+  if (decidedBy === 'customer' && (await removedByStaff(db, orgId, service))) {
+    return { ok: false, reason: 'removed' };
+  }
+  const [result] = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO org_services (org_id, service, status, enrolled_by, enrolled_at, updated_at)
+         VALUES (?1, ?2, 'active', ?3, ?4, ?4) ON CONFLICT DO NOTHING`,
+      )
+      .bind(orgId, service, by, now),
+    ...(decidedBy === 'staff'
+      ? [
+          db
+            .prepare('DELETE FROM org_service_removals WHERE org_id = ? AND service = ?')
+            .bind(orgId, service),
+        ]
+      : []),
+  ]);
+  return (result?.meta.changes ?? 0) > 0 ? { ok: true } : { ok: false, reason: 'enrolled' };
 }
 
 /** Suspends or resumes an enrolment. False when the organization isn't enrolled there. */
@@ -131,12 +160,29 @@ export async function setEnrolmentStatus(
  * Ends an enrolment. The organization's roles in the app stay (given again with a new
  * enrolment, they count again); the app keeps or deletes its own data by its own rules.
  */
-export async function unenrol(db: D1Database, orgId: string, service: string): Promise<boolean> {
-  const result = await db
-    .prepare('DELETE FROM org_services WHERE org_id = ? AND service = ?')
-    .bind(orgId, service)
-    .run();
-  return result.meta.changes > 0;
+export async function unenrol(
+  db: D1Database,
+  orgId: string,
+  service: string,
+  removed?: { by: string | null; now: number },
+): Promise<boolean> {
+  const [result] = await db.batch([
+    db.prepare('DELETE FROM org_services WHERE org_id = ? AND service = ?').bind(orgId, service),
+    // Staff's removal stands until staff turn the service on again (DESIGN §4.40).
+    ...(removed
+      ? [
+          db
+            .prepare(
+              `INSERT INTO org_service_removals (org_id, service, removed_by, removed_at)
+               SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM organizations WHERE id = ?1)
+               ON CONFLICT (org_id, service) DO UPDATE SET
+                 removed_by = excluded.removed_by, removed_at = excluded.removed_at`,
+            )
+            .bind(orgId, service, removed.by, removed.now),
+        ]
+      : []),
+  ]);
+  return (result?.meta.changes ?? 0) > 0;
 }
 
 export interface Customer {
