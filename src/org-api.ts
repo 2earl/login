@@ -23,6 +23,7 @@ import { authorizationServer } from './oauth';
 import { listDomains } from './org-domains';
 import { orgAuditEvents, publicRecord } from './org-audit';
 import { listMembers, removeMember, setRole } from './orgs';
+import { setting } from './config';
 
 /**
  * The organization's API (DESIGN §4.24): an owner creates a key on Settings, and the
@@ -31,7 +32,6 @@ import { listMembers, removeMember, setRole } from './orgs';
  * It never acts on owners. Streaming (§4.23) is how changes are pushed.
  */
 
-export const MAX_KEYS = 5;
 const PAGE = 100;
 const AUDIT_DAYS = 90;
 
@@ -82,7 +82,16 @@ export async function createApiKey(
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
        WHERE (SELECT COUNT(*) FROM org_api_keys WHERE org_id = ?2) < ?8`,
     )
-    .bind(id, orgId, input.name, await sha256Hex(key), input.access, input.createdBy, now, MAX_KEYS)
+    .bind(
+      id,
+      orgId,
+      input.name,
+      await sha256Hex(key),
+      input.access,
+      input.createdBy,
+      now,
+      setting('machines.max_api_keys'),
+    )
     .run();
   return result.meta.changes > 0 ? { id, key } : null;
 }

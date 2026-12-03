@@ -149,7 +149,6 @@ import { isOpen as isSetupOpen, setupInvitation, useSetupInvitation } from './or
 import { staffCan, staffRoleOf } from './staff';
 import { dateField } from './sso-upkeep';
 import {
-  MAX_INVITATIONS_PER_DAY,
   acceptInvitation,
   accountHasAddress,
   canInvite,
@@ -177,6 +176,7 @@ import {
 } from './orgs';
 import { MESSAGES, messagePage, notFoundPage } from './pages';
 import type { Session } from './sessions';
+import { setting } from './config';
 
 /**
  * Organizations (DESIGN §4.14): creating one, its page, invitations, roles, leaving and deleting.
@@ -1975,7 +1975,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     )
       .bind(session.user.id, now - 24 * 60 * 60)
       .first<{ n: number }>();
-    if ((sent?.n ?? 0) >= MAX_INVITATIONS_PER_DAY) {
+    if ((sent?.n ?? 0) >= setting('orgs.max_invitations_per_day')) {
       return showOrg(
         c,
         session,

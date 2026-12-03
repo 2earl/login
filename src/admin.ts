@@ -26,6 +26,7 @@ import {
   adminOrgsPage,
   adminOverviewPage,
   adminServicesPage,
+  adminSettingsPage,
   adminTeamPage,
   adminUsersPage,
   type AdminOrgDetail,
@@ -62,7 +63,7 @@ import {
   upsertService,
 } from './service-registry';
 import { createResourceServer, deleteResourceServer, listResourceServers } from './introspection';
-import { isStepUpFresh, listFactors, remainingRecoveryCodes } from './mfa';
+import { isStepUpFresh, listFactors, mfaRequired, remainingRecoveryCodes } from './mfa';
 import { randomToken } from './crypto';
 import { setSignupMode, signupMode } from './settings';
 import { adminGuidePage } from './guide';
@@ -77,6 +78,15 @@ import {
 import { clientScopePolicy, setClientScopePolicy } from './authz/client-policy';
 import { authzenEnabled, setAuthzenEnabled } from './authz/authzen';
 import { authorizationServer } from './oauth';
+import {
+  ITEMS,
+  setting,
+  resetSetting,
+  saveSetting,
+  settingIsSet,
+  settingValue,
+  type SettingKey,
+} from './config';
 import { notFoundPage } from './pages';
 import { listSessions, type Session } from './sessions';
 import { tellNewOwners } from './sign-in';
@@ -108,7 +118,6 @@ import {
  * asking for what their role can't do, get the same 404 as a page that doesn't exist.
  */
 
-export const ADMIN_STEP_UP_MAX_AGE_SECONDS = 15 * 60;
 const LOG_LIMIT = 200;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -225,7 +234,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!(await underRateLimit(c, 'admin'))) return c.json({ error: 'rate_limited' }, 429);
     const result = await staff(c, need);
     if (result instanceof Response) return result;
-    if (!isStepUpFresh(result.session, deps.now(), ADMIN_STEP_UP_MAX_AGE_SECONDS)) {
+    if (!isStepUpFresh(result.session, deps.now(), setting('mfa.admin_step_up_minutes'))) {
       return c.redirect(`/mfa?step_up=1&return_to=${encodeURIComponent(back)}`, 303);
     }
     return result;
@@ -1871,5 +1880,96 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     }
 
     return c.html(await servicesHtml(c, { role, error: 'Unknown action.' }), 400);
+  });
+  // ---- Configuration (/admin/settings, DESIGN §4.39) -------------------------------------------
+
+  const settingsHtml = (view: AdminView, env: Env) =>
+    adminSettingsPage({
+      settings: (Object.keys(ITEMS) as SettingKey[]).map((key) => ({
+        key,
+        // The second-factor flag's default is the Worker's variable until the owner chooses.
+        value: key === 'mfa.required' ? (mfaRequired(env) ? 1 : 0) : settingValue(key),
+        set: settingIsSet(key),
+      })),
+      ...view,
+    });
+
+  app.get('/admin/settings', async (c) => {
+    const who = await staff(c, staffCan.manageStaff);
+    if (who instanceof Response) return who;
+    return c.html(settingsHtml(flash(c, who.role), c.env));
+  });
+
+  app.post('/admin/settings', async (c) => {
+    const who = await staffForChange(c, '/admin/settings', staffCan.manageStaff);
+    if (who instanceof Response) return who;
+    const { session, role } = who;
+    const form = await c.req.raw.formData();
+    const action = form.get('action');
+    const group = form.get('group');
+    const keys = (Object.keys(ITEMS) as SettingKey[]).filter((key) => ITEMS[key].group === group);
+    if (keys.length === 0 || (action !== 'save' && action !== 'reset')) {
+      return c.html(settingsHtml({ role, error: 'Unknown action.' }, c.env), 400);
+    }
+    const now = deps.now();
+    const before = new Map(keys.map((key) => [key, settingValue(key)]));
+
+    if (action === 'reset') {
+      for (const key of keys) {
+        if (await resetSetting(c.env.DB, key)) {
+          await record(c, session, 'admin.setting_changed', {
+            setting: key,
+            from: before.get(key) ?? null,
+            to: 'default',
+          });
+        }
+      }
+      return c.html(settingsHtml({ role, notice: 'Back to the defaults.' }, c.env));
+    }
+
+    // All or nothing: one value out of bounds and none of the group is saved.
+    const wanted = new Map<SettingKey, string>();
+    for (const key of keys) {
+      const raw = form.get(`v.${key}`);
+      const text = typeof raw === 'string' ? raw.trim() : '';
+      const item = ITEMS[key];
+      const value = /^\d{1,9}$/.test(text) ? Number(text) : NaN;
+      if (!(value >= item.min && value <= item.max)) {
+        return c.html(
+          settingsHtml(
+            {
+              role,
+              error: `“${item.label}” must be a whole number from ${String(item.min)} to ${String(item.max)}. Nothing was saved.`,
+            },
+            c.env,
+          ),
+          400,
+        );
+      }
+      wanted.set(key, text);
+    }
+    let changes = 0;
+    for (const [key, text] of wanted) {
+      // The flag is stored only once the owner moves it away from what holds now.
+      if (
+        key === 'mfa.required' &&
+        !settingIsSet(key) &&
+        Number(text) === (mfaRequired(c.env) ? 1 : 0)
+      ) {
+        continue;
+      }
+      const saved = await saveSetting(c.env.DB, now, key, text);
+      if (saved.ok && saved.changed) {
+        changes += 1;
+        await record(c, session, 'admin.setting_changed', {
+          setting: key,
+          from: before.get(key) ?? null,
+          to: Number(text),
+        });
+      }
+    }
+    return c.html(
+      settingsHtml({ role, notice: changes > 0 ? 'Settings saved.' : 'Nothing changed.' }, c.env),
+    );
   });
 }

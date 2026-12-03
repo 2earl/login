@@ -14,6 +14,7 @@ import {
   type ServiceAccountView,
 } from './service-accounts';
 import { resolveService } from './service-registry';
+import { loadConfig, setting } from './config';
 
 /**
  * Service accounts managed from inside an app (DESIGN §4.33, phase 14): KYC's console shows a
@@ -53,11 +54,9 @@ export type Refusal =
   | 'invalid_expiry'
   | 'invalid_kind';
 
-/** A change needs a second factor this recent. */
-export const STEP_UP_SECONDS = 15 * 60;
-
 export class ServiceAccounts extends WorkerEntrypoint<Env, { service?: string }> {
   private async resource(): Promise<{ service: string; resource: string }> {
+    await loadConfig(this.env.DB);
     const service = (this.ctx.props as { service?: string } | undefined)?.service;
     const found = typeof service === 'string' ? await resolveService(this.env, service) : undefined;
     if (!found || !service)
@@ -67,6 +66,7 @@ export class ServiceAccounts extends WorkerEntrypoint<Env, { service?: string }>
 
   /** The person may manage the organization's accounts: owner or admin, active, in an active one. */
   private async may(orgId: string, actor: Actor, change: boolean): Promise<Refusal | null> {
+    await loadConfig(this.env.DB);
     const row = await this.env.DB.prepare(
       `SELECT m.role FROM org_members m
        JOIN organizations o ON o.id = m.org_id AND o.status = 'active'
@@ -77,7 +77,10 @@ export class ServiceAccounts extends WorkerEntrypoint<Env, { service?: string }>
       .first<{ role: string }>();
     if (row?.role !== 'owner' && row?.role !== 'admin') return 'not_admin';
     const now = Math.floor(Date.now() / 1000);
-    if (change && (actor.aal2At === null || now - actor.aal2At > STEP_UP_SECONDS)) {
+    if (
+      change &&
+      (actor.aal2At === null || now - actor.aal2At > setting('mfa.app_step_up_minutes'))
+    ) {
       return 'second_factor_required';
     }
     return null;

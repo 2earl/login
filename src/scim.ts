@@ -2,8 +2,8 @@ import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { audit } from './audit';
 import { randomToken, sha256Hex } from './crypto';
 import { adoptNewAccount, deactivate, isManagedBy, managingOrgFor, reactivate } from './managed';
-import { MAX_MEMBERSHIPS } from './orgs';
 import { createEmailUser, setDisplayName } from './users';
+import { setting } from './config';
 
 /**
  * SCIM 2.0 provisioning (RFC 7643, 7644; DESIGN §4.16): what an organization's directory
@@ -15,7 +15,6 @@ import { createEmailUser, setDisplayName } from './users';
  * (DESIGN §4.18), provisioning creates the account, and deactivates it instead of removing it.
  */
 
-export const MAX_SCIM_TOKENS = 2;
 export const SCIM_TOKEN_PREFIX = 'scim_';
 
 // ---- Credentials --------------------------------------------------------------------------------
@@ -49,7 +48,7 @@ export async function createScimToken(
       `INSERT INTO scim_tokens (id, org_id, token_hash, created_at)
        SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM scim_tokens WHERE org_id = ?2) < ?5`,
     )
-    .bind(id, orgId, await sha256Hex(token), now, MAX_SCIM_TOKENS)
+    .bind(id, orgId, await sha256Hex(token), now, setting('machines.max_scim_tokens'))
     .run();
   return result.meta.changes > 0 ? { id, token } : null;
 }
@@ -192,7 +191,7 @@ export async function syncMembership(
          WHERE (SELECT COUNT(*) FROM org_members WHERE user_id = ?2) < ?4
          ON CONFLICT (org_id, user_id) DO NOTHING`,
       )
-      .bind(row.org_id, userId, now, MAX_MEMBERSHIPS)
+      .bind(row.org_id, userId, now, setting('orgs.max_memberships'))
       .run();
     if (added.meta.changes > 0) {
       await audit(db, now, 'scim.member_added', { detail: { org: row.org_id, target: userId } });

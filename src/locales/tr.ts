@@ -1500,8 +1500,8 @@ export const tr: Catalog = {
     'Unknown action.': 'Bilinmeyen işlem.',
     'Until you choose, your account works only for this. You can also <0>download your data</0> or <1>delete your account</1>.':
       'Siz seçene kadar hesabınız yalnızca bunun için çalışır. Ayrıca <0>verilerinizi indirebilir</0> ya da <1>hesabınızı silebilirsiniz</1>.',
-    'Up to 5 keys. Every change made with a key is in the activity, with the key’s ID.':
-      'En fazla 5 anahtar. Bir anahtarla yapılan her değişiklik, anahtarın kimliğiyle birlikte etkinlik kaydındadır.',
+    'Up to {0} keys. Every change made with a key is in the activity, with the key’s ID.':
+      'En fazla {0} anahtar. Bir anahtarla yapılan her değişiklik, anahtarın kimliğiyle birlikte etkinlik kaydındadır.',
     'Up to two tokens, so you can rotate: create the new one, put it in your directory, then revoke the old one.':
       'Değiştirebilmeniz için en fazla iki token: yenisini oluşturun, dizininize koyun, ardından eskisini iptal edin.',
     'Use 1 to 60 characters, without links or web addresses.':
@@ -2285,8 +2285,8 @@ export const tr: Catalog = {
     'Production 2026': 'Üretim 2026',
     'Only from these networks (optional, CIDR, one per line)':
       'Yalnız bu ağlardan (isteğe bağlı, CIDR, her satıra bir)',
-    'Up to 20 accounts, each for one service, each with up to ten credentials.':
-      'En çok 20 hesap; her biri tek bir hizmet için ve en çok on kimlik bilgisiyle.',
+    'Up to {0} accounts, each for one service, each with up to {1} credentials.':
+      'En çok {0} hesap; her biri tek bir hizmet için ve en çok {1} kimlik bilgisiyle.',
     'Expires (optional)': 'Son geçerlilik (isteğe bağlı)',
     Disabled: 'Devre dışı',
     Credentials: 'Kimlik bilgileri',
@@ -3107,6 +3107,104 @@ export const tr: Catalog = {
     'Edit service': 'Hizmeti düzenle',
     'Delete service': 'Hizmeti sil',
     'How 2earl works': '2earl nasıl çalışır?',
+    'Register a service, or change one, without a deploy.':
+      'Dağıtım yapmadan bir hizmet kaydedin ya da değiştirin.',
+    'Disable a service for everyone at once, and enable it again with what organizations set up.':
+      'Bir hizmeti herkes için aynı anda devre dışı bırakın ve kurumların kurduklarıyla birlikte yeniden etkinleştirin.',
+    'Delete a service nothing depends on.': 'Hiçbir şeyin bağlı olmadığı bir hizmeti silin.',
+    'A service is used by an organization only once you turn it on for that organization, on the organization’s page. Until then the organization doesn’t see it.':
+      'Bir hizmeti bir kurum, ancak siz o kurum için kurumun sayfasında açtıktan sonra kullanır. O zamana kadar kurum hizmeti görmez.',
+    'A permission means nothing until the app’s own code checks it: change permissions and roles together with the app.':
+      'Bir izin, uygulamanın kendi kodu onu denetleyene kadar hiçbir anlam taşımaz: izinleri ve rolleri uygulamayla birlikte değiştirin.',
+    'The catalog of 2earl’s services: each one’s address, scopes, permissions and roles. Nothing about a service is written in login’s code.':
+      '2earl hizmetlerinin kataloğu: her birinin adresi, kapsamları, izinleri ve rolleri. Bir hizmetle ilgili hiçbir şey login’in kodunda yazılı değildir.',
+    'Limits and lifetimes for all of 2earl: sessions, second factor, organizations, machine access, roles.':
+      'Tüm 2earl için sınırlar ve süreler: oturumlar, ikinci faktör, kurumlar, makine erişimi, roller.',
+    'Change a value within its bounds; it counts from the next request.':
+      'Bir değeri sınırları içinde değiştirin; bir sonraki istekten itibaren geçerli olur.',
+    'Put a group back to its defaults.': 'Bir grubu varsayılanlarına döndürün.',
+    'Lowering a limit takes nothing away: what exists stays, and nothing new is added above the limit.':
+      'Bir sınırı düşürmek hiçbir şeyi kaldırmaz: var olan kalır, sınırın üzerinde yeni bir şey eklenmez.',
+    'Every change is in the security log, with the value before and after.':
+      'Her değişiklik, önceki ve sonraki değerle birlikte güvenlik kaydındadır.',
+    'Limits and lifetimes for all of 2earl. A change counts from the next request; no deploy.':
+      'Tüm 2earl için sınırlar ve süreler. Değişiklik bir sonraki istekten itibaren geçerlidir; dağıtım gerekmez.',
+    'Sign-in and sessions': 'Giriş ve oturumlar',
+    'How long people stay signed in, and how sign-in codes by email behave.':
+      'Kişilerin ne kadar süre oturumda kaldığı ve e-postayla gelen giriş kodlarının nasıl davrandığı.',
+    'A session ends after this long without activity':
+      'Bir oturum, bu kadar süre etkinlik olmayınca sona erer',
+    'A session ends this long after sign-in, whatever the activity':
+      'Bir oturum, etkinlik ne olursa olsun girişten bu kadar süre sonra sona erer',
+    'A sign-in code sent by email works for':
+      'E-postayla gönderilen giriş kodunun geçerlilik süresi',
+    'Wrong tries before a sign-in code stops working':
+      'Giriş kodu geçersiz olmadan önceki yanlış deneme sayısı',
+    'The admin area always needs a second factor, and people who set one up are always asked for it; neither can be switched off here.':
+      'Yönetim alanı her zaman ikinci faktör ister ve ikinci faktör kurmuş kişilere her zaman sorulur; ikisi de buradan kapatılamaz.',
+    'Everyone must set up a second factor before using their account':
+      'Herkes hesabını kullanmadan önce ikinci faktör kurmalıdır',
+    'Wrong second-factor tries before the account is locked':
+      'Hesap kilitlenmeden önceki yanlış ikinci faktör denemesi sayısı',
+    'How long that lock lasts': 'Bu kilidin süresi',
+    'Changes in the admin area need a second factor confirmed within':
+      'Yönetim alanındaki değişiklikler için ikinci faktörün şu süre içinde doğrulanmış olması gerekir',
+    'Changes to service accounts from an app need a second factor confirmed within':
+      'Bir uygulamadan hizmet hesaplarında yapılan değişiklikler için ikinci faktörün şu süre içinde doğrulanmış olması gerekir',
+    'Limits for every organization: members, invitations and domains.':
+      'Her kurum için sınırlar: üyeler, davetler ve alan adları.',
+    'Organizations one account may belong to': 'Bir hesabın üye olabileceği kurum sayısı',
+    'Members in one organization': 'Bir kurumdaki üye sayısı',
+    'Invitations an organization may have open at once':
+      'Bir kurumun aynı anda açık tutabileceği davet sayısı',
+    'Invitations an organization may send in a day':
+      'Bir kurumun bir günde gönderebileceği davet sayısı',
+    'An invitation to an organization works for': 'Kuruma davetin geçerlilik süresi',
+    'An invitation to set up a new organization works for':
+      'Yeni kurum kurma davetinin geçerlilik süresi',
+    'Invitations to set up an organization that may be open at once':
+      'Aynı anda açık olabilecek kurum kurma daveti sayısı',
+    'Domains one organization may register': 'Bir kurumun kaydedebileceği alan adı sayısı',
+    'Organizations one account may create by signing up at an app, in a day':
+      'Bir hesabın bir uygulamaya kaydolarak bir günde oluşturabileceği kurum sayısı',
+    'Apps on an organization’s list of allowed apps':
+      'Bir kurumun izin verilen uygulamalar listesindeki uygulama sayısı',
+    'Machine access': 'Makine erişimi',
+    'How many service accounts, credentials, keys and connected apps an organization may have.':
+      'Bir kurumun kaç hizmet hesabı, kimlik bilgisi, anahtar ve bağlı uygulaması olabileceği.',
+    'Service accounts in one organization': 'Bir kurumdaki hizmet hesabı sayısı',
+    'Credentials on one service account': 'Bir hizmet hesabındaki kimlik bilgisi sayısı',
+    'Token-exchange policies on one service account':
+      'Bir hizmet hesabındaki belirteç değişimi politikası sayısı',
+    'Keys for the organization’s own API': 'Kurumun kendi API’si için anahtar sayısı',
+    'Directory sync (SCIM) tokens in one organization':
+      'Bir kurumdaki dizin eşitleme (SCIM) belirteci sayısı',
+    'Apps an organization signs in to with 2earl as SAML provider':
+      'Bir kurumun SAML sağlayıcısı olarak 2earl ile giriş yaptığı uygulama sayısı',
+    'Roles and access': 'Roller ve erişim',
+    'Limits for custom roles, role assignments, policies and temporary access.':
+      'Özel roller, rol atamaları, politikalar ve geçici erişim için sınırlar.',
+    'Custom roles in one organization': 'Bir kurumdaki özel rol sayısı',
+    'Role assignments in one organization': 'Bir kurumdaki rol ataması sayısı',
+    'Policies in one organization': 'Bir kurumdaki politika sayısı',
+    'Longest access someone may ask for': 'Bir kişinin isteyebileceği en uzun erişim',
+    'Longest support access an owner may give 2earl staff':
+      'Bir sahibin 2earl personeline verebileceği en uzun destek erişimi',
+    'Access requests one person may have open at once':
+      'Bir kişinin aynı anda açık tutabileceği erişim isteği sayısı',
+    'Default {0}, from {1} to {2}.': 'Varsayılan {0}, {1} ile {2} arası.',
+    'In minutes. Default {0}, from {1} to {2}.':
+      'Dakika olarak. Varsayılan {0}, {1} ile {2} arası.',
+    'In hours. Default {0}, from {1} to {2}.': 'Saat olarak. Varsayılan {0}, {1} ile {2} arası.',
+    'In days. Default {0}, from {1} to {2}.': 'Gün olarak. Varsayılan {0}, {1} ile {2} arası.',
+    'Back to defaults': 'Varsayılanlara dön',
+    Changed: 'Değiştirildi',
+    'Settings saved.': 'Ayarlar kaydedildi.',
+    'Nothing changed.': 'Hiçbir şey değişmedi.',
+    'Back to the defaults.': 'Varsayılanlara dönüldü.',
+    '“{0}” must be a whole number from {1} to {2}. Nothing was saved.':
+      '“{0}” {1} ile {2} arasında bir tam sayı olmalıdır. Hiçbir şey kaydedilmedi.',
+    'Setting changed': 'Ayar değiştirildi',
     'The organization uses only the services turned on here. Turn one on once the agreement with the organization is in place: from then it appears in the organization (service accounts, roles), and its people have its roles. Suspended, they have none until you resume it.':
       'Kurum yalnızca burada açılan hizmetleri kullanır. Kurumla sözleşme yapıldığında bir hizmeti açın: o andan itibaren hizmet kurumda görünür (hizmet hesapları, roller) ve kurumun kişileri hizmetin rollerine sahip olur. Askıdayken siz devam ettirene kadar hiçbirine sahip değildir.',
     'Every 2earl service is defined here, not in login’s code: its address, scopes, permissions and roles. A service is then turned on for each organization that uses it, on the organization’s page under Organizations. Disabling a service stops it for everyone at once and keeps what organizations set up.':

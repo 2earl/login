@@ -3,8 +3,9 @@ import { FEDERATION_PRESETS } from './machine-credentials';
 import { flash, hidden, orgHeader } from './org-pages';
 import type { Organization, OrgRole } from './orgs';
 import { escapeHtml, formatDate, page } from './pages';
-import { MAX_SERVICE_ACCOUNTS, type ServiceAccountView } from './service-accounts';
+import { type ServiceAccountView } from './service-accounts';
 import type { StsPolicy } from './sts-policies';
+import { setting } from './config';
 
 /**
  * Service accounts on the organization's pages (DESIGN §4.33): the list on Settings and one page
@@ -161,7 +162,7 @@ export function serviceAccountsSection(
         credentialFields(issuer) +
         '<label class="field"><span>Only from these networks (optional, CIDR, one per line)</span><textarea name="networks" rows="2" spellcheck="false" placeholder="203.0.113.0/24"></textarea></label>' +
         '<button class="button secondary" type="submit">Create service account</button></form>' +
-        `<p class="note">Up to ${String(MAX_SERVICE_ACCOUNTS)} accounts, each for one service, each with up to ten credentials.</p>`
+        `<p class="note">Up to ${String(setting('machines.max_service_accounts'))} accounts, each for one service, each with up to ${String(setting('machines.max_credentials'))} credentials.</p>`
       : '<p class="note">No apps with API access are enabled for this organization yet. Once an app is enabled for your organization, you can create service accounts for it here.</p>') +
     '</section>'
   );

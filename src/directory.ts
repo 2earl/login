@@ -1,5 +1,5 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
-import { ensureCatalog } from './service-registry';
+import { ready } from './runtime';
 
 /**
  * Prompt share's lookup of an account by email address, for sharing a prompt with someone
@@ -11,7 +11,7 @@ import { ensureCatalog } from './service-registry';
  */
 export class PromptshareDirectory extends WorkerEntrypoint<Env> {
   async uidForEmail(email: string): Promise<string | null> {
-    await ensureCatalog(this.env.DB);
+    await ready(this.env.DB);
     const address = normaliseEmail(email);
     if (!address) return null;
     const { results } = await this.env.DB.prepare(

@@ -77,7 +77,6 @@ export const toCredential = (r: CredentialRow): Credential => ({
   lastUsedAt: r.last_used_at,
 });
 
-export const MAX_CREDENTIALS = 10;
 /** Two at once: the old one and its replacement while a rotation rolls out. */
 export const MAX_SECRETS = 2;
 /** Signing algorithms of keys customers register (client assertions). */

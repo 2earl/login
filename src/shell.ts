@@ -129,6 +129,7 @@ export type AdminNavKey =
   | 'signin'
   | 'apps'
   | 'services'
+  | 'settings'
   | 'log'
   | 'team'
   | 'guide';
@@ -170,6 +171,13 @@ export const ADMIN_NAV: {
     label: 'Services',
     href: '/admin/services',
     group: 'Platform',
+    icon: 'data',
+  },
+  {
+    key: 'settings',
+    label: 'Settings',
+    href: '/admin/settings',
+    group: 'Platform',
     icon: 'sliders',
   },
   { key: 'log', label: 'Security log', href: '/admin/log', group: 'Platform', icon: 'log' },
@@ -195,6 +203,7 @@ export function guideHref(path: string): string {
       'sign-in': 'signin',
       apps: 'apps',
       services: 'services',
+      settings: 'settings',
       log: 'log',
     };
     return `/admin/guide#${map[key] ?? 'overview'}`;

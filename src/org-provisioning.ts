@@ -3,7 +3,9 @@ import { audit } from './audit';
 import { accountHasAddress, createOrganization, orgName } from './orgs';
 import { staffRoleOf, isOwnerUser } from './staff';
 import { enrol, resolveIsCustomerService } from './customers';
-import { ensureCatalog, resolveAuthzOf } from './service-registry';
+import { resolveAuthzOf } from './service-registry';
+import { setting } from './config';
+import { ready } from './runtime';
 
 /**
  * Organizations set up from another 2earl service's own invitation (DESIGN §4.30), for Service
@@ -44,21 +46,19 @@ export type SelfServiceEnrolment =
 async function isSelfService(env: Env, service: string): Promise<boolean> {
   return (await resolveAuthzOf(env, service))?.selfService === true;
 }
-/** At most this many self-service organizations per account in a day. */
-export const SELF_SERVICE_PER_DAY = 3;
 
 export class OrganizationProvisioning extends WorkerEntrypoint<Env> {
   /**
    * A customer signing up on a self-service 2earl service (`selfService` in its manifest): the organization is
    * made with the signed-in account as its owner, without an invitation. The account must be
-   * active; at most `SELF_SERVICE_PER_DAY` such organizations a day per account.
+   * active; at most `setting('orgs.self_service_per_day')` such organizations a day per account.
    */
   async createSelfService(request: {
     ownerId: string;
     name: string;
     service: string;
   }): Promise<ProvisionResult> {
-    await ensureCatalog(this.env.DB);
+    await ready(this.env.DB);
     const db = this.env.DB;
     const now = Math.floor(Date.now() / 1000);
     if (!(await isSelfService(this.env, request.service))) {
@@ -76,7 +76,8 @@ export class OrganizationProvisioning extends WorkerEntrypoint<Env> {
       )
       .bind(request.ownerId, now - 86400)
       .first<{ n: number }>();
-    if ((recent?.n ?? 0) >= SELF_SERVICE_PER_DAY) return { ok: false, reason: 'too_many' };
+    if ((recent?.n ?? 0) >= setting('orgs.self_service_per_day'))
+      return { ok: false, reason: 'too_many' };
     const name = orgName(request.name);
     if (!name) return { ok: false, reason: 'invalid_name' };
     const orgId = await createOrganization(db, now, request.ownerId, name);
@@ -101,7 +102,7 @@ export class OrganizationProvisioning extends WorkerEntrypoint<Env> {
     orgId: string;
     service: string;
   }): Promise<SelfServiceEnrolment> {
-    await ensureCatalog(this.env.DB);
+    await ready(this.env.DB);
     const db = this.env.DB;
     const now = Math.floor(Date.now() / 1000);
     if (!(await isSelfService(this.env, request.service))) {
@@ -137,7 +138,7 @@ export class OrganizationProvisioning extends WorkerEntrypoint<Env> {
 
   /** Whether the account signs in with this address: to tell the invited person early. */
   async hasAddress(userId: string, email: string): Promise<boolean> {
-    await ensureCatalog(this.env.DB);
+    await ready(this.env.DB);
     return accountHasAddress(this.env.DB, userId, email);
   }
 
@@ -148,7 +149,7 @@ export class OrganizationProvisioning extends WorkerEntrypoint<Env> {
     invitedBy: string;
     service: string;
   }): Promise<ProvisionResult> {
-    await ensureCatalog(this.env.DB);
+    await ready(this.env.DB);
     const db = this.env.DB;
     const now = Math.floor(Date.now() / 1000);
     const active = await db

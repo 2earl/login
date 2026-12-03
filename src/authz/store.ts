@@ -6,6 +6,7 @@ import { parseCondition, type Condition } from './conditions';
 import { effective, resourceKey } from './engine';
 import { NEVER_ASSIGNABLE } from './login-manifest';
 import { CUSTOM_ROLE_PATTERN, serviceOf } from './types';
+import { setting } from '../config';
 
 /**
  * Custom roles and role assignments (DESIGN §4.32). These functions keep the data valid whoever
@@ -13,9 +14,7 @@ import { CUSTOM_ROLE_PATTERN, serviceOf } from './types';
  * by the routes before they call these.
  */
 
-export const MAX_CUSTOM_ROLES = 50;
 export const MAX_ROLE_PERMISSIONS = 200;
-export const MAX_ASSIGNMENTS = 5000;
 export const MAX_REASON = 300;
 export const MAX_DESCRIPTION = 300;
 
@@ -103,7 +102,7 @@ export async function createCustomRole(
         description,
         input.createdBy,
         now,
-        MAX_CUSTOM_ROLES,
+        setting('access.max_custom_roles'),
       ),
     ...permissions.map((permission) =>
       db
@@ -484,7 +483,7 @@ export async function assignRole(
       input.grantedBy,
       now,
       reason,
-      MAX_ASSIGNMENTS,
+      setting('access.max_assignments'),
       input.condition ? JSON.stringify(input.condition) : '',
     )
     .run();
@@ -553,7 +552,7 @@ export async function listAssignments(
        WHERE org_id IS ? AND (expires_at IS NULL OR expires_at > ?)
        ORDER BY service, role, principal_kind, principal_id, resource LIMIT ?`,
     )
-    .bind(orgId, now, MAX_ASSIGNMENTS)
+    .bind(orgId, now, setting('access.max_assignments'))
     .all<AssignmentRow>();
   return results.map(toAssignment);
 }

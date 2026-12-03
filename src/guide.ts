@@ -286,6 +286,39 @@ const ADMIN: Guide = {
       know: ['Enforce the first-party permissions once only strangers are listed in the report.'],
     },
     {
+      id: 'services',
+      icon: 'data',
+      title: 'Services',
+      href: '/admin/services',
+      intro:
+        'The catalog of 2earl’s services: each one’s address, scopes, permissions and roles. Nothing about a service is written in login’s code.',
+      can: [
+        'Register a service, or change one, without a deploy.',
+        'Disable a service for everyone at once, and enable it again with what organizations set up.',
+        'Delete a service nothing depends on.',
+      ],
+      know: [
+        'A service is used by an organization only once you turn it on for that organization, on the organization’s page. Until then the organization doesn’t see it.',
+        'A permission means nothing until the app’s own code checks it: change permissions and roles together with the app.',
+      ],
+    },
+    {
+      id: 'settings',
+      icon: 'sliders',
+      title: 'Settings',
+      href: '/admin/settings',
+      intro:
+        'Limits and lifetimes for all of 2earl: sessions, second factor, organizations, machine access, roles.',
+      can: [
+        'Change a value within its bounds; it counts from the next request.',
+        'Put a group back to its defaults.',
+      ],
+      know: [
+        'Lowering a limit takes nothing away: what exists stays, and nothing new is added above the limit.',
+        'Every change is in the security log, with the value before and after.',
+      ],
+    },
+    {
       id: 'log',
       icon: 'log',
       title: 'Security log',

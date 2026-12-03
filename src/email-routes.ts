@@ -4,7 +4,6 @@ import { audit } from './audit';
 import { normaliseEmail } from './directory';
 import {
   EMAIL_CODE_COOKIE,
-  EMAIL_CODE_TTL_SECONDS,
   checkEmailCode,
   checkEmailLink,
   createEmailCode,
@@ -51,6 +50,7 @@ import {
   touchEmailIdentity,
   userForEmail,
 } from './users';
+import { setting } from './config';
 
 /**
  * Sign-in with a code sent by email (DESIGN §4.9), and everything else a code confirms: deleting
@@ -92,7 +92,7 @@ export async function sendCode(
     ipPrefix: ip,
     detail: { purpose: input.purpose },
   });
-  setCookie(c, EMAIL_CODE_COOKIE, code.cookieValue, EMAIL_CODE_TTL_SECONDS);
+  setCookie(c, EMAIL_CODE_COOKIE, code.cookieValue, setting('signin.email_code_minutes'));
   return c.redirect(page.resent ? '/login/email/code?resent=1' : '/login/email/code', 303);
 }
 

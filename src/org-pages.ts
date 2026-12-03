@@ -32,8 +32,9 @@ import { emptyState, escapeHtml, formatDate, formatDateTime, page } from './page
 import type { ScimTokenInfo } from './scim';
 import type { GroupSummary } from './scim-groups';
 import type { AuditStream } from './org-audit';
-import { MAX_KEYS, type ApiKeyInfo } from './org-api';
+import { type ApiKeyInfo } from './org-api';
 import { dateValue } from './sso-upkeep';
+import { setting } from './config';
 
 /** The organization roles a default is for, as the page names them. */
 const DEFAULT_BASE: Record<string, string> = {
@@ -564,7 +565,7 @@ function apiKeysSection(
     '<label class="field"><span>Name</span><input name="name" type="text" required maxlength="60" placeholder="HR sync" autocomplete="off"></label>' +
     '<label class="field"><span>Access</span><select name="access"><option value="read">Read</option><option value="write">Read and write</option></select></label>' +
     '<button class="button secondary" type="submit">Create key</button></form>' +
-    `<p class="note">Up to ${String(MAX_KEYS)} keys. Every change made with a key is in the activity, with the key’s ID.</p>` +
+    `<p class="note">Up to ${String(setting('machines.max_api_keys'))} keys. Every change made with a key is in the activity, with the key’s ID.</p>` +
     '</section>'
   );
 }

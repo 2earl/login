@@ -1,7 +1,7 @@
 import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { revokeAllGrants } from './account';
 import { audit } from './audit';
-import { MAX_MEMBERSHIPS } from './orgs';
+import { setting } from './config';
 
 /**
  * Accounts an organization manages (DESIGN §4.18). An owner turns on managing for a verified
@@ -77,7 +77,7 @@ async function manage(
          WHERE (SELECT COUNT(*) FROM org_members WHERE user_id = ?2) < ?4
          ON CONFLICT (org_id, user_id) DO NOTHING`,
       )
-      .bind(orgId, userId, now, MAX_MEMBERSHIPS),
+      .bind(orgId, userId, now, setting('orgs.max_memberships')),
     db
       .prepare(
         `UPDATE users SET managed_by = ?1, managed_since = ?3, updated_at = ?3
