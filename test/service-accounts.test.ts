@@ -378,3 +378,32 @@ describe('roles for service accounts', () => {
     expect(await count('authz_assignments')).toBe(0);
   });
 });
+
+describe('a service that is no longer on for the organization (DESIGN §4.40)', () => {
+  it('gives its service accounts no token while it is off or suspended', async () => {
+    const { id, secret } = await createWithSecret(['kyc:sessions.read']);
+    const ask = () => token({ resource: RES.KYC_RESOURCE }, basic(id, secret));
+    expect((await ask()).status).toBe(200);
+
+    await env.DB.prepare(
+      "UPDATE org_services SET status = 'suspended' WHERE org_id = ? AND service = 'kyc'",
+    )
+      .bind(orgId)
+      .run();
+    const suspended = await ask();
+    expect(suspended.status).toBe(400);
+    expect((await suspended.json<{ error: string }>()).error).toBe('unauthorized_client');
+
+    await env.DB.prepare(
+      "UPDATE org_services SET status = 'active' WHERE org_id = ? AND service = 'kyc'",
+    )
+      .bind(orgId)
+      .run();
+    expect((await ask()).status).toBe(200);
+
+    await env.DB.prepare("DELETE FROM org_services WHERE org_id = ? AND service = 'kyc'")
+      .bind(orgId)
+      .run();
+    expect((await ask()).status).toBe(400);
+  });
+});

@@ -1772,6 +1772,35 @@ policy.
   weakened by a setting (the admin area always needs a second factor). Credentials stay Worker
   secrets.
 
+### 4.40 Organizations that apps make (phase 16)
+
+Found on 2026-12-03 by reading the apps (KYC, HR, Emanet Kurumsal and Merkez) against §4.38.
+`OrganizationProvisioning` and token issuance had five gaps; each is closed here.
+
+- **Who may invite.** `create` took an invitation only from 2earl staff, while KYC's back office
+  and Emanet Merkez let the app's own staff invite (members of the app's team who hold its
+  `enrolPermission`, §4.35). Their invitations ended in `not_staff` for the invited company.
+  Now the inviter is 2earl staff or holds the app's `enrolPermission` across 2earl, read live:
+  the same people who may turn the app on (`Authorization.enrol`).
+- **A removal stands.** Removing a self-service app from an organization on `/admin` deleted the
+  row of `org_services`, and the owner's next sign-in to the app turned it on again
+  (`enrolSelfService`). Staff's removal is now a row of `org_service_removals`; while it is
+  there the customer's own request is refused (`not_customer`, `removed: true`), and staff
+  turning the app on again (on `/admin`, or the app's staff through `Authorization.enrol`)
+  lifts it. Migration 0043 fills the table from past `admin.org_app_removed` events that were
+  not followed by turning the service on again.
+- **A binding acts for one service.** `service` was whatever the caller said. A binding with
+  `props: { service }` may now only name that service (`wrong_service` otherwise). A binding
+  without props is still served, until every app declares its service.
+- **One invitation, one organization.** An app that failed after `create` left an organization
+  nobody linked, and the next try made another. `create` takes `ref` (the app's invitation ID):
+  the same `ref` from the same account answers with the organization already made
+  (`org_provisions`); from another account it is refused (`ref_used`).
+- **No token once a service is off.** Service accounts and token-exchange policies were checked
+  against `org_services` only when they were made. `/oauth/token` now refuses a service account
+  whose service is off or suspended for its organization (client credentials, workload
+  federation, downscoping and delegation). Tokens already issued run out within 15 minutes.
+
 ## 5. Protocol surface
 
 ### 5.1 Endpoints

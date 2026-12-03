@@ -12,6 +12,7 @@ import {
 import {
   authenticateServiceAccount,
   fromAllowedNetwork,
+  resourceOnFor,
   serviceAccountCallback,
   toServiceAccount,
   tokenError,
@@ -325,6 +326,15 @@ export async function stsTokenExchangeResponse(
     ) {
       return tokenError(c, 'invalid_scope', 'Requested scopes exceed the subject token');
     }
+    // A service account's token is not renewed this way once the service is off for its
+    // organization (DESIGN §4.40).
+    if (
+      subject.props.kind === 'service_account' &&
+      subject.props.org &&
+      !(await resourceOnFor(c.env, subject.props.org, targetResource))
+    ) {
+      return tokenError(c, 'invalid_target', 'That service is not turned on for the organization');
+    }
     targetClientId = await ensureStsClientId(c.env, now);
     redirectUri = serviceAccountCallback(c.env);
     stsClientId = subject.props.stsClientId ?? subject.clientId;
@@ -373,6 +383,11 @@ export async function stsTokenExchangeResponse(
     const targetService = await resolveServiceForResource(c.env, targetResource);
     if (!targetService) {
       return tokenError(c, 'invalid_target', 'Unknown target resource');
+    }
+    // A policy outlives the day it was made: nothing for a service that is off or suspended
+    // for the actor's organization (DESIGN §4.38, §4.40).
+    if (!(await resourceOnFor(c.env, actor.orgId, targetResource))) {
+      return tokenError(c, 'invalid_target', 'That service is not turned on for the organization');
     }
     if (policy) {
       if (policy.requireAal2 && subject.props.aal2At === null) {
