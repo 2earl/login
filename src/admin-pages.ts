@@ -7,6 +7,7 @@ import { authzOf, type Service } from './services';
 import type { RegisteredServiceRecord } from './service-registry';
 import { icon, type IconName } from './icons';
 import { serviceName, type Team } from './customers';
+import { GROUPS, ITEMS, type GroupId, type SettingKey, type Unit } from './config';
 import { STAFF_LABEL, staffCan, type StaffMember, type StaffRole } from './staff';
 
 /**
@@ -15,7 +16,16 @@ import { STAFF_LABEL, staffCan, type StaffMember, type StaffRole } from './staff
  */
 
 export type AdminTab =
-  'overview' | 'users' | 'invitations' | 'signin' | 'orgs' | 'apps' | 'services' | 'log' | 'team';
+  | 'overview'
+  | 'users'
+  | 'invitations'
+  | 'signin'
+  | 'orgs'
+  | 'apps'
+  | 'services'
+  | 'settings'
+  | 'log'
+  | 'team';
 
 /** Who is looking, and the flash message. */
 export interface AdminView {
@@ -1640,6 +1650,7 @@ const EVENT_LABEL: Record<AuditEvent, string> = {
   'admin.service_registered': 'Service registered',
   'admin.service_updated': 'Service updated',
   'admin.service_deleted': 'Service deleted',
+  'admin.setting_changed': 'Setting changed',
   'admin.client_deleted': 'App removed',
   'admin.resource_server_created': 'Resource server credentials created',
   'admin.resource_server_deleted': 'Resource server credentials revoked',
@@ -1920,4 +1931,73 @@ export function adminServicesPage(
       lead: 'The catalog of 2earl services: resources, consent scopes, permissions and roles.',
     },
   );
+}
+
+/** The hint under a field: its unit, default and bounds, as one sentence. */
+function settingHint(unit: Unit, def: number, min: number, max: number): string {
+  const range = `Default ${String(def)}, from ${String(min)} to ${String(max)}.`;
+  switch (unit) {
+    case 'minutes':
+      return `In minutes. ${range}`;
+    case 'hours':
+      return `In hours. ${range}`;
+    case 'days':
+      return `In days. ${range}`;
+    default:
+      return range;
+  }
+}
+
+export interface AdminSetting {
+  key: SettingKey;
+  value: number;
+  /** The owner changed it; otherwise the default holds. */
+  set: boolean;
+}
+
+/** /admin/settings: the limits and lifetimes the owner changes without a deploy (§4.39). */
+export function adminSettingsPage(params: AdminView & { settings: AdminSetting[] }): string {
+  const can = staffCan.manageStaff(params.role);
+  const groups = (Object.keys(GROUPS) as GroupId[])
+    .map((groupId) => {
+      const group = GROUPS[groupId];
+      const fields = params.settings
+        .filter((s) => ITEMS[s.key].group === groupId)
+        .map((s) => {
+          const item = ITEMS[s.key];
+          const name = `v.${s.key}`;
+          const state = s.set ? chip('Changed', 'brand') : '';
+          if (item.unit === 'flag') {
+            return (
+              `<label class="field"><span>${escapeHtml(item.label)}${state}</span>` +
+              `<select name="${escapeHtml(name)}"${can ? '' : ' disabled'}>` +
+              `<option value="1"${s.value === 1 ? ' selected' : ''}>On</option>` +
+              `<option value="0"${s.value === 1 ? '' : ' selected'}>Off</option>` +
+              '</select></label>'
+            );
+          }
+          return (
+            `<label class="field"><span>${escapeHtml(item.label)}${state}</span>` +
+            `<input name="${escapeHtml(name)}" type="number" inputmode="numeric" required min="${String(item.min)}" max="${String(item.max)}" step="1" value="${String(s.value)}"${can ? '' : ' disabled'}>` +
+            `<span class="hint">${settingHint(item.unit, item.default, item.min, item.max)}</span></label>`
+          );
+        })
+        .join('');
+      return (
+        `<section class="section" aria-labelledby="set-${groupId}"><h2 id="set-${groupId}">${escapeHtml(group.name)}</h2>` +
+        `<p class="section-text">${escapeHtml(group.about)}</p>` +
+        '<form method="post" action="/admin/settings" class="stack-form">' +
+        `<input type="hidden" name="group" value="${groupId}">` +
+        fields +
+        (can
+          ? '<div class="row-actions"><button class="button primary" type="submit" name="action" value="save">Save</button>' +
+            '<button class="button small" type="submit" name="action" value="reset" formnovalidate>Back to defaults</button></div>'
+          : '') +
+        '</form></section>'
+      );
+    })
+    .join('');
+  return adminPage('settings', 'Settings', groups, params, {
+    lead: 'Limits and lifetimes for all of 2earl. A change counts from the next request; no deploy.',
+  });
 }

@@ -1,6 +1,7 @@
 import { releaseStatements } from './managed';
 import { hmacHex, randomToken } from './crypto';
 import { LOGIN_AUTHZ } from './authz/login-manifest';
+import { setting } from './config';
 
 /**
  * Organizations and roles (DESIGN §4.14). A team of 2earl accounts; each member is an owner, an
@@ -20,15 +21,6 @@ export const ROLE_LABEL: Record<OrgRole, string> = {
   member: 'Member',
 };
 
-export const INVITATION_TTL_SECONDS = 7 * 24 * 60 * 60;
-/** Organizations one account can belong to. */
-export const MAX_MEMBERSHIPS = 50;
-/** Members plus open invitations, per organization. */
-export const MAX_SEATS = 1000;
-/** Open invitations per organization. */
-export const MAX_OPEN_INVITATIONS = 100;
-/** Invitation emails one account can send in 24 hours, across organizations. */
-export const MAX_INVITATIONS_PER_DAY = 50;
 export const ORG_NAME_MAX = 60;
 
 export function isOrgRole(value: unknown): value is OrgRole {
@@ -245,7 +237,7 @@ export async function listMembers(db: D1Database, orgId: string): Promise<Member
        ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'auditor' THEN 2 ELSE 3 END, m.joined_at, m.user_id
        LIMIT ?`,
     )
-    .bind(orgId, MAX_SEATS)
+    .bind(orgId, setting('orgs.max_seats'))
     .all<{
       user_id: string;
       display_name: string | null;
@@ -327,7 +319,7 @@ export async function createOrganization(
          SELECT ?1, ?2, ?3, ?3
          WHERE (SELECT COUNT(*) FROM org_members WHERE user_id = ?4) < ?5`,
       )
-      .bind(id, name, now, userId, MAX_MEMBERSHIPS),
+      .bind(id, name, now, userId, setting('orgs.max_memberships')),
     db
       .prepare(
         `INSERT INTO org_members (org_id, user_id, role, joined_at)
@@ -397,9 +389,9 @@ export async function createInvitation(
       params.role,
       params.invitedBy,
       now,
-      now + INVITATION_TTL_SECONDS,
-      MAX_OPEN_INVITATIONS,
-      MAX_SEATS,
+      now + setting('orgs.invitation_days'),
+      setting('orgs.max_open_invitations'),
+      setting('orgs.max_seats'),
     )
     .run();
   if (result.meta.changes > 0) return { ok: true, token, id };
@@ -510,7 +502,14 @@ export async function acceptInvitation(
            AND EXISTS (SELECT 1 FROM org_invitations WHERE id = ?6 AND expires_at > ?4)
          ON CONFLICT (org_id, user_id) DO NOTHING`,
       )
-      .bind(invitation.orgId, userId, invitation.role, now, MAX_MEMBERSHIPS, invitation.id),
+      .bind(
+        invitation.orgId,
+        userId,
+        invitation.role,
+        now,
+        setting('orgs.max_memberships'),
+        invitation.id,
+      ),
     db
       .prepare(
         `DELETE FROM org_invitations WHERE id = ?1

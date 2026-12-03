@@ -5,6 +5,7 @@ import {
   type Condition,
   type ConditionContext,
 } from './conditions';
+import { setting } from '../config';
 
 /**
  * Full IAM Policy Store & Evaluator:
@@ -17,7 +18,6 @@ import {
  *   boundary must match; otherwise `allow` grants access.
  */
 
-export const MAX_IAM_POLICIES = 100;
 export const MAX_IAM_ATTACHMENTS = 50;
 
 export type IamEffect = 'allow' | 'deny';
@@ -203,7 +203,8 @@ export async function createIamPolicy(
           .prepare('SELECT COUNT(*) AS n FROM iam_policies WHERE org_id = ?')
           .bind(input.orgId)
           .first<{ n: number }>();
-  if ((countRow?.n ?? 0) >= MAX_IAM_POLICIES) return { ok: false, reason: 'too_many' };
+  if ((countRow?.n ?? 0) >= setting('access.max_iam_policies'))
+    return { ok: false, reason: 'too_many' };
 
   const id = `pol_${randomToken(12)}`;
   const description = input.description?.trim().slice(0, 200) || null;

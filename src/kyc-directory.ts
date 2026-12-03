@@ -1,6 +1,6 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { normaliseEmail } from './directory';
-import { ensureCatalog } from './service-registry';
+import { ready } from './runtime';
 
 /**
  * 2earl KYC's people lookup (DESIGN §4.8a): KYC's console names people by email address, not by
@@ -62,7 +62,7 @@ export class KycDirectory extends WorkerEntrypoint<Env> {
    * by address. Wildcards in the query are literal.
    */
   async search(query: string): Promise<DirectoryPerson[]> {
-    await ensureCatalog(this.env.DB);
+    await ready(this.env.DB);
     const q = typeof query === 'string' ? query.trim() : '';
     if (q.length < SEARCH_MIN || q.length > 254) return [];
     const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
@@ -84,7 +84,7 @@ export class KycDirectory extends WorkerEntrypoint<Env> {
    * suspended or ambiguous one (same rule as Prompt share's lookup).
    */
   async findByEmail(email: string): Promise<DirectoryPerson | null> {
-    await ensureCatalog(this.env.DB);
+    await ready(this.env.DB);
     const address = typeof email === 'string' ? normaliseEmail(email) : null;
     if (!address) return null;
     const { results } = await this.env.DB.prepare(
@@ -106,7 +106,7 @@ export class KycDirectory extends WorkerEntrypoint<Env> {
    * Wildcards in the query are literal.
    */
   async searchOrganizations(query: string): Promise<DirectoryOrganization[]> {
-    await ensureCatalog(this.env.DB);
+    await ready(this.env.DB);
     const q = typeof query === 'string' ? query.trim() : '';
     if (q.length < ORG_SEARCH_MIN || q.length > 254) return [];
     const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
@@ -150,7 +150,7 @@ export class KycDirectory extends WorkerEntrypoint<Env> {
 
   /** Address and name for accounts KYC already knows, at most 100; unknown IDs are left out. */
   async profiles(userIds: string[]): Promise<DirectoryPerson[]> {
-    await ensureCatalog(this.env.DB);
+    await ready(this.env.DB);
     if (!Array.isArray(userIds)) return [];
     const ids = [...new Set(userIds.filter((id) => typeof id === 'string' && ID.test(id)))].slice(
       0,

@@ -1,6 +1,5 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS } from '../src/sessions';
 import {
   FakeGoogle,
   NOW,
@@ -18,6 +17,7 @@ import {
   signIn,
   startLogin,
 } from './helpers';
+import { setting } from '../src/config';
 
 let google: FakeGoogle;
 let app: ReturnType<typeof makeApp>;
@@ -99,7 +99,7 @@ describe('GET /callback/google', () => {
     const cookie = rawSetCookie(callback, '__Host-session') ?? '';
     expect(cookie).toContain('HttpOnly');
     expect(cookie).toContain('Secure');
-    expect(cookie).toContain(`Max-Age=${String(SESSION_ABSOLUTE_SECONDS)}`);
+    expect(cookie).toContain(`Max-Age=${String(setting('sessions.absolute_days'))}`);
     expect(await count('sessions', 'id_hash = ?', session)).toBe(0);
     expect(await count('sessions')).toBe(1);
   });
@@ -258,7 +258,7 @@ describe('sessions', () => {
 
   it('expire after 12 hours without use', async () => {
     const { session } = await signIn(app, google);
-    const later = makeApp(google, () => NOW + SESSION_IDLE_SECONDS + 1);
+    const later = makeApp(google, () => NOW + setting('sessions.idle_hours') + 1);
     const response = await call(later, '/account', {
       cookies: { '__Host-session': session ?? '' },
     });

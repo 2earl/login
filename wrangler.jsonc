@@ -37,6 +37,8 @@
     "LOGIN_LOCKED": "false",
     // Second factor (DESIGN §4.7). "true" makes every user enrol before using the account.
     // Users who enrolled are challenged either way, and /admin always requires it.
+    // The owner can switch it on /admin/settings without a deploy; that setting wins over this
+    // default (DESIGN §4.39).
     "MFA_REQUIRED": "false",
     // The next ID-token signing key's public JWK, published in /.well-known/jwks.json ahead of a
     // rotation so relying parties already have it (DESIGN §4.11). Empty: no rotation pending.

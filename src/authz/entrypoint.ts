@@ -1,4 +1,5 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
+import { loadConfig } from '../config';
 import { resolveAuthzOf, resolveService } from '../service-registry';
 import {
   check,
@@ -122,6 +123,7 @@ function contextOf(raw: unknown): Context | undefined {
 export class Authorization extends WorkerEntrypoint<Env, AuthorizationProps> {
   /** The calling app's service, from its binding's props. */
   private async caller(requireAuthz = true): Promise<string> {
+    await loadConfig(this.env.DB);
     const service = (this.ctx.props as Partial<AuthorizationProps> | undefined)?.service;
     const resolved =
       typeof service === 'string' ? await resolveService(this.env, service) : undefined;

@@ -60,7 +60,7 @@ import { pairwiseSubject, sectorFor } from './oidc';
 import { registerOidcRoutes, withIdToken } from './oidc-routes';
 import { registerIntrospection } from './introspection';
 import { DEVICE_GRANT, deviceTokenResponse, registerDeviceRoutes } from './device';
-import { ensureCatalog, resolveScopeLabel, resolveServiceForResource } from './service-registry';
+import { resolveScopeLabel, resolveServiceForResource } from './service-registry';
 import { catalogLoaded, scopesFor, type Service } from './services';
 import {
   MESSAGES,
@@ -122,6 +122,7 @@ import {
   upsertGoogleUser,
   userForGoogle,
 } from './users';
+import { ready } from './runtime';
 
 /** A token response for a DPoP-bound access token says so (RFC 9449 §5). */
 async function asDpopTokenType(response: Response): Promise<Response> {
@@ -321,11 +322,11 @@ export function createApp(deps: Deps): Hono<AppEnv> {
 
   // The service catalog (DESIGN §4.38), read again only when a service changed: everything a
   // request does with services, scopes and resources reads this copy.
-  // If the database can't be asked whether a service changed, the copy this isolate already has
-  // serves the request: a moment of stale catalog beats refusing every sign-in.
+  // So is the configuration (§4.39). If the database can't be asked, the copies this isolate
+  // already has serve the request: a moment of stale catalog beats refusing every sign-in.
   app.use('*', async (c, next) => {
     try {
-      await ensureCatalog(c.env.DB);
+      await ready(c.env.DB);
     } catch (error) {
       if (!catalogLoaded()) throw error;
     }

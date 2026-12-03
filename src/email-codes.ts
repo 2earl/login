@@ -1,5 +1,6 @@
 import { hmacHex, randomToken, timingSafeEqual } from './crypto';
 import type { CodePurpose } from './mail';
+import { setting } from './config';
 
 /**
  * One-time codes sent by email (DESIGN §4.9). A code is bound to the browser that asked for it
@@ -9,8 +10,6 @@ import type { CodePurpose } from './mail';
  */
 
 export const EMAIL_CODE_COOKIE = '__Host-email_code';
-export const EMAIL_CODE_TTL_SECONDS = 10 * 60;
-export const MAX_CODE_ATTEMPTS = 5;
 
 /** How many codes may be sent, so the form can't be used to flood an inbox or our sender. */
 export const SEND_LIMITS = {
@@ -129,7 +128,7 @@ export async function createEmailCode(
         input.returnTo ?? null,
         input.ipPrefix,
         now,
-        now + EMAIL_CODE_TTL_SECONDS,
+        now + setting('signin.email_code_minutes'),
       ),
   ]);
   return { cookieValue, code, linkToken };
@@ -156,7 +155,7 @@ export async function pendingEmailCode(
       `SELECT * FROM email_codes
        WHERE id_hash = ? AND used_at IS NULL AND expires_at >= ? AND attempts < ?`,
     )
-    .bind(await idHashOf(pepper, cookie), now, MAX_CODE_ATTEMPTS)
+    .bind(await idHashOf(pepper, cookie), now, setting('signin.email_code_attempts'))
     .first<Row>();
   return row ? toRow(row) : null;
 }
@@ -188,7 +187,7 @@ export async function checkEmailCode(
       .prepare('UPDATE email_codes SET attempts = attempts + 1 WHERE id_hash = ?')
       .bind(pending.idHash)
       .run();
-    const triesLeft = MAX_CODE_ATTEMPTS - pending.attempts - 1;
+    const triesLeft = setting('signin.email_code_attempts') - pending.attempts - 1;
     return triesLeft > 0
       ? { ok: false, reason: 'wrong', triesLeft }
       : { ok: false, reason: 'expired' };

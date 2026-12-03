@@ -2,6 +2,7 @@ import { randomToken } from './crypto';
 import { ACCESS_TOKEN_TTL_SECONDS } from './oauth';
 import { orgServiceAccountResources, serviceAccountScopesFor } from './service-accounts';
 import { resolveServiceForResource } from './service-registry';
+import { setting } from './config';
 
 /**
  * Per-service-account STS delegation policies (migrations/0038_sts_policies.sql).
@@ -13,7 +14,6 @@ import { resolveServiceForResource } from './service-registry';
  * - whether the subject user's token must carry a recent second factor (`require_aal2`).
  */
 
-export const MAX_STS_POLICIES = 20;
 export const MIN_STS_TTL_SECONDS = 60;
 
 export interface StsPolicy {
@@ -128,7 +128,7 @@ export async function upsertStsPolicy(
     )
       .bind(input.actorAccountId)
       .first<{ n: number }>();
-    if ((countRow?.n ?? 0) >= MAX_STS_POLICIES) {
+    if ((countRow?.n ?? 0) >= setting('machines.max_sts_policies')) {
       return { ok: false, reason: 'too_many_policies' };
     }
   }

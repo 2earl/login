@@ -241,6 +241,7 @@ function adminLinks(path: string, role: StaffRole): string {
     signin: staffCan.manageSignUp,
     apps: staffCan.manageApps,
     services: staffCan.manageStaff,
+    settings: staffCan.manageStaff,
     guide: staffCan.view,
     log: staffCan.view,
   };

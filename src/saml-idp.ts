@@ -3,6 +3,7 @@ import { base64url } from 'jose';
 import { randomToken } from './crypto';
 import { ACR_AAL1, signingKey } from './oidc';
 import { ACR_AAL2 } from './oauth';
+import { setting } from './config';
 
 /**
  * SAML 2.0 Identity Provider (IdP):
@@ -12,8 +13,6 @@ import { ACR_AAL2 } from './oauth';
  *   signed Assertions.
  * - Registered SAML Service Providers (`saml_idp_apps` table).
  */
-
-export const MAX_SAML_IDP_APPS = 50;
 
 export interface SamlIdpApp {
   id: string;
@@ -120,7 +119,8 @@ export async function createSamlIdpApp(
   const countRow = await db
     .prepare('SELECT COUNT(*) AS n FROM saml_idp_apps')
     .first<{ n: number }>();
-  if ((countRow?.n ?? 0) >= MAX_SAML_IDP_APPS) return { ok: false, reason: 'too_many' };
+  if ((countRow?.n ?? 0) >= setting('machines.max_saml_apps'))
+    return { ok: false, reason: 'too_many' };
 
   const id = `sp_${randomToken(12)}`;
   const nameIdFormat =

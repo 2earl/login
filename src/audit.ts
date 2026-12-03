@@ -64,6 +64,7 @@ export type AuditEvent =
   | 'admin.service_registered'
   | 'admin.service_updated'
   | 'admin.service_deleted'
+  | 'admin.setting_changed'
   | 'admin.user_signed_out'
   | 'admin.staff_granted'
   | 'admin.staff_revoked'

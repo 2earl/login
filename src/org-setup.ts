@@ -1,5 +1,6 @@
 import { randomToken } from './crypto';
 import { accountHasAddress, createOrganization } from './orgs';
+import { setting } from './config';
 
 /**
  * Organizations are set up by invitation (DESIGN §4.30). Only 2earl's owner and admins create
@@ -11,10 +12,6 @@ import { accountHasAddress, createOrganization } from './orgs';
  * which is what a token sent to that address would prove, and a forwarded link is useless.
  */
 
-/** How long a setup invitation works. */
-export const SETUP_INVITATION_TTL_SECONDS = 14 * 24 * 60 * 60;
-/** Open setup invitations at once, all of 2earl. */
-export const MAX_OPEN_SETUP_INVITATIONS = 200;
 /** Sending one again: not more often than this. */
 export const RESEND_INTERVAL_SECONDS = 10 * 60;
 
@@ -135,8 +132,8 @@ export async function createSetupInvitation(
         params.orgName,
         params.invitedBy,
         now,
-        now + SETUP_INVITATION_TTL_SECONDS,
-        MAX_OPEN_SETUP_INVITATIONS,
+        now + setting('orgs.setup_invitation_days'),
+        setting('orgs.max_open_setup_invitations'),
       ),
     db
       .prepare(
@@ -164,7 +161,7 @@ export async function markResent(db: D1Database, now: number, id: string): Promi
       `UPDATE org_setup_invitations SET sent_at = ?1, expires_at = ?2
        WHERE id = ?3 AND used_at IS NULL AND expires_at > ?1 AND sent_at <= ?1 - ?4`,
     )
-    .bind(now, now + SETUP_INVITATION_TTL_SECONDS, id, RESEND_INTERVAL_SECONDS)
+    .bind(now, now + setting('orgs.setup_invitation_days'), id, RESEND_INTERVAL_SECONDS)
     .run();
   return result.meta.changes > 0;
 }

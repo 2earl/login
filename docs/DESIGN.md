@@ -1744,6 +1744,34 @@ every customer organization that already held a service account for it or a toke
 policy towards it, for the services that were open to everyone; what staff had turned off in a
 customer app stays off.
 
+### 4.39 Configuration (phase 16)
+
+Decided by the owner on 2026-12-03: what can be a setting is a setting, changed on
+`/admin/settings` without a deploy. Until then about a hundred limits and lifetimes were constants
+in the code, and the only settings were sign-up, the sign-in methods and the first-party scope
+policy.
+
+- **Declared once (`src/config.ts`).** Each setting has a key, a group, what it means, a unit
+  (count, minutes, hours, days, flag), a default (the value the code used before) and bounds.
+  Thirty-one settings in five groups: sign-in and sessions, second factor, organizations,
+  machine access, roles and access. Code reads `setting('<key>')`: durations in seconds.
+- **Stored only when changed.** A changed value is a row of `settings` (`config.<key>`); saving
+  the default removes the row, so nothing has to be migrated when a default changes. A stored
+  value that no longer fits (unknown key, out of bounds) is ignored and the default holds.
+- **Read per request.** `ready()` (`src/runtime.ts`) reads the catalog (§4.38) and the settings
+  at the start of every request, scheduled run and entrypoint call; if the database can't be
+  asked, the isolate's last copy serves.
+- **Who and how.** Staff who may manage staff (the owner) change a group at once, all or
+  nothing, after a fresh second factor; each change is audited (`admin.setting_changed`, with
+  the value before and after). Lowering a limit removes nothing that exists.
+- **`mfa.required`** replaces reading `MFA_REQUIRED` directly: the owner's choice wins, and the
+  variable is the default until they choose.
+- **Not settings, on purpose:** protocol rules (DPoP and SAML clock windows, code lengths, body
+  size caps); retention periods, which the privacy policy states; access and refresh token
+  lifetimes, which apps and a constraint of `sts_policies` rely on; and rules that must not be
+  weakened by a setting (the admin area always needs a second factor). Credentials stay Worker
+  secrets.
+
 ## 5. Protocol surface
 
 ### 5.1 Endpoints

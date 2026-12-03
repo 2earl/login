@@ -12,13 +12,14 @@ import { deleteAccount } from './account';
 import { audit } from './audit';
 import { dueDeletions } from './managed';
 import { deliverStreams } from './org-audit';
-import { ensureCatalog, resolveServiceForResource } from './service-registry';
+import { resolveServiceForResource } from './service-registry';
 import { expiredAssignmentsStatement } from './authz/store';
 import { oldAccessHistoryStatements } from './authz/requests';
 import { oldReviewsStatement } from './authz/reviews';
 import { cleanUpServiceAccounts } from './service-accounts';
 import { verifyStsJwt } from './sts-jwt';
 import { boundKey, challenge, checkAccessToken } from './token-check';
+import { ready } from './runtime';
 
 export { PromptshareDirectory } from './directory';
 export { KycDirectory } from './kyc-directory';
@@ -135,7 +136,7 @@ export default class LoginWorker extends WorkerEntrypoint<Env> {
   override async scheduled(controller: ScheduledController): Promise<void> {
     const now = Math.floor(Date.now() / 1000);
     // The service catalog, for everything below that reads it (DESIGN §4.38).
-    await ensureCatalog(this.env.DB);
+    await ready(this.env.DB);
     // Every minute: organizations' audit streams (DESIGN §4.23).
     const streams = await deliverStreams(this.env, fetch, now).catch((error: unknown) => {
       console.error('audit streams failed', error instanceof Error ? error.name : 'unknown');

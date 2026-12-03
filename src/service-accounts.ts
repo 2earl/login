@@ -6,7 +6,6 @@ import {
   type CredentialProblem,
   type CredentialRow,
   FEDERATION_ALGS,
-  MAX_CREDENTIALS,
   MAX_FEDERATED_LIFETIME,
   MAX_SECRETS,
   credentialRows,
@@ -26,6 +25,7 @@ import { ACCESS_TOKEN_TTL_SECONDS, authorizationServer, type GrantProps } from '
 import { activeServicesOf } from './customers';
 import { resolveAllResources, resolveServiceForResource } from './service-registry';
 import { IDENTITY, allResources, scopesFor, serviceForResource, type Service } from './services';
+import { setting } from './config';
 
 /**
  * Service accounts (DESIGN §4.33): an organization's backends, which act for the organization and
@@ -52,7 +52,6 @@ const JWT_TOKEN_TYPES = [
 ];
 export const JWT_BEARER_ASSERTION = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
 export const ASSERTION_ALGS = ['ES256', 'EdDSA', 'RS256'] as const;
-export const MAX_SERVICE_ACCOUNTS = 20;
 /** The longest a client assertion may be valid for, in seconds. */
 export const MAX_ASSERTION_LIFETIME = 5 * 60;
 const ID = /^sa_[A-Za-z0-9_-]{8,40}$/;
@@ -224,7 +223,8 @@ export async function createServiceAccount(
   )
     .bind(input.orgId)
     .first<{ n: number }>();
-  if ((existing?.n ?? 0) >= MAX_SERVICE_ACCOUNTS) return { ok: false, reason: 'too_many' };
+  if ((existing?.n ?? 0) >= setting('machines.max_service_accounts'))
+    return { ok: false, reason: 'too_many' };
 
   const id = `sa_${randomToken(12)}`;
   const client = await authorizationServer(env)
@@ -275,7 +275,8 @@ export async function addCredential(
   const made = await prepareCredential(env.ISSUER, now, input);
   if (!made.ok) return made;
   const current = await credentialRows(env.DB, accountId);
-  if (current.length + made.rows.length > MAX_CREDENTIALS) return { ok: false, reason: 'too_many' };
+  if (current.length + made.rows.length > setting('machines.max_credentials'))
+    return { ok: false, reason: 'too_many' };
   if (input.kind === 'secret' && current.filter((c) => c.kind === 'secret').length >= MAX_SECRETS) {
     return { ok: false, reason: 'too_many_secrets' };
   }

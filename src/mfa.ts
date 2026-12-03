@@ -1,5 +1,6 @@
 import { base64url, hmacHex, sha256 } from './crypto';
 import type { PasskeyProvider } from './passkey-providers';
+import { setting, settingIsSet } from './config';
 
 /**
  * Second factor (DESIGN §4.7): storage, policy and lockout. The WebAuthn and TOTP checks are in
@@ -11,8 +12,6 @@ export const STEP_UP_MAX_AGE_SECONDS = 5 * 60;
 /** Enrolling the first factor needs a Google sign-in at most this old. */
 export const FIRST_FACTOR_MAX_SESSION_AGE_SECONDS = 10 * 60;
 export const PENDING_TTL_SECONDS = 10 * 60;
-export const MAX_FAILED_ATTEMPTS = 5;
-export const LOCKOUT_SECONDS = 15 * 60;
 export const RECOVERY_CODE_COUNT = 10;
 
 export type FactorKind = 'webauthn' | 'totp';
@@ -45,7 +44,12 @@ export interface TotpRecord {
 /** What the session must do before it can be used. */
 export type MfaGate = 'challenge' | 'enrol' | null;
 
+/**
+ * Whether everyone must enrol: what the owner chose on /admin/settings, or, while they haven't
+ * chosen, the Worker's MFA_REQUIRED variable.
+ */
 export function mfaRequired(env: Env): boolean {
+  if (settingIsSet('mfa.required')) return setting('mfa.required') === 1;
   const flag: string = env.MFA_REQUIRED;
   return flag === 'true';
 }
@@ -427,7 +431,7 @@ export async function recordFailure(db: D1Database, userId: string, now: number)
          mfa_locked_until    = CASE WHEN mfa_failed_attempts + 1 >= ?1 THEN ?2 ELSE mfa_locked_until END
        WHERE id = ?3 RETURNING mfa_locked_until`,
     )
-    .bind(MAX_FAILED_ATTEMPTS, now + LOCKOUT_SECONDS, userId)
+    .bind(setting('mfa.failed_attempts'), now + setting('mfa.lockout_minutes'), userId)
     .first<{ mfa_locked_until: number | null }>();
   return (row?.mfa_locked_until ?? 0) > now;
 }
