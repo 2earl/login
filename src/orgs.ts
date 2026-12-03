@@ -1,7 +1,6 @@
 import { releaseStatements } from './managed';
 import { hmacHex, randomToken } from './crypto';
 import { LOGIN_AUTHZ } from './authz/login-manifest';
-import { SERVICES } from './services';
 
 /**
  * Organizations and roles (DESIGN §4.14). A team of 2earl accounts; each member is an owner, an
@@ -575,14 +574,14 @@ export function deleteOrganizationStatements(
   orgId: string,
 ): D1PreparedStatement[] {
   return [
-    ...SERVICES.filter((service) => service.organizationEvents).map((service) =>
-      db
-        .prepare(
-          `INSERT INTO org_deletion_notices (service, org_id, created_at) VALUES (?, ?, ?)
-           ON CONFLICT (service, org_id) DO NOTHING`,
-        )
-        .bind(service.id, orgId, now),
-    ),
+    // Every service that keeps data for organizations, also one that is switched off.
+    db
+      .prepare(
+        `INSERT INTO org_deletion_notices (service, org_id, created_at)
+         SELECT id, ?, ? FROM registered_services WHERE organization_events = 1
+         ON CONFLICT (service, org_id) DO NOTHING`,
+      )
+      .bind(orgId, now),
     // Its managed accounts become their people's own again (DESIGN §4.18).
     ...releaseStatements(db, now, orgId, true),
     // Members and invitations go with it (ON DELETE CASCADE).
@@ -591,20 +590,7 @@ export function deleteOrganizationStatements(
 }
 
 export async function deleteOrganization(db: D1Database, now: number, orgId: string) {
-  const dynamicOrgServices = await db
-    .prepare('SELECT id FROM registered_services WHERE enabled = 1 AND organization_events = 1')
-    .all<{ id: string }>()
-    .then((r) => r.results.map((x) => x.id))
-    .catch(() => []);
-  const extraNotices = dynamicOrgServices.map((id) =>
-    db
-      .prepare(
-        `INSERT INTO org_deletion_notices (service, org_id, created_at) VALUES (?, ?, ?)
-         ON CONFLICT (service, org_id) DO NOTHING`,
-      )
-      .bind(id, orgId, now),
-  );
-  await db.batch([...extraNotices, ...deleteOrganizationStatements(db, now, orgId)]);
+  await db.batch(deleteOrganizationStatements(db, now, orgId));
 }
 
 // ---- When an owner deletes their account ----------------------------------------------------------

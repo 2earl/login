@@ -1,3 +1,4 @@
+import { RES } from './resources';
 import { env } from 'cloudflare:workers';
 import { makeStaff } from './staff-helpers';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -366,7 +367,7 @@ describe('resource servers (DESIGN §4.12)', () => {
     const created = await post('/admin/apps', {
       action: 'rs_create',
       name: 'Backup server',
-      resource: env.MCP_RESOURCE,
+      resource: RES.MCP_RESOURCE,
     });
     expect(created.status).toBe(200);
     const html = await created.text();

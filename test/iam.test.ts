@@ -1,3 +1,4 @@
+import { RES } from './resources';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
@@ -160,7 +161,7 @@ describe('Full IAM Policy Engine', () => {
     const sa = await createServiceAccount(env, now, {
       orgId,
       name: 'MCP Bot',
-      resource: env.MCP_RESOURCE,
+      resource: RES.MCP_RESOURCE,
       scopes: ['mcp:tools.read'],
       credential: { kind: 'secret' },
       createdBy: userId,

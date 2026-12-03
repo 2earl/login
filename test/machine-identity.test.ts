@@ -1,3 +1,4 @@
+import { RES } from './resources';
 import { enrolInApps } from './enrol';
 import { env } from 'cloudflare:workers';
 import { SignJWT, exportJWK, exportSPKI, generateKeyPair } from 'jose';
@@ -59,7 +60,7 @@ async function account(
   const made = await createServiceAccount(env, NOW, {
     orgId,
     name: 'Backend',
-    resource: env.KYC_RESOURCE,
+    resource: RES.KYC_RESOURCE,
     scopes: ['kyc:sessions.read'],
     credential,
     networks,
@@ -303,13 +304,13 @@ describe('ServiceAccounts entrypoint: apps manage their customers’ accounts', 
       credential: { kind: 'secret' },
     });
     if (!made.ok) throw new Error(made.reason);
-    expect(made.account.resource).toBe(env.KYC_RESOURCE);
+    expect(made.account.resource).toBe(RES.KYC_RESOURCE);
     expect(made.secret).toMatch(/^2earl_sa_/);
     // An MCP account of the same organization is not KYC's to see.
     await createServiceAccount(env, NOW, {
       orgId,
       name: 'Other app',
-      resource: env.MCP_RESOURCE,
+      resource: RES.MCP_RESOURCE,
       scopes: ['mcp:tools.read'],
       credential: { kind: 'secret' },
       createdBy: userId,

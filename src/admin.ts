@@ -46,28 +46,22 @@ import {
   type AppEnv,
 } from './http';
 import { deliverDeletionNotices, pendingNotices } from './deletion-notices';
+import { createTeam, enrol, setEnrolmentStatus, teams, unenrol } from './customers';
 import {
-  createTeam,
-  enrol,
-  resolveIsCustomerService,
-  setEnrolmentStatus,
-  teams,
-  unenrol,
-} from './customers';
-import {
-  deleteDynamicService,
-  listDynamicServices,
+  deleteService,
+  listServices,
   resolveAllResources,
+  resolveAllServices,
   resolveAuthzServices,
-  resolveCustomerServices,
+  resolveService,
   resolveServiceForResource,
   resolveSystemRole,
   resolveTeamServices,
-  setDynamicServiceEnabled,
-  upsertDynamicService,
+  serviceUse,
+  setServiceEnabled,
+  upsertService,
 } from './service-registry';
 import { createResourceServer, deleteResourceServer, listResourceServers } from './introspection';
-import { SERVICES } from './services';
 import { isStepUpFresh, listFactors, remainingRecoveryCodes } from './mfa';
 import { randomToken } from './crypto';
 import { setSignupMode, signupMode } from './settings';
@@ -327,7 +321,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         suspendedOrgs: counts?.suspended_orgs ?? 0,
         unusedOrgs: counts?.unused ?? 0,
         staff: counts?.staff ?? 0,
-        apps: (await resolveCustomerServices(c.env)).map((service) => {
+        apps: (await resolveAllServices(c.env)).map((service) => {
           const row = perApp.results.find((r) => r.service === service.id);
           return {
             service: service.id,
@@ -1095,7 +1089,6 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         service,
         session.user.id,
         () => `org_${randomToken(12)}`,
-        c.env,
       );
       if (!made.ok) {
         return fail(
@@ -1153,11 +1146,13 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const service = typeof raw === 'string' ? raw : '';
     const now = deps.now();
     const refuse = (code: keyof typeof ERRORS) => c.redirect(`${back}?error=${code}`, 303);
-    if (!(await resolveIsCustomerService(c.env, service))) return refuse('app_unknown');
+    // Any service in the catalog: staff decide which organization uses which (DESIGN §4.38).
+    if (!(await resolveService(c.env, service)) || service === 'login')
+      return refuse('app_unknown');
     let event: AuditEvent;
     let done: string;
     if (action === 'enrol') {
-      const result = await enrol(c.env.DB, now, orgId, service, who.session.user.id, c.env);
+      const result = await enrol(c.env.DB, now, orgId, service, who.session.user.id);
       if (!result.ok) {
         return refuse(result.reason === 'enrolled' ? 'app_enrolled' : 'app_not_customer');
       }
@@ -1304,7 +1299,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     return c.html(
       adminOrgPage({
         detail,
-        customerServices: await resolveCustomerServices(c.env),
+        customerServices: await resolveAllServices(c.env),
         ...flash(c, who.role),
       }),
     );
@@ -1707,19 +1702,15 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
 
   // ---- Dynamic Service Registry (/admin/services) ----------------------------------------------
 
-  const servicesHtml = async (c: AppContext, view: AdminView) =>
-    adminServicesPage({
-      builtin: SERVICES.map((s) => ({
-        id: s.id,
-        name: s.name,
-        resource: s.resource(c.env),
-        scopes: Object.keys(s.scopes),
-        hasAuthz: Boolean(s.authz),
-        customers: Boolean(s.authz?.customers),
-      })),
-      dynamic: await listDynamicServices(c.env.DB, true),
+  const servicesHtml = async (c: AppContext, view: AdminView) => {
+    const services = await listServices(c.env.DB, true);
+    return adminServicesPage({
+      services: await Promise.all(
+        services.map(async (s) => ({ ...s, use: await serviceUse(c.env.DB, s.id) })),
+      ),
       ...view,
     });
+  };
 
   app.get('/admin/services', async (c) => {
     const who = await staff(c, staffCan.manageStaff);
@@ -1760,19 +1751,32 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         }
         scopes[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim();
       }
-      let authz: unknown;
-      const authzRaw = field('authz_json');
-      if (authzRaw) {
+      const json = (key: string): { ok: true; value: unknown } | { ok: false } => {
+        const raw = field(key);
+        if (!raw) return { ok: true, value: undefined };
         try {
-          authz = JSON.parse(authzRaw);
+          return { ok: true, value: JSON.parse(raw) as unknown };
         } catch {
-          return c.html(
-            await servicesHtml(c, { role, error: 'Authz manifest JSON is not valid JSON.' }),
-            400,
-          );
+          return { ok: false };
         }
+      };
+      const authz = json('authz_json');
+      const endpoints = json('endpoints_json');
+      const clients = json('first_party_clients_json');
+      if (!authz.ok || !endpoints.ok || !clients.ok) {
+        return c.html(
+          await servicesHtml(c, {
+            role,
+            error: !authz.ok
+              ? 'The permissions and roles are not valid JSON.'
+              : !endpoints.ok
+                ? 'The endpoints are not valid JSON.'
+                : 'The first-party clients are not valid JSON.',
+          }),
+          400,
+        );
       }
-      const saved = await upsertDynamicService(
+      const saved = await upsertService(
         c.env.DB,
         now,
         {
@@ -1782,21 +1786,42 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           scopes,
           dpop: form.get('dpop') === '1',
           organizationEvents: form.get('organization_events') === '1',
+          deletionBinding: field('deletion_binding'),
           deletionWebhookUrl: field('deletion_webhook_url') || null,
-          ...(authz !== undefined ? { authz } : {}),
+          ...(Array.isArray(endpoints.value)
+            ? {
+                endpoints: endpoints.value as {
+                  name: string;
+                  resource: string;
+                  scopes: string[];
+                }[],
+              }
+            : endpoints.value !== undefined
+              ? { endpoints: [{ name: '', resource: '', scopes: [] }] }
+              : {}),
+          ...(clients.value !== undefined && clients.value !== null
+            ? { firstPartyClients: clients.value as Record<string, string[]> }
+            : {}),
+          ...(authz.value !== undefined ? { authz: authz.value } : {}),
         },
         session.user.id,
       );
       if (!saved.ok) {
         const msgs: Record<string, string> = {
           invalid_id: 'Service ID must be 2–31 lowercase letters, digits, hyphens, or underscores.',
-          builtin_conflict: 'That service ID is reserved by a built-in service.',
+          reserved_id: 'That service ID is login’s own.',
           invalid_name: 'Enter a display name.',
           invalid_resource: 'Canonical resource URL must be https.',
-          invalid_scopes: `Every scope must start with "${id}:" and have a consent description.`,
+          resource_taken: 'Another service already answers at one of these addresses.',
+          invalid_scopes: `Give at least one scope; each must start with "${id}:" and have a consent description.`,
+          invalid_endpoints:
+            'Each endpoint needs a name, an https resource and scopes of this service.',
+          invalid_clients:
+            'First-party clients: each scope of this service maps to a list of https client IDs.',
+          invalid_binding: 'The Service Binding name is upper case, as in wrangler.jsonc.',
           invalid_webhook: 'Deletion webhook URL must be https.',
           invalid_authz:
-            'Authz manifest JSON is invalid or has permissions not prefixed with the service ID.',
+            'The permissions and roles are invalid, or name something not prefixed with the service ID.',
         };
         return c.html(
           await servicesHtml(c, {
@@ -1807,14 +1832,12 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         );
       }
       await record(c, session, 'admin.service_registered', { service: saved.service.id });
-      return c.html(
-        await servicesHtml(c, { role, notice: `Registered service "${saved.service.name}".` }),
-      );
+      return c.html(await servicesHtml(c, { role, notice: `Saved "${saved.service.name}".` }));
     }
 
     if (action === 'enable' || action === 'disable') {
       const id = field('id');
-      if (await setDynamicServiceEnabled(c.env.DB, now, id, action === 'enable')) {
+      if (await setServiceEnabled(c.env.DB, now, id, action === 'enable')) {
         await record(c, session, 'admin.service_updated', {
           service: id,
           enabled: action === 'enable',
@@ -1830,9 +1853,20 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
 
     if (action === 'delete') {
       const id = field('id');
-      if (await deleteDynamicService(c.env.DB, id)) {
-        await record(c, session, 'admin.service_deleted', { service: id });
+      const removed = await deleteService(c.env.DB, id);
+      if (!removed.ok) {
+        return c.html(
+          await servicesHtml(c, {
+            role,
+            error:
+              removed.reason === 'in_use'
+                ? 'Organizations still use that service (turned on, a service account or its team). Disable it instead, or turn it off for them first.'
+                : 'That service is no longer in the catalog.',
+          }),
+          409,
+        );
       }
+      await record(c, session, 'admin.service_deleted', { service: id });
       return c.html(await servicesHtml(c, { role, notice: 'Service deleted.' }));
     }
 

@@ -1,3 +1,4 @@
+import { RES } from './resources';
 import { createHash, randomBytes } from 'node:crypto';
 import { env } from 'cloudflare:workers';
 import { createLocalJWKSet, exportJWK, generateKeyPair, jwtVerify, SignJWT } from 'jose';
@@ -60,7 +61,7 @@ async function issueUserToken(
     state: 's',
     code_challenge: challenge,
     code_challenge_method: 'S256',
-    resource: options.resource ?? env.MCP_RESOURCE,
+    resource: options.resource ?? RES.MCP_RESOURCE,
   });
   const consent = await call(app, `/authorize?${query.toString()}`, {
     cookies: { '__Host-session': session },
@@ -89,7 +90,7 @@ async function issueUserToken(
       redirect_uri: 'https://client.example/callback',
       client_id: clientId,
       code_verifier: verifier,
-      resource: options.resource ?? env.MCP_RESOURCE,
+      resource: options.resource ?? RES.MCP_RESOURCE,
     }),
     ip: freshIp(),
   });
@@ -159,8 +160,8 @@ beforeEach(async () => {
       tokenEndpointAuthMethod: 'none',
     });
   clientId = client.clientId;
-  kycRs = await createResourceServer(env.DB, now, 'KYC RS', env.KYC_RESOURCE);
-  mcpRs = await createResourceServer(env.DB, now, 'MCP RS', env.MCP_RESOURCE);
+  kycRs = await createResourceServer(env.DB, now, 'KYC RS', RES.KYC_RESOURCE);
+  mcpRs = await createResourceServer(env.DB, now, 'MCP RS', RES.MCP_RESOURCE);
 });
 
 describe('RFC 8693 Security Token Service (STS)', () => {
@@ -190,7 +191,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
         grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
         subject_token: userTok.access_token,
         subject_token_type: ACCESS_TOKEN_TYPE,
-        resource: env.KYC_RESOURCE,
+        resource: RES.KYC_RESOURCE,
       }),
       ip: freshIp(),
     });
@@ -220,7 +221,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
       active: true,
       sub: userId,
       scope: 'mcp:tools.read',
-      aud: env.MCP_RESOURCE,
+      aud: RES.MCP_RESOURCE,
     });
     expect(inspected.act).toBeUndefined();
 
@@ -281,7 +282,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
     const made = await createServiceAccount(env, now, {
       orgId,
       name: 'MCP-to-KYC Gateway',
-      resource: env.KYC_RESOURCE,
+      resource: RES.KYC_RESOURCE,
       scopes: ['kyc:sessions.read'],
       credential: { kind: 'secret' },
       createdBy: userId,
@@ -316,7 +317,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
         subject_token_type: ACCESS_TOKEN_TYPE,
         actor_token: actorTok.access_token,
         actor_token_type: ACCESS_TOKEN_TYPE,
-        resource: env.KYC_RESOURCE,
+        resource: RES.KYC_RESOURCE,
         scope: 'kyc:sessions.read',
       }),
       ip: freshIp(),
@@ -333,16 +334,16 @@ describe('RFC 8693 Security Token Service (STS)', () => {
       sub: userId,
       sub_type: 'user',
       organization: orgId,
-      aud: env.KYC_RESOURCE,
+      aud: RES.KYC_RESOURCE,
       scope: 'kyc:sessions.read',
       act: { sub: made.account.id, client_id: made.account.clientId },
     });
 
-    const checked = await checkAccessToken(env, now, env.KYC_RESOURCE, {
+    const checked = await checkAccessToken(env, now, RES.KYC_RESOURCE, {
       authorization: `Bearer ${body.access_token}`,
       dpop: null,
       method: 'GET',
-      url: env.KYC_RESOURCE,
+      url: RES.KYC_RESOURCE,
     });
     expect(checked.ok).toBe(true);
     if (checked.ok) {
@@ -352,11 +353,11 @@ describe('RFC 8693 Security Token Service (STS)', () => {
     // Once the subject token's remaining 120s elapses, the OBO token is immediately inactive!
     now += 125;
     expect((await introspect(kycRs, body.access_token)).active).toBe(false);
-    const expiredCheck = await checkAccessToken(env, now, env.KYC_RESOURCE, {
+    const expiredCheck = await checkAccessToken(env, now, RES.KYC_RESOURCE, {
       authorization: `Bearer ${body.access_token}`,
       dpop: null,
       method: 'GET',
-      url: env.KYC_RESOURCE,
+      url: RES.KYC_RESOURCE,
     });
     expect(expiredCheck.ok).toBe(false);
   });
@@ -373,7 +374,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
     const strangerSa = await createServiceAccount(env, now, {
       orgId: org2Id,
       name: 'Other Org SA',
-      resource: env.KYC_RESOURCE,
+      resource: RES.KYC_RESOURCE,
       scopes: ['kyc:sessions.read'],
       credential: { kind: 'secret' },
       createdBy: userId,
@@ -402,7 +403,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
     const sameResSa = await createServiceAccount(env, now, {
       orgId,
       name: 'MCP Gateway SA',
-      resource: env.MCP_RESOURCE,
+      resource: RES.MCP_RESOURCE,
       scopes: ['mcp:tools.read', 'mcp:promptshare.read'],
       credential: { kind: 'secret' },
       createdBy: userId,
@@ -431,7 +432,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
     const mcpSa = await createServiceAccount(env, now, {
       orgId,
       name: 'MCP Orchestrator',
-      resource: env.MCP_RESOURCE,
+      resource: RES.MCP_RESOURCE,
       scopes: ['mcp:tools.read'],
       credential: { kind: 'secret' },
       createdBy: userId,
@@ -450,7 +451,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
         subject_token_type: ACCESS_TOKEN_TYPE,
         client_id: mcpSa.account.id,
         client_secret: mcpSa.secret ?? '',
-        resource: env.KYC_RESOURCE,
+        resource: RES.KYC_RESOURCE,
         scope: 'kyc:sessions.read',
       }),
       ip: freshIp(),
@@ -462,7 +463,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
     const saved = await upsertStsPolicy(env, now, {
       orgId,
       actorAccountId: mcpSa.account.id,
-      targetResource: env.KYC_RESOURCE,
+      targetResource: RES.KYC_RESOURCE,
       allowedScopes: ['kyc:sessions.read'],
       maxTtlSeconds: 180,
       requireAal2: true,
@@ -480,7 +481,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
         subject_token_type: ACCESS_TOKEN_TYPE,
         client_id: mcpSa.account.id,
         client_secret: mcpSa.secret ?? '',
-        resource: env.KYC_RESOURCE,
+        resource: RES.KYC_RESOURCE,
         scope: 'kyc:sessions.read',
       }),
       ip: freshIp(),
@@ -501,7 +502,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
         subject_token_type: ACCESS_TOKEN_TYPE,
         client_id: mcpSa.account.id,
         client_secret: mcpSa.secret ?? '',
-        resource: env.KYC_RESOURCE,
+        resource: RES.KYC_RESOURCE,
         scope: 'kyc:sessions.read',
       }),
       ip: freshIp(),
@@ -515,11 +516,11 @@ describe('RFC 8693 Security Token Service (STS)', () => {
     expect(body.scope).toBe('kyc:sessions.read');
     expect(body.expires_in).toBeLessThanOrEqual(180);
 
-    const verified = await checkAccessToken(env, now, env.KYC_RESOURCE, {
+    const verified = await checkAccessToken(env, now, RES.KYC_RESOURCE, {
       authorization: `Bearer ${body.access_token}`,
       dpop: null,
       method: 'GET',
-      url: env.KYC_RESOURCE,
+      url: RES.KYC_RESOURCE,
     });
     expect(verified.ok).toBe(true);
     if (verified.ok) {
@@ -532,7 +533,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
     const mcpSa = await createServiceAccount(env, now, {
       orgId,
       name: 'MCP JWT Actor',
-      resource: env.MCP_RESOURCE,
+      resource: RES.MCP_RESOURCE,
       scopes: ['mcp:tools.read'],
       credential: { kind: 'secret' },
       createdBy: userId,
@@ -542,7 +543,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
     const kycSa = await createServiceAccount(env, now, {
       orgId,
       name: 'KYC JWT Actor',
-      resource: env.KYC_RESOURCE,
+      resource: RES.KYC_RESOURCE,
       scopes: ['kyc:sessions.read'],
       credential: { kind: 'secret' },
       createdBy: userId,
@@ -552,7 +553,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
     await upsertStsPolicy(env, now, {
       orgId,
       actorAccountId: mcpSa.account.id,
-      targetResource: env.KYC_RESOURCE,
+      targetResource: RES.KYC_RESOURCE,
       allowedScopes: ['kyc:sessions.read'],
       maxTtlSeconds: 240,
       requireAal2: false,
@@ -571,7 +572,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
         requested_token_type: JWT_ACCESS_TOKEN_TYPE,
         client_id: mcpSa.account.id,
         client_secret: mcpSa.secret ?? '',
-        resource: env.KYC_RESOURCE,
+        resource: RES.KYC_RESOURCE,
         scope: 'kyc:sessions.read',
       }),
       ip: freshIp(),
@@ -592,7 +593,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
     const jwks = createLocalJWKSet({ keys });
     const { payload, protectedHeader } = await jwtVerify(jwtBody.access_token, jwks, {
       issuer: env.ISSUER,
-      audience: env.KYC_RESOURCE,
+      audience: RES.KYC_RESOURCE,
       typ: 'at+jwt',
     });
     expect(protectedHeader.typ).toBe('at+jwt');
@@ -617,11 +618,11 @@ describe('RFC 8693 Security Token Service (STS)', () => {
     expect(introBody.sub).toBe(userId);
     expect(introBody.act?.sub).toBe(mcpSa.account.id);
 
-    const checked = await checkAccessToken(env, now, env.KYC_RESOURCE, {
+    const checked = await checkAccessToken(env, now, RES.KYC_RESOURCE, {
       authorization: `Bearer ${jwtBody.access_token}`,
       dpop: null,
       method: 'GET',
-      url: env.KYC_RESOURCE,
+      url: RES.KYC_RESOURCE,
     });
     expect(checked.ok).toBe(true);
 
@@ -635,18 +636,18 @@ describe('RFC 8693 Security Token Service (STS)', () => {
         subject_token_type: JWT_ACCESS_TOKEN_TYPE,
         client_id: kycSa.account.id,
         client_secret: kycSa.secret ?? '',
-        resource: env.KYC_RESOURCE,
+        resource: RES.KYC_RESOURCE,
         scope: 'kyc:sessions.read',
       }),
       ip: freshIp(),
     });
     expect(chained.status).toBe(200);
     const chainedBody = await chained.json<{ access_token: string }>();
-    const chainedCheck = await checkAccessToken(env, now, env.KYC_RESOURCE, {
+    const chainedCheck = await checkAccessToken(env, now, RES.KYC_RESOURCE, {
       authorization: `Bearer ${chainedBody.access_token}`,
       dpop: null,
       method: 'GET',
-      url: env.KYC_RESOURCE,
+      url: RES.KYC_RESOURCE,
     });
     expect(chainedCheck.ok).toBe(true);
     if (chainedCheck.ok) {
@@ -659,7 +660,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
     const sa = await createServiceAccount(env, now, {
       orgId,
       name: 'UI Policy SA',
-      resource: env.MCP_RESOURCE,
+      resource: RES.MCP_RESOURCE,
       scopes: ['mcp:tools.read'],
       credential: { kind: 'secret' },
       createdBy: userId,
@@ -675,7 +676,7 @@ describe('RFC 8693 Security Token Service (STS)', () => {
       cookies: { '__Host-session': session },
       body: new URLSearchParams([
         ['action', 'add_sts_policy'],
-        ['scope', `${env.KYC_RESOURCE} kyc:sessions.read`],
+        ['scope', `${RES.KYC_RESOURCE} kyc:sessions.read`],
         ['max_ttl_seconds', '120'],
         ['require_aal2', '1'],
       ]),

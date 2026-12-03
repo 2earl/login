@@ -1,3 +1,4 @@
+import { RES } from './resources';
 import { env } from 'cloudflare:workers';
 import { createLocalJWKSet, decodeJwt, jwtVerify, type JSONWebKeySet } from 'jose';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -203,7 +204,7 @@ describe('signing in with 2earl', () => {
     // A token for the MCP gateway is bound to the gateway: useless here (RFC 8707).
     const mcp = await authorizePath({
       scope: 'mcp:tools.read',
-      resource: env.MCP_RESOURCE,
+      resource: RES.MCP_RESOURCE,
       nonce: null,
     });
     const { location } = await approve(mcp.path, ['mcp:tools.read']);
@@ -213,7 +214,7 @@ describe('signing in with 2earl', () => {
       redirect_uri: REDIRECT_URI,
       client_id: clientId,
       code_verifier: mcp.verifier,
-      resource: env.MCP_RESOURCE,
+      resource: RES.MCP_RESOURCE,
     });
     expect(body.id_token).toBeUndefined();
     const wrongAudience = await call(app, '/userinfo', {
@@ -277,7 +278,7 @@ describe('signing in with 2earl', () => {
   it('never mixes openid with a service’s scopes, and still needs resource without openid', async () => {
     const mixed = await authorizePath({
       scope: 'openid mcp:tools.read',
-      resource: env.MCP_RESOURCE,
+      resource: RES.MCP_RESOURCE,
     });
     const one = await call(app, mixed.path, { cookies: { '__Host-session': session } });
     expect(new URL(one.headers.get('Location') ?? 'about:blank').searchParams.get('error')).toBe(

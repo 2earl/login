@@ -1,3 +1,4 @@
+import { RES } from './resources';
 import { env, exports } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { allResources, scopesFor, serviceForResource } from '../src/services';
@@ -9,13 +10,13 @@ describe('Emanet in the service registry', () => {
   it('gives each app its own resource and scope', () => {
     const resources = allResources(env);
     for (const resource of [
-      env.EMANET_KURUMSAL_RESOURCE,
-      env.EMANET_SAHA_RESOURCE,
-      env.EMANET_MERKEZ_RESOURCE,
+      RES.EMANET_KURUMSAL_RESOURCE,
+      RES.EMANET_SAHA_RESOURCE,
+      RES.EMANET_MERKEZ_RESOURCE,
     ]) {
       expect(resources).toContain(resource);
     }
-    const saha = serviceForResource(env, env.EMANET_SAHA_RESOURCE);
+    const saha = serviceForResource(env, RES.EMANET_SAHA_RESOURCE);
     expect(saha?.name).toBe('Emanet Saha');
     // A token for the agents' app carries only the agents' scope.
     expect(
@@ -25,9 +26,9 @@ describe('Emanet in the service registry', () => {
         'emanet:partner',
       ]),
     ).toEqual(['emanet:field']);
-    const merkez = serviceForResource(env, env.EMANET_MERKEZ_RESOURCE);
+    const merkez = serviceForResource(env, RES.EMANET_MERKEZ_RESOURCE);
     expect(Object.keys(merkez?.scopes ?? {})).toEqual(['emanet:control']);
-    expect(serviceForResource(env, env.EMANET_KURUMSAL_RESOURCE)?.deletionBinding).toBe(
+    expect(serviceForResource(env, RES.EMANET_KURUMSAL_RESOURCE)?.deletionBinding).toBe(
       'EMANET_EVENTS',
     );
   });

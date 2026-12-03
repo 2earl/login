@@ -13,7 +13,7 @@ import {
   resolveAllServices,
   resolveServiceForResource,
 } from './service-registry';
-import { ALL_SCOPES, IDENTITY, allResources, scopeLabel } from './services';
+import { IDENTITY, allResources, allScopes, scopeLabel } from './services';
 import { isUserActive } from './users';
 
 /**
@@ -24,7 +24,6 @@ import { isUserActive } from './users';
  */
 
 /** Every scope this server can grant, from the service registry (src/services.ts). */
-export const SCOPES = ALL_SCOPES;
 export { scopeLabel };
 
 /** DESIGN §5.2 */
@@ -327,7 +326,7 @@ function buildServer(
 
 /** One server per issuer/resource configuration; built once per isolate. */
 export function authorizationServer(env: Env): OAuthAuthorizationServer<Env> {
-  return buildServer(env, allResources(env), Object.keys(SCOPES));
+  return buildServer(env, allResources(env), Object.keys(allScopes()));
 }
 
 /** Dynamic authorization server including D1-registered services. */

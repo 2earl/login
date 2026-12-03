@@ -1,3 +1,4 @@
+import { RES } from './resources';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { pkceChallenge, randomToken } from '../src/crypto';
@@ -21,7 +22,7 @@ import {
 } from './helpers';
 
 const REDIRECT_URI = 'https://client.example/callback';
-const RESOURCE = env.MCP_RESOURCE;
+const RESOURCE = RES.MCP_RESOURCE;
 const SAME_ORIGIN = { Origin: ORIGIN, 'Sec-Fetch-Site': 'same-origin' };
 const FORM = { 'Content-Type': 'application/x-www-form-urlencoded' };
 

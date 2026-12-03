@@ -133,9 +133,9 @@ export async function resolveServiceAccountScopes(env: Env, resource: string): P
 }
 
 /**
- * Resources a specific organization may create service accounts or STS policies for:
- * customer-enrolled apps (`authz.customers`) are shown ONLY when the org is an active customer
- * of that app; internal app teams never see customer-only apps.
+ * Resources a specific organization may create service accounts or STS policies for: those of
+ * the services 2earl staff turned on for it (`org_services`, active), whatever the service. An
+ * app's team gets its own app's, unless that app's accounts belong to its customers.
  */
 export async function orgServiceAccountResources(
   env: Env,
@@ -147,8 +147,7 @@ export async function orgServiceAccountResources(
     .bind(orgId)
     .first<{ kind: string; internal_service: string | null }>();
   if (!org) return [];
-  const active =
-    org.kind === 'customer' ? await activeServicesOf(db, orgId, env) : new Set<string>();
+  const active = org.kind === 'customer' ? await activeServicesOf(db, orgId) : new Set<string>();
   const resources = await resolveAllResources(env);
   const out: { resource: string; label: string; scopes: string[] }[] = [];
   for (const resource of resources) {
@@ -156,10 +155,11 @@ export async function orgServiceAccountResources(
     if (!svc) continue;
     const scopes = serviceAccountScopesFor(svc);
     if (scopes.length === 0) continue;
-    if (svc.authz?.customers) {
-      if (org.kind !== 'customer' || !active.has(svc.id)) continue;
-    } else if (org.kind === 'internal' && org.internal_service && svc.id !== org.internal_service) {
-      // Internal teams only manage service accounts for their own service (if any).
+    if (org.kind === 'customer') {
+      // Only what 2earl staff turned on for this organization (DESIGN §4.38).
+      if (!active.has(svc.id)) continue;
+    } else if (svc.authz?.customers || svc.id !== org.internal_service) {
+      // An app's team: its own app only, and never an app whose accounts belong to customers.
       continue;
     }
     out.push({ resource, label: svc.name, scopes });

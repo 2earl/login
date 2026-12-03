@@ -6,7 +6,7 @@ import { escapeHtml, formatDate, page } from './pages';
 import { authzOf, type Service } from './services';
 import type { RegisteredServiceRecord } from './service-registry';
 import { icon, type IconName } from './icons';
-import { CUSTOMER_SERVICES, TEAM_SERVICES, serviceName, type Team } from './customers';
+import { serviceName, type Team } from './customers';
 import { STAFF_LABEL, staffCan, type StaffMember, type StaffRole } from './staff';
 
 /**
@@ -817,7 +817,7 @@ function setupRow(inv: SetupInvitation, viewer: StaffRole, now: number): string 
 function teamsSection(
   list: Team[],
   viewer: StaffRole,
-  teamServices: readonly Pick<Service, 'id' | 'name'>[] = TEAM_SERVICES,
+  teamServices: readonly Pick<Service, 'id' | 'name'>[] = [],
 ): string {
   const rows = teamServices
     .map((service) => {
@@ -981,7 +981,7 @@ function appsSection(
   org: AdminOrg,
   viewer: StaffRole,
   enrolments: AdminOrgDetail['enrolments'] = [],
-  customerServices: readonly Pick<Service, 'id' | 'name'>[] = CUSTOMER_SERVICES,
+  customerServices: readonly Pick<Service, 'id' | 'name'>[] = [],
 ): string {
   if (org.team) {
     return (
@@ -1030,8 +1030,8 @@ function appsSection(
     })
     .join('');
   return (
-    '<section class="section" aria-labelledby="apps-heading"><h2 id="apps-heading">Apps</h2>' +
-    '<p class="section-text">Turn an app on once the agreement with the organization is in place. While it’s on, the organization’s people have the app’s roles; suspended, they have none until you resume it.</p>' +
+    '<section class="section" aria-labelledby="apps-heading"><h2 id="apps-heading">Services</h2>' +
+    '<p class="section-text">The organization uses only the services turned on here. Turn one on once the agreement with the organization is in place: from then it appears in the organization (service accounts, roles), and its people have its roles. Suspended, they have none until you resume it.</p>' +
     `<ul class="admin-list">${rows}</ul></section>`
   );
 }
@@ -1809,76 +1809,79 @@ export function adminNeedsFactorPage(): string {
   );
 }
 
+/** The fields of one service, for registering it and for changing it. */
+function serviceFields(s: RegisteredServiceRecord | null): string {
+  const id = s?.id ?? '<id>';
+  const scopesText = s
+    ? Object.entries(s.scopes)
+        .map(([k, v]) => `${k} = ${v}`)
+        .join('\n')
+    : '';
+  const json = (value: unknown, empty: boolean) => (empty ? '' : JSON.stringify(value, null, 2));
+  return (
+    (s
+      ? `<input type="hidden" name="id" value="${escapeHtml(s.id)}">`
+      : '<label class="field"><span>Service ID (lowercase, e.g. billing; never changes)</span><input name="id" type="text" required pattern="[a-z][a-z0-9_-]{1,30}" maxlength="31" placeholder="billing" autocomplete="off" spellcheck="false"></label>') +
+    `<label class="field"><span>Display name</span><input name="name" type="text" required maxlength="80" value="${escapeHtml(s?.name ?? '')}" placeholder="2earl Billing" autocomplete="off"></label>` +
+    `<label class="field"><span>Canonical resource URL (https): the audience of its tokens</span><input name="resource" type="url" required value="${escapeHtml(s?.resource ?? '')}" placeholder="https://billing.2earl.com" autocomplete="off"></label>` +
+    `<label class="field"><span>Scopes (one per line: <code>${escapeHtml(id)}:&lt;scope&gt; = Consent description</code>)</span>` +
+    `<textarea name="scopes" rows="${String(Math.max(3, Object.keys(s?.scopes ?? {}).length + 1))}" required spellcheck="false" placeholder="billing:invoices.read = Read your organization’s invoices">${escapeHtml(scopesText)}</textarea></label>` +
+    '<label class="field"><span>Endpoints (optional JSON): narrower addresses of the service, each with some of its scopes</span>' +
+    `<textarea name="endpoints_json" rows="3" spellcheck="false" placeholder='[{"name":"Billing API","resource":"https://api.billing.2earl.com","scopes":["billing:invoices.read"]}]'>${escapeHtml(json(s?.endpoints, !s || s.endpoints.length === 0))}</textarea></label>` +
+    '<label class="field"><span>First-party clients (optional JSON): scopes only these client IDs may ask for, such as the app’s own sign-in. Organizations can’t give these scopes to service accounts</span>' +
+    `<textarea name="first_party_clients_json" rows="3" spellcheck="false" placeholder='{"billing:console":["https://billing.2earl.com/oauth/client.json"]}'>${escapeHtml(json(s?.firstPartyClients, !s || Object.keys(s.firstPartyClients).length === 0))}</textarea></label>` +
+    `<label class="field"><span>Account deletion and export: Service Binding name (optional; must exist in login’s wrangler.jsonc)</span><input name="deletion_binding" type="text" pattern="[A-Z][A-Z0-9_]{0,62}" value="${escapeHtml(s?.deletionBinding ?? '')}" placeholder="BILLING_EVENTS" autocomplete="off" spellcheck="false"></label>` +
+    `<label class="field"><span>Account deletion: webhook URL (optional, https; needs no deploy)</span><input name="deletion_webhook_url" type="url" value="${escapeHtml(s?.deletionWebhookUrl ?? '')}" placeholder="https://billing.2earl.com/webhooks/account-events" autocomplete="off"></label>` +
+    `<label class="confirm"><input type="checkbox" name="dpop" value="1"${s?.dpop ? ' checked' : ''}><span>The resource checks DPoP proofs</span></label>` +
+    `<label class="confirm"><input type="checkbox" name="organization_events" value="1"${s?.organizationEvents ? ' checked' : ''}><span>Keeps data for organizations: tell it when one is deleted</span></label>` +
+    '<label class="field"><span>Permissions and roles (optional JSON manifest: permissions, roles, orgDefaults, staffDefaults, teamDefaults, scopeGrants, customers, enrolPermission, enrolOnInvite, selfService, supportRole, exclusive, resourceTypes)</span>' +
+    `<textarea name="authz_json" rows="${s?.authz ? '12' : '6'}" spellcheck="false" placeholder='{"permissions":{"billing:invoices.read":"Read invoices"},"roles":{"billing:viewer":{"name":"Billing viewer","assignable":"org","permissions":["billing:invoices.read"]}},"orgDefaults":{"owner":"billing:viewer"},"scopeGrants":{"billing:invoices.read":["billing:invoices.read"]}}'>${escapeHtml(json(s?.authz, !s?.authz))}</textarea></label>`
+  );
+}
+
 export function adminServicesPage(
   params: AdminView & {
-    builtin: {
-      id: string;
-      name: string;
-      resource: string;
-      scopes: string[];
-      hasAuthz: boolean;
-      customers: boolean;
-    }[];
-    dynamic: RegisteredServiceRecord[];
+    services: (RegisteredServiceRecord & {
+      use: { organizations: number; serviceAccounts: number; team: boolean };
+    })[];
   },
 ): string {
-  const builtinRows = params.builtin
-    .map(
-      (s) =>
-        '<li class="admin-row"><div class="app-main">' +
-        `<p class="app-name">${escapeHtml(s.name)} ${chip('Built-in', 'muted')}` +
-        (s.customers ? ` ${chip('Customer app', 'good')}` : '') +
-        (s.hasAuthz ? ` ${chip('RBAC/IAM', 'muted')}` : '') +
-        '</p>' +
-        `<p class="app-meta">ID <code>${escapeHtml(s.id)}</code> · <code>${escapeHtml(s.resource)}</code></p>` +
-        `<p class="app-meta">Scopes: ${s.scopes.map((sc) => `<code>${escapeHtml(sc)}</code>`).join(' ')}</p>` +
-        '</div></li>',
-    )
-    .join('');
-
-  const dynamicRows =
-    params.dynamic.length === 0
-      ? '<p class="empty">No dynamically registered services yet.</p>'
-      : `<ul class="admin-list">${params.dynamic
+  const rows =
+    params.services.length === 0
+      ? '<p class="empty">No services yet.</p>'
+      : `<ul class="admin-list">${params.services
           .map((s) => {
-            const scopesText = Object.entries(s.scopes)
-              .map(([k, v]) => `${k} = ${v}`)
-              .join('\n');
-            const authzText = s.authz ? JSON.stringify(s.authz, null, 2) : '';
+            const inUse = s.use.organizations > 0 || s.use.serviceAccounts > 0 || s.use.team;
             return (
               '<li class="admin-row"><div class="app-main">' +
               `<p class="app-name">${escapeHtml(s.name)} ${chip(s.enabled ? 'Enabled' : 'Disabled', s.enabled ? 'good' : 'alert')}` +
               (s.authz?.customers ? ` ${chip('Customer app', 'good')}` : '') +
-              (s.authz ? ` ${chip('RBAC/IAM', 'muted')}` : '') +
+              (s.authz ? ` ${chip('Roles', 'muted')}` : '') +
               (s.dpop ? ` ${chip('DPoP', 'muted')}` : '') +
               (s.organizationEvents ? ` ${chip('Org events', 'muted')}` : '') +
               (s.endpoints.length > 0
-                ? ` ${chip(`${String(s.endpoints.length)} endpoint${s.endpoints.length === 1 ? '' : 's'}`, 'muted')}`
+                ? ` ${chip(`Endpoints: ${String(s.endpoints.length)}`, 'muted')}`
                 : '') +
+              (s.use.team ? ` ${chip('Has a team', 'muted')}` : '') +
               '</p>' +
               `<p class="app-meta">ID <code>${escapeHtml(s.id)}</code> · <code>${escapeHtml(s.resource)}</code></p>` +
+              `<p class="app-meta">Organizations it is on for: ${String(s.use.organizations)} · Service accounts: ${String(s.use.serviceAccounts)}</p>` +
               `<p class="app-meta">Scopes: ${Object.entries(s.scopes)
                 .map(
                   ([sc, desc]) =>
-                    `<span class="scope-pill"><code>${escapeHtml(sc)}</code> <span class="muted">— ${escapeHtml(desc)}</span></span>`,
+                    `<span class="scope-pill" translate="no"><code>${escapeHtml(sc)}</code> <span class="muted">— ${escapeHtml(desc)}</span></span>`,
                 )
                 .join(' ')}</p>` +
+              (s.deletionBinding
+                ? `<p class="app-meta">Deletion binding: <code>${escapeHtml(s.deletionBinding)}</code></p>`
+                : '') +
               (s.deletionWebhookUrl
                 ? `<p class="app-meta">Deletion webhook: <code>${escapeHtml(s.deletionWebhookUrl)}</code></p>`
                 : '') +
               '<details class="panel"><summary class="panel-summary"><span>Edit service</span></summary><div class="panel-body">' +
               '<form method="post" action="/admin/services" class="stack-form">' +
               '<input type="hidden" name="action" value="register">' +
-              `<input type="hidden" name="id" value="${escapeHtml(s.id)}">` +
-              `<label class="field"><span>Display name</span><input name="name" type="text" required maxlength="80" value="${escapeHtml(s.name)}" autocomplete="off"></label>` +
-              `<label class="field"><span>Canonical resource URL (https)</span><input name="resource" type="url" required value="${escapeHtml(s.resource)}" autocomplete="off"></label>` +
-              `<label class="field"><span>Scopes (one per line: <code>${escapeHtml(s.id)}:&lt;scope&gt; = Consent description</code>)</span>` +
-              `<textarea name="scopes" rows="3" required spellcheck="false">${escapeHtml(scopesText)}</textarea></label>` +
-              `<label class="field"><span>Deletion webhook URL (optional, https)</span><input name="deletion_webhook_url" type="url" value="${escapeHtml(s.deletionWebhookUrl ?? '')}" autocomplete="off"></label>` +
-              `<label class="confirm"><input type="checkbox" name="dpop" value="1"${s.dpop ? ' checked' : ''}><span>Require DPoP proof-of-possession</span></label>` +
-              `<label class="confirm"><input type="checkbox" name="organization_events" value="1"${s.organizationEvents ? ' checked' : ''}><span>Send organization deletion events</span></label>` +
-              '<label class="field"><span>Authz manifest JSON (optional)</span>' +
-              `<textarea name="authz_json" rows="6" spellcheck="false">${escapeHtml(authzText)}</textarea></label>` +
+              serviceFields(s) +
               '<button class="button primary small" type="submit">Save changes</button></form></div></details>' +
               '</div><div class="row-actions">' +
               actionForm(
@@ -1886,12 +1889,14 @@ export function adminServicesPage(
                 { action: s.enabled ? 'disable' : 'enable', id: s.id },
                 s.enabled ? 'Disable' : 'Enable',
               ) +
-              '<details class="confirm-delete"><summary>Delete…</summary>' +
-              '<form method="post" action="/admin/services" class="stack-form">' +
-              '<input type="hidden" name="action" value="delete">' +
-              `<input type="hidden" name="id" value="${escapeHtml(s.id)}">` +
-              `<p class="section-text">Removes <strong>${escapeHtml(s.name)}</strong> (<code>${escapeHtml(s.id)}</code>) from the registry. Existing tokens will stop validating for this resource.</p>` +
-              '<button class="button danger small" type="submit">Delete service</button></form></details>' +
+              (inUse
+                ? ''
+                : '<details class="confirm-delete"><summary>Delete…</summary>' +
+                  '<form method="post" action="/admin/services" class="stack-form">' +
+                  '<input type="hidden" name="action" value="delete">' +
+                  `<input type="hidden" name="id" value="${escapeHtml(s.id)}">` +
+                  `<p class="section-text">Removes <strong>${escapeHtml(s.name)}</strong> (<code>${escapeHtml(s.id)}</code>) from the catalog. Tokens for it stop working.</p>` +
+                  '<button class="button danger small" type="submit">Delete service</button></form></details>') +
               '</div></li>'
             );
           })
@@ -1900,34 +1905,19 @@ export function adminServicesPage(
   return adminPage(
     'services',
     'Services',
-    '<section class="section section-first" aria-labelledby="dyn-services-h">' +
-      '<h2 id="dyn-services-h">Registered services</h2>' +
-      '<p class="section-text">Register new 2earl services (OAuth resources, scopes, customer enrolments, app teams, and RBAC/IAM manifests) without redeploying login.</p>' +
-      dynamicRows +
+    '<section class="section section-first" aria-labelledby="services-h">' +
+      `<h2 id="services-h">Services <span class="count">${String(params.services.length)}</span></h2>` +
+      '<p class="section-text">Every 2earl service is defined here, not in login’s code: its address, scopes, permissions and roles. A service is then turned on for each organization that uses it, on the organization’s page under Organizations. Disabling a service stops it for everyone at once and keeps what organizations set up.</p>' +
+      rows +
       '<details class="panel"><summary class="panel-summary"><span>Register a new service</span></summary><div class="panel-body">' +
       '<form method="post" action="/admin/services" class="stack-form">' +
       '<input type="hidden" name="action" value="register">' +
-      '<div class="field-row">' +
-      '<label class="field"><span>Service ID (lowercase, e.g. billing)</span><input name="id" type="text" required pattern="[a-z][a-z0-9_-]{1,30}" maxlength="31" placeholder="billing" autocomplete="off" spellcheck="false"></label>' +
-      '<label class="field"><span>Display name</span><input name="name" type="text" required maxlength="80" placeholder="2earl Billing" autocomplete="off"></label>' +
-      '</div>' +
-      '<label class="field"><span>Canonical resource URL (https)</span><input name="resource" type="url" required placeholder="https://billing.2earl.com" autocomplete="off"></label>' +
-      '<label class="field"><span>Scopes (one per line: <code>&lt;id&gt;:&lt;scope&gt; = Consent description</code>)</span>' +
-      '<textarea name="scopes" rows="3" required spellcheck="false" placeholder="billing:invoices.read = Read your organization’s invoices\nbilling:plans.write = Manage your organization’s billing plans"></textarea></label>' +
-      '<label class="field"><span>Deletion webhook URL (optional, https)</span><input name="deletion_webhook_url" type="url" placeholder="https://billing.2earl.com/webhooks/account-events" autocomplete="off"></label>' +
-      '<label class="confirm"><input type="checkbox" name="dpop" value="1"><span>Require DPoP proof-of-possession</span></label>' +
-      '<label class="confirm"><input type="checkbox" name="organization_events" value="1"><span>Send organization deletion events</span></label>' +
-      '<label class="field"><span>Authz manifest JSON (optional: permissions, roles, orgDefaults, staffDefaults, teamDefaults, scopeGrants, customers)</span>' +
-      '<textarea name="authz_json" rows="6" spellcheck="false" placeholder=\'{"customers":true,"permissions":{"billing:invoices.read":"Read invoices"},"roles":{"billing:viewer":{"name":"Billing viewer","assignable":"org","permissions":["billing:invoices.read"]}},"orgDefaults":{"owner":"billing:viewer"},"scopeGrants":{"billing:invoices.read":["billing:invoices.read"]}}\'></textarea></label>' +
+      serviceFields(null) +
       '<button class="button primary" type="submit">Register service</button></form></div></details>' +
-      '</section>' +
-      '<section class="section" aria-labelledby="builtin-services-h">' +
-      `<h2 id="builtin-services-h">Built-in services <span class="count">${String(params.builtin.length)}</span></h2>` +
-      `<ul class="admin-list">${builtinRows}</ul>` +
       '</section>',
     params,
     {
-      lead: 'OAuth protected resources, consent scopes, customer apps, and RBAC/IAM manifests.',
+      lead: 'The catalog of 2earl services: resources, consent scopes, permissions and roles.',
     },
   );
 }

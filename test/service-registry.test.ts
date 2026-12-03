@@ -1,3 +1,4 @@
+import { RES } from './resources';
 import { env, exports } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { enrol } from '../src/customers';
@@ -15,7 +16,7 @@ import {
   resolveService,
   resolveServiceForResource,
   resolveTeamServices,
-  upsertDynamicService,
+  upsertService,
 } from '../src/service-registry';
 import { createOrganization } from '../src/orgs';
 import { FakeGoogle, NOW, makeApp, resetDatabase, signIn } from './helpers';
@@ -31,7 +32,7 @@ beforeEach(async () => {
 
 describe('dynamic service registry', () => {
   it('registers a new service in D1 without redeploying login and exposes it to OAuth, customers, and teams', async () => {
-    const res = await upsertDynamicService(
+    const res = await upsertService(
       env.DB,
       NOW,
       {
@@ -115,14 +116,14 @@ describe('organization service accounts & IAM effective()', () => {
 
     // Before enrolment: kyc and emanet must NOT appear in orgServiceAccountResources
     const before = await orgServiceAccountResources(env, env.DB, orgId);
-    expect(before.some((r) => r.resource === env.KYC_RESOURCE)).toBe(false);
-    expect(before.some((r) => r.resource === env.EMANET_KURUMSAL_RESOURCE)).toBe(false);
+    expect(before.some((r) => r.resource === RES.KYC_RESOURCE)).toBe(false);
+    expect(before.some((r) => r.resource === RES.EMANET_KURUMSAL_RESOURCE)).toBe(false);
 
     // Attempting to create a service account for un-enrolled KYC must fail
     const denied = await createServiceAccount(env, NOW, {
       orgId,
       name: 'Unenrolled KYC',
-      resource: env.KYC_RESOURCE,
+      resource: RES.KYC_RESOURCE,
       scopes: ['kyc:sessions.read'],
       credential: { kind: 'secret' },
       createdBy: userId,
@@ -130,17 +131,17 @@ describe('organization service accounts & IAM effective()', () => {
     expect(denied).toEqual({ ok: false, reason: 'resource_not_granted' });
 
     // Enrol Acme Corp in KYC
-    const enrolled = await enrol(env.DB, NOW, orgId, 'kyc', userId, env);
+    const enrolled = await enrol(env.DB, NOW, orgId, 'kyc', userId);
     expect(enrolled).toEqual({ ok: true });
 
     const after = await orgServiceAccountResources(env, env.DB, orgId);
-    expect(after.some((r) => r.resource === env.KYC_RESOURCE)).toBe(true);
-    expect(after.some((r) => r.resource === env.EMANET_KURUMSAL_RESOURCE)).toBe(false);
+    expect(after.some((r) => r.resource === RES.KYC_RESOURCE)).toBe(true);
+    expect(after.some((r) => r.resource === RES.EMANET_KURUMSAL_RESOURCE)).toBe(false);
 
     const allowed = await createServiceAccount(env, NOW, {
       orgId,
       name: 'Enrolled KYC',
-      resource: env.KYC_RESOURCE,
+      resource: RES.KYC_RESOURCE,
       scopes: ['kyc:sessions.read'],
       credential: { kind: 'secret' },
       createdBy: userId,
@@ -155,7 +156,7 @@ describe('organization service accounts & IAM effective()', () => {
     const orgId = await createOrganization(env.DB, NOW, userId, 'Acme IAM');
     expect(orgId).toMatch(/^org_/);
     if (!orgId) return;
-    await enrol(env.DB, NOW, orgId, 'kyc', userId, env);
+    await enrol(env.DB, NOW, orgId, 'kyc', userId);
 
     const before = await effective(env, {
       subject: { type: 'user', id: userId },
@@ -203,7 +204,7 @@ describe('organization service accounts & IAM effective()', () => {
     expect(orgId).toMatch(/^org_/);
     if (!orgId) return;
 
-    const reg = await upsertDynamicService(
+    const reg = await upsertService(
       env.DB,
       NOW,
       {

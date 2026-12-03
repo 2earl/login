@@ -60,8 +60,8 @@ import { pairwiseSubject, sectorFor } from './oidc';
 import { registerOidcRoutes, withIdToken } from './oidc-routes';
 import { registerIntrospection } from './introspection';
 import { DEVICE_GRANT, deviceTokenResponse, registerDeviceRoutes } from './device';
-import { resolveScopeLabel, resolveServiceForResource } from './service-registry';
-import { scopesFor, type Service } from './services';
+import { ensureCatalog, resolveScopeLabel, resolveServiceForResource } from './service-registry';
+import { catalogLoaded, scopesFor, type Service } from './services';
 import {
   MESSAGES,
   accountDeletedPage,
@@ -317,6 +317,19 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     // Refusals and failures go to Workers Logs, without paths or queries (DESIGN §9.4).
     // eslint-disable-next-line @typescript-eslint/no-unsafe-argument -- Hono types a '*' middleware's input as any
     logResponse(c, c.res.status, Date.now() - started);
+  });
+
+  // The service catalog (DESIGN §4.38), read again only when a service changed: everything a
+  // request does with services, scopes and resources reads this copy.
+  // If the database can't be asked whether a service changed, the copy this isolate already has
+  // serves the request: a moment of stale catalog beats refusing every sign-in.
+  app.use('*', async (c, next) => {
+    try {
+      await ensureCatalog(c.env.DB);
+    } catch (error) {
+      if (!catalogLoaded()) throw error;
+    }
+    await next();
   });
 
   // Resolve the session once per request. OAuth protocol endpoints never use it.

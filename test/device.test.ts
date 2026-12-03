@@ -1,3 +1,4 @@
+import { RES } from './resources';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DEVICE_GRANT, deviceCallback, normaliseUserCode } from '../src/device';
@@ -43,7 +44,7 @@ async function start(params: Record<string, string> = {}, clientId = cli) {
     body: new URLSearchParams({
       client_id: clientId,
       scope: 'mcp:tools.read',
-      resource: env.MCP_RESOURCE,
+      resource: RES.MCP_RESOURCE,
       ...params,
     }),
   });
@@ -159,7 +160,7 @@ describe('device sign-in (RFC 8628)', () => {
     expect(tokens.response.status).toBe(200);
     expect(tokens.body.token_type).toBe('bearer');
     const validated = await authorizationServer(env).validateToken(
-      env.MCP_RESOURCE,
+      RES.MCP_RESOURCE,
       String(tokens.body.access_token),
       env,
     );

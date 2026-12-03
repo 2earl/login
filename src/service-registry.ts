@@ -5,7 +5,28 @@ import {
   type ServiceAuthz,
   type SystemRole,
 } from './authz/types';
-import { ALL_SCOPES, IDENTITY, SERVICES, authzOf, serviceById, type Service } from './services';
+import {
+  IDENTITY,
+  allResources,
+  allScopes,
+  authzOf,
+  authzServices,
+  serviceById,
+  serviceForResource,
+  services,
+  setCatalog,
+  type Service,
+} from './services';
+
+/**
+ * The service catalog (DESIGN §4.38): every 2earl service is a row of `registered_services`,
+ * written on /admin/services. Nothing here knows a service by name.
+ *
+ * `ensureCatalog` keeps the isolate's copy (src/services.ts) current: one small query says
+ * whether any row changed, and only then are the rows read again. Every `resolve…` function
+ * calls it, and so do the Worker's entry points, so the synchronous readers in src/services.ts
+ * always see a catalog at most one request old.
+ */
 
 const SERVICE_ID = /^[a-z][a-z0-9_-]{1,30}$/;
 
@@ -231,38 +252,55 @@ export function validateAuthzManifest(serviceId: string, raw: unknown): ServiceA
       ? { enrolPermission: obj.enrolPermission }
       : {}),
     ...(obj.enrolOnInvite ? { enrolOnInvite: true } : {}),
+    ...(obj.selfService ? { selfService: true } : {}),
   };
 }
 
-export async function listDynamicServices(
+/** What `ensureCatalog` last saw: rows, their versions and newest change. */
+let stamp: string | null = null;
+
+/** Forgets the isolate's copy, so the next reader sees what was just written. */
+function changed(): void {
+  stamp = null;
+}
+
+/** Reads the catalog again if any service changed since this isolate last looked. */
+export async function ensureCatalog(db: D1Database): Promise<readonly Service[]> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS n, COALESCE(SUM(version), 0) AS v,
+              COALESCE(MAX(updated_at), 0) AS u, COALESCE(MAX(created_at), 0) AS c
+       FROM registered_services`,
+    )
+    .first<{ n: number; v: number; u: number; c: number }>();
+  const next = row ? `${String(row.n)}:${String(row.v)}:${String(row.u)}:${String(row.c)}` : '';
+  if (stamp === null || stamp !== next) {
+    setCatalog((await listServices(db)).map(toService));
+    stamp = next;
+  }
+  return services();
+}
+
+export async function listServices(
   db: D1Database,
   includeDisabled = false,
 ): Promise<RegisteredServiceRecord[]> {
-  try {
-    const sql = includeDisabled
-      ? 'SELECT * FROM registered_services ORDER BY created_at ASC'
-      : 'SELECT * FROM registered_services WHERE enabled = 1 ORDER BY created_at ASC';
-    const { results } = await db.prepare(sql).all<Row>();
-    return results.map(toRecord);
-  } catch {
-    // Table may not exist in older test schemas before migration runs.
-    return [];
-  }
+  const sql = includeDisabled
+    ? 'SELECT * FROM registered_services ORDER BY created_at ASC, id ASC'
+    : 'SELECT * FROM registered_services WHERE enabled = 1 ORDER BY created_at ASC, id ASC';
+  const { results } = await db.prepare(sql).all<Row>();
+  return results.map(toRecord);
 }
 
-export async function getDynamicService(
+export async function getService(
   db: D1Database,
   id: string,
 ): Promise<RegisteredServiceRecord | null> {
-  try {
-    const row = await db
-      .prepare('SELECT * FROM registered_services WHERE id = ?')
-      .bind(id)
-      .first<Row>();
-    return row ? toRecord(row) : null;
-  } catch {
-    return null;
-  }
+  const row = await db
+    .prepare('SELECT * FROM registered_services WHERE id = ?')
+    .bind(id)
+    .first<Row>();
+  return row ? toRecord(row) : null;
 }
 
 export type RegisterServiceResult =
@@ -271,37 +309,44 @@ export type RegisterServiceResult =
       ok: false;
       reason:
         | 'invalid_id'
-        | 'builtin_conflict'
+        | 'reserved_id'
         | 'invalid_name'
         | 'invalid_resource'
+        | 'resource_taken'
         | 'invalid_scopes'
+        | 'invalid_endpoints'
+        | 'invalid_clients'
+        | 'invalid_binding'
         | 'invalid_webhook'
         | 'invalid_authz';
     };
 
-export async function upsertDynamicService(
+export interface ServiceInput {
+  id: string;
+  name: string;
+  resource: string;
+  scopes: Record<string, string>;
+  endpoints?: { name: string; resource: string; scopes: string[] }[];
+  firstPartyClients?: Record<string, string[]>;
+  dpop?: boolean;
+  organizationEvents?: boolean;
+  deletionBinding?: string;
+  deletionWebhookUrl?: string | null;
+  authz?: unknown;
+}
+
+const BINDING_NAME = /^[A-Z][A-Z0-9_]{0,62}$/;
+
+/** Registers a service, or replaces everything about one that exists (its ID never changes). */
+export async function upsertService(
   db: D1Database,
   now: number,
-  input: {
-    id: string;
-    name: string;
-    resource: string;
-    scopes: Record<string, string>;
-    endpoints?: { name: string; resource: string; scopes: string[] }[];
-    firstPartyClients?: Record<string, string[]>;
-    dpop?: boolean;
-    organizationEvents?: boolean;
-    deletionBinding?: string;
-    deletionWebhookUrl?: string | null;
-    authz?: unknown;
-  },
-  actorId: string,
+  input: ServiceInput,
+  actorId: string | null,
 ): Promise<RegisterServiceResult> {
   const id = input.id.trim().toLowerCase();
   if (!SERVICE_ID.test(id)) return { ok: false, reason: 'invalid_id' };
-  if (id === IDENTITY.id || SERVICES.some((s) => s.id === id)) {
-    return { ok: false, reason: 'builtin_conflict' };
-  }
+  if (id === IDENTITY.id) return { ok: false, reason: 'reserved_id' };
   const name = input.name.replace(/\s+/g, ' ').trim().slice(0, 80);
   if (!name) return { ok: false, reason: 'invalid_name' };
   const resource = input.resource.trim();
@@ -313,6 +358,41 @@ export async function upsertDynamicService(
     const label = v.trim();
     if (!scope.startsWith(`${id}:`) || !label) return { ok: false, reason: 'invalid_scopes' };
     scopes[scope] = label;
+  }
+  if (Object.keys(scopes).length === 0) return { ok: false, reason: 'invalid_scopes' };
+
+  // An endpoint that is silently dropped would lose its tokens' audience: refuse instead.
+  const endpoints: { name: string; resource: string; scopes: string[] }[] = [];
+  for (const ep of input.endpoints ?? []) {
+    const epName = typeof ep.name === 'string' ? ep.name.trim() : '';
+    if (
+      !epName ||
+      typeof ep.resource !== 'string' ||
+      !isHttpsUrl(ep.resource.trim()) ||
+      !Array.isArray(ep.scopes) ||
+      !ep.scopes.every((sc) => typeof sc === 'string' && Object.hasOwn(scopes, sc))
+    ) {
+      return { ok: false, reason: 'invalid_endpoints' };
+    }
+    endpoints.push({ name: epName, resource: ep.resource.trim(), scopes: [...new Set(ep.scopes)] });
+  }
+
+  const firstPartyClients: Record<string, string[]> = {};
+  for (const [scope, clients] of Object.entries(input.firstPartyClients ?? {})) {
+    if (
+      !Object.hasOwn(scopes, scope) ||
+      !Array.isArray(clients) ||
+      clients.length === 0 ||
+      !clients.every((c) => typeof c === 'string' && isHttpsUrl(c))
+    ) {
+      return { ok: false, reason: 'invalid_clients' };
+    }
+    firstPartyClients[scope] = [...new Set(clients)];
+  }
+
+  const deletionBinding = input.deletionBinding?.trim() ?? '';
+  if (deletionBinding && !BINDING_NAME.test(deletionBinding)) {
+    return { ok: false, reason: 'invalid_binding' };
   }
 
   let webhook: string | null = null;
@@ -328,10 +408,14 @@ export async function upsertDynamicService(
     if (!authz) return { ok: false, reason: 'invalid_authz' };
   }
 
-  const endpoints = (input.endpoints ?? []).filter(
-    (ep) =>
-      ep.name.trim() && isHttpsUrl(ep.resource) && ep.scopes.every((s) => Object.hasOwn(scopes, s)),
-  );
+  // No two services answer at one address: a token's audience names exactly one.
+  const mine = [resource, ...endpoints.map((e) => e.resource)];
+  if (new Set(mine).size !== mine.length) return { ok: false, reason: 'resource_taken' };
+  for (const other of await listServices(db, true)) {
+    if (other.id === id) continue;
+    const theirs = new Set([other.resource, ...other.endpoints.map((e) => e.resource)]);
+    if (mine.some((r) => theirs.has(r))) return { ok: false, reason: 'resource_taken' };
+  }
 
   await db
     .prepare(
@@ -349,7 +433,8 @@ export async function upsertDynamicService(
          deletion_binding = excluded.deletion_binding,
          deletion_webhook_url = excluded.deletion_webhook_url,
          authz_json = excluded.authz_json,
-         updated_at = excluded.updated_at`,
+         updated_at = excluded.updated_at,
+         version = registered_services.version + 1`,
     )
     .bind(
       id,
@@ -357,55 +442,102 @@ export async function upsertDynamicService(
       resource,
       endpoints.length > 0 ? JSON.stringify(endpoints) : null,
       JSON.stringify(scopes),
-      input.firstPartyClients && Object.keys(input.firstPartyClients).length > 0
-        ? JSON.stringify(input.firstPartyClients)
-        : null,
+      Object.keys(firstPartyClients).length > 0 ? JSON.stringify(firstPartyClients) : null,
       input.dpop ? 1 : 0,
       input.organizationEvents ? 1 : 0,
-      input.deletionBinding?.trim() ?? '',
+      deletionBinding,
       webhook,
       authz ? JSON.stringify(authz) : null,
       now,
       actorId,
     )
     .run();
+  changed();
 
-  const saved = await getDynamicService(db, id);
+  const saved = await getService(db, id);
   if (!saved) throw new Error('registered service not stored');
   return { ok: true, service: saved };
 }
 
-export async function setDynamicServiceEnabled(
+/**
+ * Switches a service off or on for everyone. Off: no new tokens for it, its roles give nothing,
+ * and no organization sees it; what organizations set up stays for when it is switched on again.
+ */
+export async function setServiceEnabled(
   db: D1Database,
   now: number,
   id: string,
   enabled: boolean,
 ): Promise<boolean> {
   const res = await db
-    .prepare('UPDATE registered_services SET enabled = ?, updated_at = ? WHERE id = ?')
+    .prepare(
+      `UPDATE registered_services SET enabled = ?1, updated_at = ?2, version = version + 1
+       WHERE id = ?3 AND enabled <> ?1`,
+    )
     .bind(enabled ? 1 : 0, now, id)
     .run();
+  changed();
   return res.meta.changes > 0;
 }
 
-export async function deleteDynamicService(db: D1Database, id: string): Promise<boolean> {
+export interface ServiceUse {
+  organizations: number;
+  serviceAccounts: number;
+  team: boolean;
+}
+
+/** Who depends on a service: organizations it is on for, their service accounts, its team. */
+export async function serviceUse(db: D1Database, id: string): Promise<ServiceUse> {
+  const rec = await getService(db, id);
+  const resources = rec ? [rec.resource, ...rec.endpoints.map((e) => e.resource)] : [];
+  const marks = resources.map(() => '?').join(', ');
+  const [orgs, team, accounts] = await Promise.all([
+    db
+      .prepare('SELECT COUNT(*) AS n FROM org_services WHERE service = ?')
+      .bind(id)
+      .first<{ n: number }>(),
+    db
+      .prepare('SELECT COUNT(*) AS n FROM organizations WHERE internal_service = ?')
+      .bind(id)
+      .first<{ n: number }>(),
+    resources.length > 0
+      ? db
+          .prepare(`SELECT COUNT(*) AS n FROM service_accounts WHERE resource IN (${marks})`)
+          .bind(...resources)
+          .first<{ n: number }>()
+      : Promise.resolve({ n: 0 }),
+  ]);
+  return {
+    organizations: orgs?.n ?? 0,
+    serviceAccounts: accounts?.n ?? 0,
+    team: (team?.n ?? 0) > 0,
+  };
+}
+
+export type DeleteServiceResult = { ok: true } | { ok: false; reason: 'unknown' | 'in_use' };
+
+/**
+ * Removes a service from the catalog. Only one nothing depends on: while an organization has it
+ * on, holds a service account for it or is its team, switch it off instead.
+ */
+export async function deleteService(db: D1Database, id: string): Promise<DeleteServiceResult> {
+  const use = await serviceUse(db, id);
+  if (use.organizations > 0 || use.serviceAccounts > 0 || use.team) {
+    return { ok: false, reason: 'in_use' };
+  }
   const res = await db.prepare('DELETE FROM registered_services WHERE id = ?').bind(id).run();
-  return res.meta.changes > 0;
+  changed();
+  return res.meta.changes > 0 ? { ok: true } : { ok: false, reason: 'unknown' };
 }
 
 export async function resolveAllServices(env: Env): Promise<readonly Service[]> {
-  const dynamic = await listDynamicServices(env.DB);
-  if (dynamic.length === 0) return SERVICES;
-  const builtinIds = new Set(SERVICES.map((s) => s.id));
-  return [...SERVICES, ...dynamic.filter((d) => !builtinIds.has(d.id)).map(toService)];
+  return ensureCatalog(env.DB);
 }
 
 export async function resolveService(env: Env, id: string): Promise<Service | undefined> {
   if (id === IDENTITY.id) return IDENTITY;
-  const builtin = SERVICES.find((s) => s.id === id);
-  if (builtin) return builtin;
-  const rec = await getDynamicService(env.DB, id);
-  return rec && rec.enabled ? toService(rec) : undefined;
+  await ensureCatalog(env.DB);
+  return serviceById(id);
 }
 
 export async function resolveServiceForResource(
@@ -413,57 +545,31 @@ export async function resolveServiceForResource(
   resource: string | undefined,
 ): Promise<Service | undefined> {
   if (resource === undefined) return undefined;
-  if (resource === IDENTITY.resource(env)) return IDENTITY;
-  const all = await resolveAllServices(env);
-  for (const service of all) {
-    if (service.resource(env) === resource) return service;
-    const endpoint = service.endpoints?.find((e) => e.resource(env) === resource);
-    if (endpoint) {
-      return {
-        id: service.id,
-        name: endpoint.name,
-        resource: (e: Env) => endpoint.resource(e),
-        scopes: Object.fromEntries(
-          endpoint.scopes.map((scope) => [scope, service.scopes[scope] ?? scope]),
-        ),
-        deletionBinding: service.deletionBinding,
-        ...(service.dpop ? { dpop: true } : {}),
-        ...(service.authz ? { authz: service.authz } : {}),
-        ...(service.firstPartyClients ? { firstPartyClients: service.firstPartyClients } : {}),
-      };
-    }
-  }
-  return undefined;
+  await ensureCatalog(env.DB);
+  return serviceForResource(env, resource);
 }
 
 export async function resolveAllResources(env: Env): Promise<string[]> {
-  const all = await resolveAllServices(env);
-  return [
-    ...all.flatMap((s) => [s.resource(env), ...(s.endpoints ?? []).map((e) => e.resource(env))]),
-    IDENTITY.resource(env),
-  ];
+  await ensureCatalog(env.DB);
+  return allResources(env);
 }
 
 export async function resolveAuthzServices(
   env: Env,
 ): Promise<(Service & { authz: ServiceAuthz })[]> {
-  const all = await resolveAllServices(env);
-  return [IDENTITY, ...all].filter(
-    (s): s is Service & { authz: ServiceAuthz } => s.authz !== undefined,
-  );
+  await ensureCatalog(env.DB);
+  return authzServices();
 }
 
 export async function resolveAuthzOf(
   env: Env,
   serviceId: string,
 ): Promise<ServiceAuthz | undefined> {
-  const svc = await resolveService(env, serviceId);
-  return svc?.authz;
+  return resolveAuthzOfDb(env.DB, serviceId);
 }
 
 export async function resolveSystemRole(env: Env, roleId: string): Promise<SystemRole | undefined> {
-  const service = roleId.slice(0, Math.max(0, roleId.indexOf(':')));
-  return (await resolveAuthzOf(env, service))?.roles[roleId];
+  return resolveSystemRoleDb(env.DB, roleId);
 }
 
 export async function resolvePermissionExists(env: Env, permission: string): Promise<boolean> {
@@ -471,6 +577,7 @@ export async function resolvePermissionExists(env: Env, permission: string): Pro
   return Object.hasOwn((await resolveAuthzOf(env, service))?.permissions ?? {}, permission);
 }
 
+/** Apps whose organizations are their customers: the app itself may turn itself on for one. */
 export async function resolveCustomerServices(
   env: Env,
 ): Promise<(Service & { authz: ServiceAuthz })[]> {
@@ -488,41 +595,30 @@ export async function resolveTeamServices(
 }
 
 export async function resolveServiceName(env: Env, serviceId: string): Promise<string> {
-  return (await resolveService(env, serviceId))?.name ?? serviceId;
+  return resolveServiceNameDb(env.DB, serviceId);
 }
 
 export async function resolveScopeLabel(env: Env, scope: string): Promise<string> {
-  if (Object.hasOwn(IDENTITY.scopes, scope)) return IDENTITY.scopes[scope] ?? scope;
-  const all = await resolveAllServices(env);
-  for (const s of all) {
-    if (Object.hasOwn(s.scopes, scope)) return s.scopes[scope] ?? scope;
-  }
-  return scope;
+  await ensureCatalog(env.DB);
+  return allScopes()[scope] ?? scope;
 }
 
 export async function resolveDeletionWebhook(
   db: D1Database,
   serviceId: string,
 ): Promise<string | null> {
-  const rec = await getDynamicService(db, serviceId);
+  const rec = await getService(db, serviceId);
   return rec?.enabled ? rec.deletionWebhookUrl : null;
 }
 
 export async function resolveAllScopes(env: Env): Promise<Record<string, string>> {
-  const out: Record<string, string> = { ...ALL_SCOPES };
-  const all = await resolveAllServices(env);
-  for (const s of all) {
-    Object.assign(out, s.scopes);
-  }
-  return out;
+  await ensureCatalog(env.DB);
+  return { ...allScopes() };
 }
 
 export async function resolveServiceNames(env: Env): Promise<Record<string, string>> {
   const out: Record<string, string> = { [IDENTITY.id]: IDENTITY.name };
-  const all = await resolveAllServices(env);
-  for (const s of all) {
-    out[s.id] = s.name;
-  }
+  for (const s of await ensureCatalog(env.DB)) out[s.id] = s.name;
   return out;
 }
 
@@ -530,10 +626,8 @@ export async function resolveAuthzOfDb(
   db: D1Database,
   serviceId: string,
 ): Promise<ServiceAuthz | undefined> {
-  const staticAuthz = authzOf(serviceId);
-  if (staticAuthz) return staticAuthz;
-  const rec = await getDynamicService(db, serviceId);
-  return rec?.enabled ? (rec.authz ?? undefined) : undefined;
+  await ensureCatalog(db);
+  return authzOf(serviceId);
 }
 
 export async function resolveSystemRoleDb(
@@ -544,12 +638,11 @@ export async function resolveSystemRoleDb(
   return (await resolveAuthzOfDb(db, service))?.roles[roleId];
 }
 
+/** A service's name, also for one that is switched off (notices and history still name it). */
 export async function resolveServiceNameDb(db: D1Database, serviceId: string): Promise<string> {
   if (serviceId === IDENTITY.id) return IDENTITY.name;
-  const builtin = serviceById(serviceId);
-  if (builtin) return builtin.name;
-  const rec = await getDynamicService(db, serviceId);
-  return rec ? rec.name : serviceId;
+  await ensureCatalog(db);
+  return serviceById(serviceId)?.name ?? (await getService(db, serviceId))?.name ?? serviceId;
 }
 
 export async function resolveIsCustomerServiceDb(

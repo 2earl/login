@@ -1,5 +1,6 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { isOwnerUser, staffRoleOf, type StaffRole } from './staff';
+import { ensureCatalog } from './service-registry';
 
 /**
  * 2earl's staff for 2earl's own back offices (DESIGN §4.29): which staff role an account has, read
@@ -9,6 +10,7 @@ import { isOwnerUser, staffRoleOf, type StaffRole } from './staff';
 export class StaffDirectory extends WorkerEntrypoint<Env> {
   /** The account's staff role, or null for everyone else and for suspended accounts. */
   async roleOf(userId: string): Promise<StaffRole | null> {
+    await ensureCatalog(this.env.DB);
     const active = await this.env.DB.prepare(
       "SELECT 1 AS ok FROM users WHERE id = ? AND status = 'active'",
     )
