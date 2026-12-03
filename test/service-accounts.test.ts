@@ -1,3 +1,4 @@
+import { RES } from './resources';
 import { enrolInApps } from './enrol';
 import { env, exports } from 'cloudflare:workers';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
@@ -65,7 +66,7 @@ function post(path: string, body: Record<string, string | string[]>) {
 /** Creates a service account on the settings page; returns its ID and secret. */
 async function createWithSecret(
   scopes: string[],
-  resource: string = env.KYC_RESOURCE,
+  resource: string = RES.KYC_RESOURCE,
 ): Promise<{ id: string; secret: string }> {
   const page = await (
     await post(`/orgs/${orgId}/service-accounts`, {
@@ -94,36 +95,36 @@ const basic = (id: string, secret: string) => ({
 
 describe('creating service accounts', () => {
   it('offers a service’s scopes, never login’s own or an app’s sign-in scope', () => {
-    const kyc = serviceAccountScopes(env, env.KYC_RESOURCE);
+    const kyc = serviceAccountScopes(env, RES.KYC_RESOURCE);
     expect(kyc).toContain('kyc:sessions.write');
     expect(kyc).not.toContain('kyc:console');
     expect(serviceAccountScopes(env, `${env.ISSUER}/userinfo`)).toEqual([]);
-    expect(serviceAccountScopes(env, env.EMANET_MERKEZ_RESOURCE)).toEqual([]);
+    expect(serviceAccountScopes(env, RES.EMANET_MERKEZ_RESOURCE)).toEqual([]);
   });
 
   it('offers Emanet’s creditor API on Kurumsal only, never its sign-in scopes', async () => {
-    expect(serviceAccountScopes(env, env.EMANET_KURUMSAL_RESOURCE).sort()).toEqual([
+    expect(serviceAccountScopes(env, RES.EMANET_KURUMSAL_RESOURCE).sort()).toEqual([
       'emanet:cases.read',
       'emanet:cases.write',
       'emanet:events.read',
       'emanet:invoices.read',
     ]);
-    expect(serviceAccountScopes(env, env.EMANET_SAHA_RESOURCE)).toEqual([]);
+    expect(serviceAccountScopes(env, RES.EMANET_SAHA_RESOURCE)).toEqual([]);
     const { id, secret } = await createWithSecret(
       ['emanet:cases.read', 'emanet:cases.write'],
-      env.EMANET_KURUMSAL_RESOURCE,
+      RES.EMANET_KURUMSAL_RESOURCE,
     );
     const body = await (
-      await token({ resource: env.EMANET_KURUMSAL_RESOURCE }, basic(id, secret))
+      await token({ resource: RES.EMANET_KURUMSAL_RESOURCE }, basic(id, secret))
     ).json<{ access_token: string; scope: string }>();
     expect(body.scope).toBe('emanet:cases.read emanet:cases.write');
     const validated = await exports.default.validateToken(
-      env.EMANET_KURUMSAL_RESOURCE,
+      RES.EMANET_KURUMSAL_RESOURCE,
       body.access_token,
     );
     expect(validated?.props).toMatchObject({ kind: 'service_account', org: orgId });
     expect(
-      await exports.default.validateToken(env.EMANET_MERKEZ_RESOURCE, body.access_token),
+      await exports.default.validateToken(RES.EMANET_MERKEZ_RESOURCE, body.access_token),
     ).toBeNull();
   });
 
@@ -157,14 +158,14 @@ describe('creating service accounts', () => {
     const mixed = await post(`/orgs/${orgId}/service-accounts`, {
       action: 'create',
       name: 'Mixed',
-      scope: [`${env.KYC_RESOURCE} kyc:usage.read`, `${env.MCP_RESOURCE} mcp:tools.read`],
+      scope: [`${RES.KYC_RESOURCE} kyc:usage.read`, `${RES.MCP_RESOURCE} mcp:tools.read`],
     });
     expect(mixed.status).toBe(400);
     const { privateKey } = await generateKeyPair('ES256', { extractable: true });
     const leaked = await post(`/orgs/${orgId}/service-accounts`, {
       action: 'create',
       name: 'Leaky',
-      scope: `${env.KYC_RESOURCE} kyc:usage.read`,
+      scope: `${RES.KYC_RESOURCE} kyc:usage.read`,
       jwks: JSON.stringify({ keys: [await exportJWK(privateKey)] }),
     });
     expect(leaked.status).toBe(400);
@@ -184,7 +185,7 @@ describe('creating service accounts', () => {
       body: new URLSearchParams({
         action: 'create',
         name: 'X',
-        scope: `${env.KYC_RESOURCE} kyc:usage.read`,
+        scope: `${RES.KYC_RESOURCE} kyc:usage.read`,
       }),
       cookies: { '__Host-session': other.session ?? '' },
     });
@@ -196,7 +197,7 @@ describe('creating service accounts', () => {
 describe('the client credentials grant', () => {
   it('issues a 15-minute access token, and nothing else', async () => {
     const { id, secret } = await createWithSecret(['kyc:sessions.write', 'kyc:sessions.read']);
-    const response = await token({ resource: env.KYC_RESOURCE }, basic(id, secret));
+    const response = await token({ resource: RES.KYC_RESOURCE }, basic(id, secret));
     expect(response.status).toBe(200);
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     const body = await response.json<Record<string, unknown>>();
@@ -205,7 +206,7 @@ describe('the client credentials grant', () => {
     expect(body.scope).toBe('kyc:sessions.read kyc:sessions.write');
 
     const validated = await exports.default.validateToken(
-      env.KYC_RESOURCE,
+      RES.KYC_RESOURCE,
       String(body.access_token),
     );
     expect(validated?.userId).toBe(id);
@@ -231,7 +232,7 @@ describe('the client credentials grant', () => {
     expect((await token({})).status).toBe(401);
     const more = await token({ scope: 'kyc:sessions.read kyc:evidence.read' }, basic(id, secret));
     expect((await more.json<{ error: string }>()).error).toBe('invalid_scope');
-    const elsewhere = await token({ resource: env.MCP_RESOURCE }, basic(id, secret));
+    const elsewhere = await token({ resource: RES.MCP_RESOURCE }, basic(id, secret));
     expect((await elsewhere.json<{ error: string }>()).error).toBe('invalid_target');
   });
 
@@ -240,7 +241,7 @@ describe('the client credentials grant', () => {
     const created = await createServiceAccount(env, NOW, {
       orgId,
       name: 'Signed',
-      resource: env.KYC_RESOURCE,
+      resource: RES.KYC_RESOURCE,
       scopes: ['kyc:usage.read'],
       credential: {
         kind: 'public_key',
@@ -304,7 +305,7 @@ describe('the client credentials grant', () => {
       state: 's',
       code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
       code_challenge_method: 'S256',
-      resource: env.KYC_RESOURCE,
+      resource: RES.KYC_RESOURCE,
     });
     const response = await call(app, `/authorize?${query.toString()}`, {
       cookies: { '__Host-session': session },
@@ -325,7 +326,7 @@ describe('ending a service account', () => {
     )?.client_id;
     await post(`/orgs/${orgId}/service-accounts`, { action: 'delete', id });
     expect(await count('service_accounts')).toBe(0);
-    expect(await exports.default.validateToken(env.KYC_RESOURCE, body.access_token)).toBeNull();
+    expect(await exports.default.validateToken(RES.KYC_RESOURCE, body.access_token)).toBeNull();
     expect(
       await authorizationServer(env)
         .getOAuthApi(env)
@@ -341,7 +342,7 @@ describe('ending a service account', () => {
     await env.DB.prepare('DELETE FROM organizations WHERE id = ?').bind(orgId).run();
     expect(await count('service_account_cleanup')).toBe(1);
     expect(await cleanUpServiceAccounts(env)).toBe(1);
-    expect(await exports.default.validateToken(env.KYC_RESOURCE, body.access_token)).toBeNull();
+    expect(await exports.default.validateToken(RES.KYC_RESOURCE, body.access_token)).toBeNull();
   });
 
   it('gets no new token while its organization is suspended', async () => {

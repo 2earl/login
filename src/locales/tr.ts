@@ -3107,6 +3107,57 @@ export const tr: Catalog = {
     'Edit service': 'Hizmeti düzenle',
     'Delete service': 'Hizmeti sil',
     'How 2earl works': '2earl nasıl çalışır?',
+    'The organization uses only the services turned on here. Turn one on once the agreement with the organization is in place: from then it appears in the organization (service accounts, roles), and its people have its roles. Suspended, they have none until you resume it.':
+      'Kurum yalnızca burada açılan hizmetleri kullanır. Kurumla sözleşme yapıldığında bir hizmeti açın: o andan itibaren hizmet kurumda görünür (hizmet hesapları, roller) ve kurumun kişileri hizmetin rollerine sahip olur. Askıdayken siz devam ettirene kadar hiçbirine sahip değildir.',
+    'Every 2earl service is defined here, not in login’s code: its address, scopes, permissions and roles. A service is then turned on for each organization that uses it, on the organization’s page under Organizations. Disabling a service stops it for everyone at once and keeps what organizations set up.':
+      'Her 2earl hizmeti login’in kodunda değil burada tanımlanır: adresi, kapsamları, izinleri ve rolleri. Bir hizmet daha sonra onu kullanan her kurum için, Kurumlar altındaki kurum sayfasında açılır. Bir hizmeti devre dışı bırakmak onu herkes için aynı anda durdurur ve kurumların kurduklarını korur.',
+    'The catalog of 2earl services: resources, consent scopes, permissions and roles.':
+      '2earl hizmetlerinin kataloğu: kaynaklar, onay kapsamları, izinler ve roller.',
+    'No services yet.': 'Henüz hizmet yok.',
+    Enabled: 'Etkin',
+    'Customer app': 'Müşteri uygulaması',
+    'Org events': 'Kurum olayları',
+    'Has a team': 'Ekibi var',
+    'Endpoints: {0}': 'Uç noktalar: {0}',
+    'Organizations it is on for: {0} · Service accounts: {1}':
+      'Açık olduğu kurumlar: {0} · Hizmet hesapları: {1}',
+    'Deletion binding: <0/>': 'Silme bağlaması: <0/>',
+    'Deletion webhook: <0/>': 'Silme webhook’u: <0/>',
+    'Register a new service': 'Yeni hizmet kaydet',
+    'Register service': 'Hizmeti kaydet',
+    'Service ID (lowercase, e.g. billing; never changes)':
+      'Hizmet kimliği (küçük harf, ör. billing; hiç değişmez)',
+    'Display name': 'Görünen ad',
+    'Canonical resource URL (https): the audience of its tokens':
+      'Kanonik kaynak URL’si (https): belirteçlerinin hedef kitlesi',
+    'Scopes (one per line: <0/>)': 'Kapsamlar (her satıra bir tane: <0/>)',
+    'Endpoints (optional JSON): narrower addresses of the service, each with some of its scopes':
+      'Uç noktalar (isteğe bağlı JSON): hizmetin daha dar adresleri, her biri kapsamlarının bir kısmıyla',
+    'First-party clients (optional JSON): scopes only these client IDs may ask for, such as the app’s own sign-in. Organizations can’t give these scopes to service accounts':
+      'Birinci taraf istemciler (isteğe bağlı JSON): yalnızca bu istemci kimliklerinin isteyebileceği kapsamlar, örneğin uygulamanın kendi girişi. Kurumlar bu kapsamları hizmet hesaplarına veremez',
+    'Account deletion and export: Service Binding name (optional; must exist in login’s wrangler.jsonc)':
+      'Hesap silme ve dışa aktarma: Service Binding adı (isteğe bağlı; login’in wrangler.jsonc dosyasında bulunmalıdır)',
+    'Account deletion: webhook URL (optional, https; needs no deploy)':
+      'Hesap silme: webhook URL’si (isteğe bağlı, https; dağıtım gerektirmez)',
+    'The resource checks DPoP proofs': 'Kaynak DPoP kanıtlarını denetler',
+    'Keeps data for organizations: tell it when one is deleted':
+      'Kurumlar için veri tutar: bir kurum silindiğinde ona bildir',
+    'Permissions and roles (optional JSON manifest: permissions, roles, orgDefaults, staffDefaults, teamDefaults, scopeGrants, customers, enrolPermission, enrolOnInvite, selfService, supportRole, exclusive, resourceTypes)':
+      'İzinler ve roller (isteğe bağlı JSON bildirimi: permissions, roles, orgDefaults, staffDefaults, teamDefaults, scopeGrants, customers, enrolPermission, enrolOnInvite, selfService, supportRole, exclusive, resourceTypes)',
+    'Removes <0>{0}</0> (<1/>) from the catalog. Tokens for it stop working.':
+      '<0>{0}</0> (<1/>) hizmetini katalogdan kaldırır. Bu hizmetin belirteçleri çalışmayı bırakır.',
+    billing: 'billing',
+    '2earl Billing': '2earl Billing',
+    BILLING_EVENTS: 'BILLING_EVENTS',
+    'Saved "{0}".': '“{0}” kaydedildi.',
+    'Service enabled.': 'Hizmet etkinleştirildi.',
+    'Service disabled.': 'Hizmet devre dışı bırakıldı.',
+    'Service deleted.': 'Hizmet silindi.',
+    'Organizations still use that service (turned on, a service account or its team). Disable it instead, or turn it off for them first.':
+      'Kurumlar bu hizmeti hâlâ kullanıyor (açık, bir hizmet hesabı veya ekibi var). Bunun yerine devre dışı bırakın ya da önce onlar için kapatın.',
+    'That service is no longer in the catalog.': 'Bu hizmet artık katalogda değil.',
+    'Another service already answers at one of these addresses.':
+      'Bu adreslerden birinde zaten başka bir hizmet yanıt veriyor.',
     'Sign in again to continue.': 'Devam etmek için yeniden giriş yapın.',
   },
 };

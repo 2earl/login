@@ -178,7 +178,7 @@ Companion documents: [THREAT_MODEL.md](THREAT_MODEL.md) · [DATA_PROTECTION.md](
   ```
 
 - It returns `{ props: { uid, authTime }, audience, expiresAt, scope, userId, clientId }` or
-  `null`. A resource other than `MCP_RESOURCE` is rejected.
+  `null`. A resource other than the gateway's own (its row in the catalog, §4.38) is rejected.
 - The gateway enforces per-tool scopes and returns `insufficientScope()` for step-up. It never
   forwards the token upstream.
 - Revocation takes effect at once where it was made and within about a minute elsewhere: grants
@@ -336,7 +336,8 @@ Decided by the owner on 2026-11-09:
 - each service has its own permission set;
 - deleting an account must delete the user's data in every 2earl service.
 
-- **Registry (`src/services.ts`):** each service that accepts tokens declares:
+- **Registry (the service catalog, `registered_services`; §4.38; until phase 16 a list in
+  `src/services.ts`):** each service that accepts tokens declares:
   - `id`, which is also its scope prefix;
   - a display name;
   - its canonical resource URL;
@@ -357,7 +358,8 @@ Decided by the owner on 2026-11-09:
 
   Failures are retried, counted and shown in `/admin`. A service without a binding yet keeps its
   notices until it has one. `user.deletion_delivered` is audited, naming the service only.
-- **Adding a service:** a registry entry, then (once deployed) its binding in `wrangler.jsonc`
+- **Adding a service:** an entry on `/admin/services` (§4.38), then, if it takes deletions over a
+  Service Binding and not at a webhook, its binding in `wrangler.jsonc`
   (docs/GATEWAY_INTEGRATION.md §5).
 - **Looking an account up by email (Prompt share only).** Decided by the owner on 2026-11-09, so
   a prompt can be shared with someone by their address (Prompt share DESIGN §4.1). The named
@@ -1694,6 +1696,53 @@ Only the 2earl owner makes a team (`/admin/orgs`, one per app); they become its 
 done there and what to know first, then the words used and what to do when something happens. The
 top bar's Guide link opens the section of the page someone is on (`guideHref`). Content lives in
 `src/guide.ts`, in English with Turkish in the catalog like every page.
+
+### 4.38 The service catalog, and services per organization (phase 16)
+
+Decided by the owner on 2026-12-03: login defines services as data, and a service is used by an
+organization only once an admin turned it on for that organization. Until then five services
+(mcp, promptshare, emanet, kyc, hr) were written in `src/services.ts`, later ones were rows of
+`registered_services` (migration 0041), and an organization was offered every service that had
+no customers of its own (its service-account page listed the MCP gateway and Prompt share's
+endpoint whether it used them or not).
+
+**The catalog.** Every service is a row of `registered_services`: ID, name, resource, endpoints,
+scopes with consent wording, first-party clients, DPoP, organization events, where deletion
+notices go (a Service Binding name or a webhook), and its permissions and roles (the manifest of
+§4.32, with `customers`, `enrolPermission`, `enrolOnInvite`, `selfService`, `teamDefaults`).
+Migration 0042 writes the five services as the code defined them, with production's resource
+URLs; the `*_RESOURCE` variables are gone from `wrangler.jsonc`. Only login itself (`IDENTITY`)
+is defined in code. Staff who may manage staff register, change, disable and delete services on
+`/admin/services`; each change is audited (`admin.service_registered`, `_updated`, `_deleted`).
+
+- A change needs no deploy. Each isolate keeps the catalog it last read (`src/services.ts`);
+  `ensureCatalog` (`src/service-registry.ts`) asks the table for its count, version sum and
+  newest change at the start of every request, scheduled run and entrypoint call, and reads the
+  rows again only when that differs. If that question fails, an isolate that has a catalog keeps
+  serving with it.
+- No two services answer at one address: saving one whose resource or endpoint another holds is
+  refused. An endpoint or first-party client list that doesn't fit is refused whole, never
+  dropped in part.
+- Disabling a service stops it for everyone (no tokens, no roles, not shown to organizations)
+  and keeps what organizations set up. A service is deleted only when no organization has it
+  on, none holds a service account for it and it has no team.
+- Account and organization deletion notices go to every service in the catalog, also a disabled
+  one: it still holds what it kept.
+- **What still needs a deploy:** a Service Binding (`deletionBinding`, and the app's own
+  bindings to login's entrypoints with `props: { service }`) is Worker configuration. A service
+  that takes deletions at a webhook needs none. A permission still means nothing without the
+  app's code that enforces it: change a manifest together with the app.
+
+**Services per organization.** `org_services` (§4.35) now gates every service, not only the
+apps with customers: a customer organization is offered a service's resources for service
+accounts and token exchange, sees its roles, and its people hold anything there, only while
+the service is on and active for it. Staff with `login:orgs.manage` switch it on
+`/admin/orgs/:id` (Services). `customers` in a manifest now means only that the app may turn
+itself on for an organization (`enrolPermission`, `enrolOnInvite`, `selfService`) and list its
+customers. An app's team is offered its own app only. Migration 0042 turns a service on for
+every customer organization that already held a service account for it or a token-exchange
+policy towards it, for the services that were open to everyone; what staff had turned off in a
+customer app stays off.
 
 ## 5. Protocol surface
 

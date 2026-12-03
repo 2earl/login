@@ -1,17 +1,17 @@
-import {
-  resolveCustomerServices,
-  resolveServiceName,
-  resolveTeamServices,
-} from './service-registry';
-import { AUTHZ_SERVICES, IDENTITY, authzOf, serviceById } from './services';
+import { ensureCatalog } from './service-registry';
+import { IDENTITY, authzServices, serviceById } from './services';
 
 /**
- * Customers and app teams (DESIGN §4.35).
+ * Which organization uses which service, and app teams (DESIGN §4.35, §4.38).
  *
- * - **Customers.** A company or institution that uses 2earl's apps is one login organization. For
- *   an app whose organizations are its customers (`customers` in its manifest: Emanet, KYC),
- *   2earl staff enrol the organization; it holds the app's permissions only while enrolled and
- *   active. Contracts, plans and data processing terms are agreed outside login.
+ * - **Services per organization.** A company or institution that uses 2earl is one login
+ *   organization. It uses a service only after 2earl staff turned that service on for it
+ *   (`org_services`): only then does the service appear in the organization (service accounts,
+ *   token exchange, roles), and only while it is on and active do its people hold anything
+ *   there. This holds for every service in the catalog, not only the ones with customers of their
+ *   own. Contracts, plans and data processing terms are agreed outside login.
+ * - **Customer apps.** An app whose manifest says `customers` (Emanet, KYC) may also turn itself
+ *   on for an organization (`enrolPermission`, `enrolOnInvite`, sign-up) and list its customers.
  * - **App teams.** Each app may have one internal organization: its members are that app's staff,
  *   given the app's platform roles inside it (`teamDefaults` and assignments), instead of on
  *   /admin/team. A team is never a customer. Only the 2earl owner makes one.
@@ -26,29 +26,33 @@ export interface Enrolment {
   updatedAt: number;
 }
 
-/** Apps whose organizations are their customers, in registry order. */
-export const CUSTOMER_SERVICES = AUTHZ_SERVICES.filter((s) => s.authz.customers === true);
-
-/** Apps that can have a team: every app with roles across 2earl, but login itself. */
-export const TEAM_SERVICES = AUTHZ_SERVICES.filter(
-  (s) =>
-    s.id !== 'login' && Object.values(s.authz.roles).some((role) => role.assignable === 'platform'),
-);
-
-export const isCustomerService = (service: string) =>
-  CUSTOMER_SERVICES.some((s) => s.id === service);
-
+/** Apps whose organizations are their customers: they may turn themselves on for one. */
 export async function resolveIsCustomerService(env: Env, service: string): Promise<boolean> {
-  return (await resolveCustomerServices(env)).some((s) => s.id === service);
+  await ensureCatalog(env.DB);
+  return serviceById(service)?.authz?.customers === true;
 }
 
-/** The app's name as people know it. */
+/** Apps that can have a team: every app with roles across 2earl, but login itself. */
+export async function teamServices(db: D1Database) {
+  await ensureCatalog(db);
+  return authzServices().filter(
+    (s) =>
+      s.id !== IDENTITY.id &&
+      Object.values(s.authz.roles).some((role) => role.assignable === 'platform'),
+  );
+}
+
+/**
+ * The service's name as people know it, from the catalog as this isolate last read it; for a
+ * service that is switched off or gone, its ID.
+ */
 export function serviceName(service: string): string {
   if (service === IDENTITY.id) return IDENTITY.name;
   return serviceById(service)?.name ?? service;
 }
 
-export async function enrolmentsOf(db: D1Database, orgId: string, env?: Env): Promise<Enrolment[]> {
+/** The services turned on for an organization (active or suspended) that are in the catalog. */
+export async function enrolmentsOf(db: D1Database, orgId: string): Promise<Enrolment[]> {
   const { results } = await db
     .prepare(
       `SELECT service, status, enrolled_at, updated_at FROM org_services
@@ -56,9 +60,7 @@ export async function enrolmentsOf(db: D1Database, orgId: string, env?: Env): Pr
     )
     .bind(orgId)
     .all<{ service: string; status: EnrolmentStatus; enrolled_at: number; updated_at: number }>();
-  const allowed = env
-    ? new Set((await resolveCustomerServices(env)).map((s) => s.id))
-    : new Set(CUSTOMER_SERVICES.map((s) => s.id));
+  const allowed = new Set((await ensureCatalog(db)).map((s) => s.id));
   return results
     .filter((r) => allowed.has(r.service))
     .map((r) => ({
@@ -69,31 +71,29 @@ export async function enrolmentsOf(db: D1Database, orgId: string, env?: Env): Pr
     }));
 }
 
-/** The apps an organization may use now (enrolled and active). */
-export async function activeServicesOf(
-  db: D1Database,
-  orgId: string,
-  env?: Env,
-): Promise<Set<string>> {
+/** The services an organization may use now (turned on and active). */
+export async function activeServicesOf(db: D1Database, orgId: string): Promise<Set<string>> {
   return new Set(
-    (await enrolmentsOf(db, orgId, env)).filter((e) => e.status === 'active').map((e) => e.service),
+    (await enrolmentsOf(db, orgId)).filter((e) => e.status === 'active').map((e) => e.service),
   );
 }
 
 export type EnrolResult =
   { ok: true } | { ok: false; reason: 'unknown_service' | 'not_customer' | 'enrolled' };
 
-/** Enrols a customer organization in an app. Teams can't be enrolled (a trigger also refuses). */
+/**
+ * Turns a service on for a customer organization: any service in the catalog. Teams can't be
+ * enrolled (a trigger also refuses).
+ */
 export async function enrol(
   db: D1Database,
   now: number,
   orgId: string,
   service: string,
-  by: string,
-  env?: Env,
+  by: string | null,
 ): Promise<EnrolResult> {
-  const valid = env ? await resolveIsCustomerService(env, service) : isCustomerService(service);
-  if (!valid) return { ok: false, reason: 'unknown_service' };
+  await ensureCatalog(db);
+  if (!serviceById(service)) return { ok: false, reason: 'unknown_service' };
   const org = await db
     .prepare('SELECT kind FROM organizations WHERE id = ?')
     .bind(orgId)
@@ -220,17 +220,12 @@ export async function createTeam(
   service: string,
   ownerId: string,
   idFor: () => string,
-  env?: Env,
 ): Promise<TeamResult> {
-  const validTeam = env
-    ? (await resolveTeamServices(env)).some((s) => s.id === service)
-    : TEAM_SERVICES.some((s) => s.id === service) && Boolean(authzOf(service));
-  if (!validTeam) {
+  if (!(await teamServices(db)).some((s) => s.id === service)) {
     return { ok: false, reason: 'unknown_service' };
   }
   const id = idFor();
-  const displayName = env ? await resolveServiceName(env, service) : serviceName(service);
-  const name = `${displayName} team`;
+  const name = `${serviceName(service)} team`;
   const [org] = await db.batch([
     db
       .prepare(

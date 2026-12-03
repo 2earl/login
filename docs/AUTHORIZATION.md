@@ -5,7 +5,7 @@ API instead of keeping roles of your own. Why it works this way: [DESIGN.md §4.
 
 ## 1. Declare your permissions in login
 
-Your service's entry in login's `src/services.ts` gets an `authz` manifest:
+Your service's entry in login's catalog (`/admin/services`, "Permissions and roles"; DESIGN §4.38) holds an `authz` manifest:
 
 | Field | What |
 |---|---|
@@ -16,8 +16,10 @@ Your service's entry in login's `src/services.ts` gets an `authz` manifest:
 | `exclusive` | Pairs of roles nobody may hold together in one scope |
 | `scopeGrants` | Which permissions each of your OAuth scopes can carry. A scope not listed carries none |
 
-`test/authz-manifest.test.ts` checks it. Deploy login before the app that asks about a new
-permission: an unknown permission throws.
+Saving checks it (`validateAuthzManifest`); `test/authz-manifest.test.ts` checks the seeded ones.
+Save the manifest before deploying the app that asks about a new permission: an unknown
+permission throws. An organization holds nothing in your service until staff turn the service on
+for it on `/admin/orgs/:id`.
 
 ## 2. Bind the entrypoint
 

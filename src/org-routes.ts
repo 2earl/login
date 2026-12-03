@@ -656,12 +656,9 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     // Which apps' roles belong here (DESIGN §4.35): a customer's, the apps it is enrolled in; an
     // app team's, that app's roles across 2earl.
     const team = await teamOf(c.env.DB, orgId);
-    const active =
-      team === null ? await activeServicesOf(c.env.DB, orgId, c.env) : new Set<string>();
+    const active = team === null ? await activeServicesOf(c.env.DB, orgId) : new Set<string>();
     const assignable = (await resolveAuthzServices(c.env)).filter((s) => s.id !== 'login');
-    const visible = assignable.filter((s) =>
-      team !== null ? s.id === team : !s.authz.customers || active.has(s.id),
-    );
+    const visible = assignable.filter((s) => (team !== null ? s.id === team : active.has(s.id)));
     const scope = team === null ? 'org' : 'platform';
     const sysRoles = new Map(assignable.flatMap((s) => Object.entries(s.authz.roles)));
     if (!orgRoleCan(found.role, 'login:access.read')) {
@@ -906,13 +903,10 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
       })),
     ];
     const team = await teamOf(c.env.DB, orgId);
-    const active =
-      team === null ? await activeServicesOf(c.env.DB, orgId, c.env) : new Set<string>();
+    const active = team === null ? await activeServicesOf(c.env.DB, orgId) : new Set<string>();
     const authzServices = await resolveAuthzServices(c.env);
     const visibleAuthz = authzServices.filter(
-      (s) =>
-        s.id === 'login' ||
-        (team !== null ? s.id === team : !s.authz.customers || active.has(s.id)),
+      (s) => s.id === 'login' || (team !== null ? s.id === team : active.has(s.id)),
     );
     const actions = visibleAuthz.flatMap((s) => Object.keys(s.authz.permissions));
     return c.html(

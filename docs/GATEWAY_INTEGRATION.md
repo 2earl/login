@@ -13,7 +13,7 @@ Specification: [MCP Authorization, revision 2026-07-28](https://modelcontextprot
 |---|---|
 | Issuer | `https://login.2earl.com` |
 | AS metadata (RFC 8414) | `https://login.2earl.com/.well-known/oauth-authorization-server` |
-| The gateway's canonical resource | `https://mcp.2earl.com/mcp` (login's `MCP_RESOURCE`; the only audience tokens are issued for) |
+| The gateway's canonical resource | `https://mcp.2earl.com/mcp` (the gateway's resource in login's catalog, `/admin/services`; the only audience tokens are issued for) |
 | Scopes | The gateway's set (`src/services.ts`): `mcp:tools.read` ("See which tools are available to you"), plus each service's behind it, `mcp:<service>.<permission>` (2earl/mcp docs/DESIGN.md §4). Each 2earl service has its own; a token for one never carries another's |
 | Access tokens | **Opaque**, not JWTs. 15 minutes. Validated only through the Service Binding (§3) |
 | Refresh tokens | 30 days, lapse after 7 days unused, and every grant ends 90 days after the user approved it |
@@ -75,7 +75,7 @@ import { OAuthResourceServer, insufficientScope } from '@cloudflare/workers-oaut
 
 export default new OAuthResourceServer<Env, GrantProps>({
   resourceMetadata: {
-    resource: 'https://mcp.2earl.com/mcp',          // must equal login's MCP_RESOURCE exactly
+    resource: 'https://mcp.2earl.com/mcp',          // must equal the resource in login's catalog exactly
     authorization_servers: ['https://login.2earl.com'],
     bearer_methods_supported: ['header'],
     resource_name: '2earl MCP gateway',
@@ -252,12 +252,12 @@ Access tokens for the gateway are bearer tokens until the gateway opts in. To ac
 
 | Change | Where in login | Effect |
 |---|---|---|
-| New or finer scopes | the gateway's entry in `src/services.ts` (scopes start with `mcp:`, with consent wording) | Existing grants keep their old scopes; clients step up |
-| Different gateway URL | `MCP_RESOURCE` in `wrangler.jsonc` | **Every existing grant becomes useless**: tokens are bound to the old resource. Users reconnect their apps |
-| Another service (any app that accepts 2earl tokens) | a new entry in `src/services.ts`: its own resource, scopes and deletion binding | Each service validates with its own resource and has its own permissions |
+| New or finer scopes | the gateway's entry on `/admin/services` (scopes start with `mcp:`, with consent wording); no deploy | Existing grants keep their old scopes; clients step up |
+| Different gateway URL | the gateway's resource on `/admin/services` | **Every existing grant becomes useless**: tokens are bound to the old resource. Users reconnect their apps |
+| Another service (any app that accepts 2earl tokens) | a new entry on `/admin/services`: its own resource, scopes and deletion binding or webhook; then turned on per organization | Each service validates with its own resource and has its own permissions |
 | Email or profile for the gateway | `GrantProps`, `completeAuthorization`, privacy policy | Personal data crosses to the gateway; needs a privacy-policy change |
 | Another service's deletion and export | its `AccountEvents` binding in `services` in `wrangler.jsonc` (§5) | Deletions reach it; "Download your data" includes it |
-| A service keeps data for organizations | `organizationEvents: true` on its entry in `src/services.ts` (§5.1) | Deleting an organization reaches its `deleteOrganization` |
+| A service keeps data for organizations | "Keeps data for organizations" on its entry on `/admin/services` (§5.1) | Deleting an organization reaches its `deleteOrganization` |
 
 ## 8. Developing and testing the gateway
 
@@ -268,7 +268,7 @@ Access tokens for the gateway are bearer tokens until the gateway opts in. To ac
   `wrangler dev`, with Google's token endpoint replaced, as service `login-e2e` on
   `http://localhost:8788`. Run it next to the gateway with `wrangler dev -c gateway.jsonc -c
   ../login/e2e/wrangler.jsonc`, and bind `{ "binding": "AUTH_SERVER", "service": "login-e2e" }` in
-  the gateway's development config. The resource must then be the e2e value of `MCP_RESOURCE`.
+  the gateway's development config. The resource must then be the gateway's resource in the e2e database's catalog.
 - **Repository conventions:** see login's README and DESIGN §9–§10:
   - a repo in `2earl`, public for now, proprietary (LICENSE);
   - a ruleset with a required check;

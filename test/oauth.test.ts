@@ -1,4 +1,5 @@
-import { ALL_SCOPES, allResources } from '../src/services';
+import { RES } from './resources';
+import { allScopes, allResources } from '../src/services';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { pkceChallenge, randomToken } from '../src/crypto';
@@ -24,7 +25,7 @@ import {
 } from './helpers';
 
 const REDIRECT_URI = 'https://client.example/callback';
-const RESOURCE = env.MCP_RESOURCE;
+const RESOURCE = RES.MCP_RESOURCE;
 const SAME_ORIGIN = { Origin: ORIGIN, 'Sec-Fetch-Site': 'same-origin' };
 
 let google: FakeGoogle;
@@ -134,7 +135,7 @@ describe('authorization server metadata', () => {
     expect(meta.authorization_response_iss_parameter_supported).toBe(true);
     expect(meta.client_id_metadata_document_supported).toBe(true);
     expect(meta.registration_endpoint).toBe(`${ORIGIN}/oauth/register`);
-    expect(meta.scopes_supported).toEqual(Object.keys(ALL_SCOPES));
+    expect(meta.scopes_supported).toEqual(Object.keys(allScopes()));
     expect(meta.protected_resources).toEqual(allResources(env));
   });
 });

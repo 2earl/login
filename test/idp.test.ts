@@ -1,3 +1,4 @@
+import { RES } from './resources';
 import { createHash, createVerify, randomBytes } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
 import { env } from 'cloudflare:workers';
@@ -227,7 +228,7 @@ describe('Full IdP Server Capabilities', () => {
     const sa = await createServiceAccount(env, now, {
       orgId,
       name: 'Revocable SA',
-      resource: env.MCP_RESOURCE,
+      resource: RES.MCP_RESOURCE,
       scopes: ['mcp:tools.read'],
       credential: { kind: 'secret' },
       createdBy: userId,
@@ -239,7 +240,7 @@ describe('Full IdP Server Capabilities', () => {
       headers: { ...FORM, Authorization: basic(sa.account.id, sa.secret ?? '') },
       body: new URLSearchParams({
         grant_type: 'client_credentials',
-        resource: env.MCP_RESOURCE,
+        resource: RES.MCP_RESOURCE,
       }),
       ip: freshIp(),
     });
@@ -254,18 +255,18 @@ describe('Full IdP Server Capabilities', () => {
         subject_token: ccBody.access_token,
         subject_token_type: ACCESS_TOKEN_TYPE,
         requested_token_type: JWT_ACCESS_TOKEN_TYPE,
-        resource: env.MCP_RESOURCE,
+        resource: RES.MCP_RESOURCE,
       }),
       ip: freshIp(),
     });
     expect(exch.status).toBe(200);
     const jwt = (await exch.json<{ access_token: string }>()).access_token;
 
-    const before = await checkAccessToken(env, now, env.MCP_RESOURCE, {
+    const before = await checkAccessToken(env, now, RES.MCP_RESOURCE, {
       authorization: `Bearer ${jwt}`,
       dpop: null,
       method: 'GET',
-      url: env.MCP_RESOURCE,
+      url: RES.MCP_RESOURCE,
     });
     expect(before.ok).toBe(true);
 
@@ -277,11 +278,11 @@ describe('Full IdP Server Capabilities', () => {
     });
     expect(rev.status).toBe(200);
 
-    const after = await checkAccessToken(env, now, env.MCP_RESOURCE, {
+    const after = await checkAccessToken(env, now, RES.MCP_RESOURCE, {
       authorization: `Bearer ${jwt}`,
       dpop: null,
       method: 'GET',
-      url: env.MCP_RESOURCE,
+      url: RES.MCP_RESOURCE,
     });
     expect(after.ok).toBe(false);
   });

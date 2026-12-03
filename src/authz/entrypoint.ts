@@ -313,7 +313,7 @@ export class Authorization extends WorkerEntrypoint<Env, AuthorizationProps> {
     });
     if (!held.permissions.has(permission)) throw new BadQuery(`by doesn’t hold ${permission}`);
     const now = Math.floor(Date.now() / 1000);
-    const result = await enrol(this.env.DB, now, orgId, service, query.by, this.env);
+    const result = await enrol(this.env.DB, now, orgId, service, query.by);
     if (result.ok) {
       await audit(this.env.DB, now, 'admin.org_app_enrolled', {
         actorUserId: query.by,

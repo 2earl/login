@@ -1,3 +1,4 @@
+import { RES } from './resources';
 import { env, exports } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { makeStaff } from './staff-helpers';
@@ -60,7 +61,7 @@ async function authorize(organization: string | null, verifier: string) {
     state: 's',
     code_challenge: await pkceChallenge(verifier),
     code_challenge_method: 'S256',
-    resource: env.MCP_RESOURCE,
+    resource: RES.MCP_RESOURCE,
     ...(organization ? { organization } : {}),
   });
   return call(app, `/authorize?${query.toString()}`, { cookies: { '__Host-session': session } });
@@ -88,7 +89,7 @@ async function exchange(code: string, verifier: string) {
       redirect_uri: REDIRECT_URI,
       client_id: clientId,
       code_verifier: verifier,
-      resource: env.MCP_RESOURCE,
+      resource: RES.MCP_RESOURCE,
     }),
   });
   return response.json<{ access_token: string; refresh_token: string }>();
@@ -107,7 +108,7 @@ describe('a token for one of the person’s organizations', () => {
       'code',
     );
     const tokens = await exchange(code ?? '', verifier);
-    const validated = await exports.default.validateToken(env.MCP_RESOURCE, tokens.access_token);
+    const validated = await exports.default.validateToken(RES.MCP_RESOURCE, tokens.access_token);
     expect(validated?.props).toMatchObject({ uid: userId, org: orgId });
   });
 
@@ -126,7 +127,7 @@ describe('a token for one of the person’s organizations', () => {
         grant_type: 'refresh_token',
         refresh_token: tokens.refresh_token,
         client_id: clientId,
-        resource: env.MCP_RESOURCE,
+        resource: RES.MCP_RESOURCE,
       }),
     });
     expect((await refreshed.json<{ error: string }>()).error).toBe('invalid_grant');
@@ -161,7 +162,7 @@ describe('a token for one of the person’s organizations', () => {
       'code',
     );
     const tokens = await exchange(code ?? '', verifier);
-    const validated = await exports.default.validateToken(env.MCP_RESOURCE, tokens.access_token);
+    const validated = await exports.default.validateToken(RES.MCP_RESOURCE, tokens.access_token);
     expect(validated?.props.org).toBeUndefined();
   });
 });

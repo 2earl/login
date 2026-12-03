@@ -1,6 +1,5 @@
 import { orgRoleCan, type OrgRole } from '../orgs';
 import { resolveAuthzOf, resolveAuthzServices, resolveSystemRole } from '../service-registry';
-import { AUTHZ_SERVICES } from '../services';
 import { effective } from './engine';
 import { NEVER_ASSIGNABLE } from './login-manifest';
 import { customRole, teamServiceOf, type Principal } from './store';
@@ -20,9 +19,6 @@ import { CUSTOM_ROLE_PATTERN, serviceOf } from './types';
  */
 
 export type GrantRefusal = 'not_allowed' | 'privileged' | 'self' | 'exceeds' | 'unknown_role';
-
-/** The services whose roles an organization gives: every one with a manifest but login. */
-export const ASSIGNABLE_SERVICES = AUTHZ_SERVICES.filter((s) => s.id !== 'login');
 
 async function isAssignableService(env: Env, service: string): Promise<boolean> {
   if (service === 'login') return false;

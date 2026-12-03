@@ -97,7 +97,8 @@ async function effectiveRbac(
   // The app's team the subject acts through, across 2earl (DESIGN §4.35).
   let team: string | null = null;
 
-  if (orgId !== null && manifest.customers) {
+  // Every service but login itself is used by an organization only once it is turned on there.
+  if (orgId !== null && query.service !== 'login') {
     const enrolled = await db
       .prepare(
         "SELECT 1 AS ok FROM org_services WHERE org_id = ? AND service = ? AND status = 'active'",

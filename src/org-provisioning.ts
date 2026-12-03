@@ -3,7 +3,7 @@ import { audit } from './audit';
 import { accountHasAddress, createOrganization, orgName } from './orgs';
 import { staffRoleOf, isOwnerUser } from './staff';
 import { enrol, resolveIsCustomerService } from './customers';
-import { resolveAuthzOf } from './service-registry';
+import { ensureCatalog, resolveAuthzOf } from './service-registry';
 
 /**
  * Organizations set up from another 2earl service's own invitation (DESIGN §4.30), for Service
@@ -36,17 +36,20 @@ export type SelfServiceEnrolment =
   | { ok: false; reason: 'not_self_service' | 'no_account' | 'not_admin' | 'not_customer' };
 
 /**
- * Services whose customers may make their own organization by signing up there (owner,
- * 2026-11-28: KYC customers register themselves and choose a plan). login's own `/orgs/new`
- * stays closed; the service decides who may sign up and records why.
+ * Whether a service's customers may make their own organization by signing up there: its
+ * manifest says `selfService` (owner, 2026-11-28: KYC customers register themselves and choose a
+ * plan). login's own `/orgs/new` stays closed; the service decides who may sign up and records
+ * why.
  */
-export const SELF_SERVICE = ['kyc', 'hr'] as const;
+async function isSelfService(env: Env, service: string): Promise<boolean> {
+  return (await resolveAuthzOf(env, service))?.selfService === true;
+}
 /** At most this many self-service organizations per account in a day. */
 export const SELF_SERVICE_PER_DAY = 3;
 
 export class OrganizationProvisioning extends WorkerEntrypoint<Env> {
   /**
-   * A customer signing up on a self-service 2earl service (`SELF_SERVICE`): the organization is
+   * A customer signing up on a self-service 2earl service (`selfService` in its manifest): the organization is
    * made with the signed-in account as its owner, without an invitation. The account must be
    * active; at most `SELF_SERVICE_PER_DAY` such organizations a day per account.
    */
@@ -55,9 +58,10 @@ export class OrganizationProvisioning extends WorkerEntrypoint<Env> {
     name: string;
     service: string;
   }): Promise<ProvisionResult> {
+    await ensureCatalog(this.env.DB);
     const db = this.env.DB;
     const now = Math.floor(Date.now() / 1000);
-    if (!(SELF_SERVICE as readonly string[]).includes(request.service)) {
+    if (!(await isSelfService(this.env, request.service))) {
       return { ok: false, reason: 'not_self_service' };
     }
     const active = await db
@@ -87,7 +91,7 @@ export class OrganizationProvisioning extends WorkerEntrypoint<Env> {
   }
 
   /**
-   * An owner or admin turns a self-service app (`SELF_SERVICE`) on for an organization they
+   * An owner or admin turns a self-service app (`selfService` in its manifest) on for an organization they
    * already have, instead of signing up with a second one; the app also calls it to repair an
    * organization that signed up before sign-up enrolled. An existing enrolment keeps its state:
    * a suspension by 2earl is never lifted here. Teams can't be enrolled.
@@ -97,9 +101,10 @@ export class OrganizationProvisioning extends WorkerEntrypoint<Env> {
     orgId: string;
     service: string;
   }): Promise<SelfServiceEnrolment> {
+    await ensureCatalog(this.env.DB);
     const db = this.env.DB;
     const now = Math.floor(Date.now() / 1000);
-    if (!(SELF_SERVICE as readonly string[]).includes(request.service)) {
+    if (!(await isSelfService(this.env, request.service))) {
       return { ok: false, reason: 'not_self_service' };
     }
     const active = await db
@@ -132,6 +137,7 @@ export class OrganizationProvisioning extends WorkerEntrypoint<Env> {
 
   /** Whether the account signs in with this address: to tell the invited person early. */
   async hasAddress(userId: string, email: string): Promise<boolean> {
+    await ensureCatalog(this.env.DB);
     return accountHasAddress(this.env.DB, userId, email);
   }
 
@@ -142,6 +148,7 @@ export class OrganizationProvisioning extends WorkerEntrypoint<Env> {
     invitedBy: string;
     service: string;
   }): Promise<ProvisionResult> {
+    await ensureCatalog(this.env.DB);
     const db = this.env.DB;
     const now = Math.floor(Date.now() / 1000);
     const active = await db
@@ -180,7 +187,7 @@ export class OrganizationProvisioning extends WorkerEntrypoint<Env> {
     via: 'created' | 'self_service',
   ): Promise<void> {
     if (!(await resolveIsCustomerService(this.env, service))) return;
-    const result = await enrol(this.env.DB, now, orgId, service, by, this.env);
+    const result = await enrol(this.env.DB, now, orgId, service, by);
     if (!result.ok) return;
     await audit(this.env.DB, now, 'admin.org_app_enrolled', {
       actorUserId: by,
