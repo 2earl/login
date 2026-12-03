@@ -1,5 +1,4 @@
 import { parseCondition } from './authz/conditions';
-import { ASSIGNABLE_SERVICES } from './authz/grant';
 import {
   assignRole,
   customRole,
@@ -9,7 +8,7 @@ import {
   type Assignment,
 } from './authz/store';
 import { CUSTOM_ROLE_PATTERN } from './authz/types';
-import { systemRole } from './services';
+import { resolveAuthzServices, resolveSystemRole } from './service-registry';
 import type { Hono } from 'hono';
 import type { Deps } from './app';
 import { audit } from './audit';
@@ -24,6 +23,7 @@ import { authorizationServer } from './oauth';
 import { listDomains } from './org-domains';
 import { orgAuditEvents, publicRecord } from './org-audit';
 import { listMembers, removeMember, setRole } from './orgs';
+import { setting } from './config';
 
 /**
  * The organization's API (DESIGN §4.24): an owner creates a key on Settings, and the
@@ -32,7 +32,6 @@ import { listMembers, removeMember, setRole } from './orgs';
  * It never acts on owners. Streaming (§4.23) is how changes are pushed.
  */
 
-export const MAX_KEYS = 5;
 const PAGE = 100;
 const AUDIT_DAYS = 90;
 
@@ -83,7 +82,16 @@ export async function createApiKey(
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
        WHERE (SELECT COUNT(*) FROM org_api_keys WHERE org_id = ?2) < ?8`,
     )
-    .bind(id, orgId, input.name, await sha256Hex(key), input.access, input.createdBy, now, MAX_KEYS)
+    .bind(
+      id,
+      orgId,
+      input.name,
+      await sha256Hex(key),
+      input.access,
+      input.createdBy,
+      now,
+      setting('machines.max_api_keys'),
+    )
     .run();
   return result.meta.changes > 0 ? { id, key } : null;
 }
@@ -293,9 +301,13 @@ export function registerOrgApiRoutes(app: Hono<AppEnv>, deps: Deps): void {
   app.get('/api/v1/roles', async (c) => {
     const auth = await authenticate(c, 'read');
     if (auth instanceof Response) return auth;
-    const custom = await listCustomRoles(c.env.DB, auth.orgId);
+    const [custom, authzServices] = await Promise.all([
+      listCustomRoles(c.env.DB, auth.orgId),
+      resolveAuthzServices(c.env),
+    ]);
+    const assignable = authzServices.filter((s) => s.id !== 'login');
     return json({
-      data: ASSIGNABLE_SERVICES.flatMap((service) => [
+      data: assignable.flatMap((service) => [
         ...Object.entries(service.authz.roles)
           .filter(([, r]) => r.assignable === 'org')
           .map(([id, r]) => ({
@@ -341,11 +353,12 @@ export function registerOrgApiRoutes(app: Hono<AppEnv>, deps: Deps): void {
   /** A key gives only roles of 2earl's apps, never privileged ones (never login's own). */
   async function keyMayGive(c: AppContext, orgId: string, role: string): Promise<boolean> {
     if (CUSTOM_ROLE_PATTERN.test(role)) return (await customRole(c.env.DB, orgId, role)) !== null;
-    const system = systemRole(role);
+    const system = await resolveSystemRole(c.env, role);
+    const assignable = (await resolveAuthzServices(c.env)).filter((s) => s.id !== 'login');
     return (
       system?.assignable === 'org' &&
       system.privileged !== true &&
-      ASSIGNABLE_SERVICES.some((s) => s.authz.roles[role] === system)
+      assignable.some((s) => s.authz.roles[role] === system)
     );
   }
 

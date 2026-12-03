@@ -1,3 +1,4 @@
+import { RES } from './resources';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { setAuthzenEnabled } from '../src/authz/authzen';
@@ -19,7 +20,7 @@ beforeEach(async () => {
     env.DB,
     NOW,
     'Kurumsal backend',
-    env.EMANET_KURUMSAL_RESOURCE,
+    RES.EMANET_KURUMSAL_RESOURCE,
   );
   basic = `Basic ${btoa(`${rs.id}:${rs.secret}`)}`;
   await org('org_one');

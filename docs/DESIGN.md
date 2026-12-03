@@ -178,7 +178,7 @@ Companion documents: [THREAT_MODEL.md](THREAT_MODEL.md) · [DATA_PROTECTION.md](
   ```
 
 - It returns `{ props: { uid, authTime }, audience, expiresAt, scope, userId, clientId }` or
-  `null`. A resource other than `MCP_RESOURCE` is rejected.
+  `null`. A resource other than the gateway's own (its row in the catalog, §4.38) is rejected.
 - The gateway enforces per-tool scopes and returns `insufficientScope()` for step-up. It never
   forwards the token upstream.
 - Revocation takes effect at once where it was made and within about a minute elsewhere: grants
@@ -336,7 +336,8 @@ Decided by the owner on 2026-11-09:
 - each service has its own permission set;
 - deleting an account must delete the user's data in every 2earl service.
 
-- **Registry (`src/services.ts`):** each service that accepts tokens declares:
+- **Registry (the service catalog, `registered_services`; §4.38; until phase 16 a list in
+  `src/services.ts`):** each service that accepts tokens declares:
   - `id`, which is also its scope prefix;
   - a display name;
   - its canonical resource URL;
@@ -357,7 +358,8 @@ Decided by the owner on 2026-11-09:
 
   Failures are retried, counted and shown in `/admin`. A service without a binding yet keeps its
   notices until it has one. `user.deletion_delivered` is audited, naming the service only.
-- **Adding a service:** a registry entry, then (once deployed) its binding in `wrangler.jsonc`
+- **Adding a service:** an entry on `/admin/services` (§4.38), then, if it takes deletions over a
+  Service Binding and not at a webhook, its binding in `wrangler.jsonc`
   (docs/GATEWAY_INTEGRATION.md §5).
 - **Looking an account up by email (Prompt share only).** Decided by the owner on 2026-11-09, so
   a prompt can be shared with someone by their address (Prompt share DESIGN §4.1). The named
@@ -1694,6 +1696,110 @@ Only the 2earl owner makes a team (`/admin/orgs`, one per app); they become its 
 done there and what to know first, then the words used and what to do when something happens. The
 top bar's Guide link opens the section of the page someone is on (`guideHref`). Content lives in
 `src/guide.ts`, in English with Turkish in the catalog like every page.
+
+### 4.38 The service catalog, and services per organization (phase 16)
+
+Decided by the owner on 2026-12-03: login defines services as data, and a service is used by an
+organization only once an admin turned it on for that organization. Until then five services
+(mcp, promptshare, emanet, kyc, hr) were written in `src/services.ts`, later ones were rows of
+`registered_services` (migration 0041), and an organization was offered every service that had
+no customers of its own (its service-account page listed the MCP gateway and Prompt share's
+endpoint whether it used them or not).
+
+**The catalog.** Every service is a row of `registered_services`: ID, name, resource, endpoints,
+scopes with consent wording, first-party clients, DPoP, organization events, where deletion
+notices go (a Service Binding name or a webhook), and its permissions and roles (the manifest of
+§4.32, with `customers`, `enrolPermission`, `enrolOnInvite`, `selfService`, `teamDefaults`).
+Migration 0042 writes the five services as the code defined them, with production's resource
+URLs; the `*_RESOURCE` variables are gone from `wrangler.jsonc`. Only login itself (`IDENTITY`)
+is defined in code. Staff who may manage staff register, change, disable and delete services on
+`/admin/services`; each change is audited (`admin.service_registered`, `_updated`, `_deleted`).
+
+- A change needs no deploy. Each isolate keeps the catalog it last read (`src/services.ts`);
+  `ensureCatalog` (`src/service-registry.ts`) asks the table for its count, version sum and
+  newest change at the start of every request, scheduled run and entrypoint call, and reads the
+  rows again only when that differs. If that question fails, an isolate that has a catalog keeps
+  serving with it.
+- No two services answer at one address: saving one whose resource or endpoint another holds is
+  refused. An endpoint or first-party client list that doesn't fit is refused whole, never
+  dropped in part.
+- Disabling a service stops it for everyone (no tokens, no roles, not shown to organizations)
+  and keeps what organizations set up. A service is deleted only when no organization has it
+  on, none holds a service account for it and it has no team.
+- Account and organization deletion notices go to every service in the catalog, also a disabled
+  one: it still holds what it kept.
+- **What still needs a deploy:** a Service Binding (`deletionBinding`, and the app's own
+  bindings to login's entrypoints with `props: { service }`) is Worker configuration. A service
+  that takes deletions at a webhook needs none. A permission still means nothing without the
+  app's code that enforces it: change a manifest together with the app.
+
+**Services per organization.** `org_services` (§4.35) now gates every service, not only the
+apps with customers: a customer organization is offered a service's resources for service
+accounts and token exchange, sees its roles, and its people hold anything there, only while
+the service is on and active for it. Staff with `login:orgs.manage` switch it on
+`/admin/orgs/:id` (Services). `customers` in a manifest now means only that the app may turn
+itself on for an organization (`enrolPermission`, `enrolOnInvite`, `selfService`) and list its
+customers. An app's team is offered its own app only. Migration 0042 turns a service on for
+every customer organization that already held a service account for it or a token-exchange
+policy towards it, for the services that were open to everyone; what staff had turned off in a
+customer app stays off.
+
+### 4.39 Configuration (phase 16)
+
+Decided by the owner on 2026-12-03: what can be a setting is a setting, changed on
+`/admin/settings` without a deploy. Until then about a hundred limits and lifetimes were constants
+in the code, and the only settings were sign-up, the sign-in methods and the first-party scope
+policy.
+
+- **Declared once (`src/config.ts`).** Each setting has a key, a group, what it means, a unit
+  (count, minutes, hours, days, flag), a default (the value the code used before) and bounds.
+  Thirty-one settings in five groups: sign-in and sessions, second factor, organizations,
+  machine access, roles and access. Code reads `setting('<key>')`: durations in seconds.
+- **Stored only when changed.** A changed value is a row of `settings` (`config.<key>`); saving
+  the default removes the row, so nothing has to be migrated when a default changes. A stored
+  value that no longer fits (unknown key, out of bounds) is ignored and the default holds.
+- **Read per request.** `ready()` (`src/runtime.ts`) reads the catalog (§4.38) and the settings
+  at the start of every request, scheduled run and entrypoint call; if the database can't be
+  asked, the isolate's last copy serves.
+- **Who and how.** Staff who may manage staff (the owner) change a group at once, all or
+  nothing, after a fresh second factor; each change is audited (`admin.setting_changed`, with
+  the value before and after). Lowering a limit removes nothing that exists.
+- **`mfa.required`** replaces reading `MFA_REQUIRED` directly: the owner's choice wins, and the
+  variable is the default until they choose.
+- **Not settings, on purpose:** protocol rules (DPoP and SAML clock windows, code lengths, body
+  size caps); retention periods, which the privacy policy states; access and refresh token
+  lifetimes, which apps and a constraint of `sts_policies` rely on; and rules that must not be
+  weakened by a setting (the admin area always needs a second factor). Credentials stay Worker
+  secrets.
+
+### 4.40 Organizations that apps make (phase 16)
+
+Found on 2026-12-03 by reading the apps (KYC, HR, Emanet Kurumsal and Merkez) against §4.38.
+`OrganizationProvisioning` and token issuance had five gaps; each is closed here.
+
+- **Who may invite.** `create` took an invitation only from 2earl staff, while KYC's back office
+  and Emanet Merkez let the app's own staff invite (members of the app's team who hold its
+  `enrolPermission`, §4.35). Their invitations ended in `not_staff` for the invited company.
+  Now the inviter is 2earl staff or holds the app's `enrolPermission` across 2earl, read live:
+  the same people who may turn the app on (`Authorization.enrol`).
+- **A removal stands.** Removing a self-service app from an organization on `/admin` deleted the
+  row of `org_services`, and the owner's next sign-in to the app turned it on again
+  (`enrolSelfService`). Staff's removal is now a row of `org_service_removals`; while it is
+  there the customer's own request is refused (`not_customer`, `removed: true`), and staff
+  turning the app on again (on `/admin`, or the app's staff through `Authorization.enrol`)
+  lifts it. Migration 0043 fills the table from past `admin.org_app_removed` events that were
+  not followed by turning the service on again.
+- **A binding acts for one service.** `service` was whatever the caller said. A binding with
+  `props: { service }` may now only name that service (`wrong_service` otherwise). A binding
+  without props is still served, until every app declares its service.
+- **One invitation, one organization.** An app that failed after `create` left an organization
+  nobody linked, and the next try made another. `create` takes `ref` (the app's invitation ID):
+  the same `ref` from the same account answers with the organization already made
+  (`org_provisions`); from another account it is refused (`ref_used`).
+- **No token once a service is off.** Service accounts and token-exchange policies were checked
+  against `org_services` only when they were made. `/oauth/token` now refuses a service account
+  whose service is off or suspended for its organization (client credentials, workload
+  federation, downscoping and delegation). Tokens already issued run out within 15 minutes.
 
 ## 5. Protocol surface
 

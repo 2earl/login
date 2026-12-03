@@ -1,4 +1,5 @@
 import { randomToken } from './crypto';
+import { setting } from './config';
 
 /**
  * Domains an organization controls (DESIGN §4.16), proved with a DNS TXT record. Directory sync
@@ -6,7 +7,6 @@ import { randomToken } from './crypto';
  * has no authority over.
  */
 
-export const MAX_DOMAINS = 10;
 export const CHALLENGE_PREFIX = '2earl-verification=';
 const DNS_JSON = 'https://cloudflare-dns.com/dns-query';
 
@@ -77,7 +77,7 @@ export async function addDomain(
        SELECT ?1, ?2, ?3, ?4 WHERE (SELECT COUNT(*) FROM org_domains WHERE org_id = ?1) < ?5
        ON CONFLICT (org_id, domain) DO NOTHING`,
     )
-    .bind(orgId, domain, `${CHALLENGE_PREFIX}${randomToken(24)}`, now, MAX_DOMAINS)
+    .bind(orgId, domain, `${CHALLENGE_PREFIX}${randomToken(24)}`, now, setting('orgs.max_domains'))
     .run();
   if (result.meta.changes > 0) return 'added';
   const existing = await db

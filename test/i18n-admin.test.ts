@@ -72,6 +72,8 @@ describe('account, admin and organization pages in Turkish', () => {
       `/admin/orgs/${team}`,
       '/admin/invitations',
       '/admin/apps',
+      '/admin/services',
+      '/admin/settings',
       '/admin/log',
       '/admin/team',
       `/orgs/${orgId}`,

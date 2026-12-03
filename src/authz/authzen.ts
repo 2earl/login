@@ -2,7 +2,7 @@ import type { Hono } from 'hono';
 import type { Deps } from '../app';
 import { clientIp, type AppContext, type AppEnv } from '../http';
 import { authenticate } from '../introspection';
-import { authzOf, serviceForResource } from '../services';
+import { resolveAuthzOf, resolveServiceForResource } from '../service-registry';
 import {
   AuthzError,
   check,
@@ -69,13 +69,13 @@ function subjectOf(raw: unknown): Subject {
   return { type: s.type, id: s.id };
 }
 
-function actionOf(raw: unknown, service: string): string {
+async function actionOf(env: Env, raw: unknown, service: string): Promise<string> {
   const name = (raw as Entity | undefined)?.name;
   if (typeof name !== 'string') throw new Bad('action must be { name }');
   if (serviceOf(name) !== service)
     throw new Bad('action.name must be a permission of your service');
-  if (!Object.hasOwn(authzOf(service)?.permissions ?? {}, name))
-    throw new Bad('unknown permission');
+  const authz = await resolveAuthzOf(env, service);
+  if (!Object.hasOwn(authz?.permissions ?? {}, name)) throw new Bad('unknown permission');
   return name;
 }
 
@@ -138,8 +138,8 @@ export function registerAuthzen(app: Hono<AppEnv>, deps: Deps): void {
     if (!server) {
       return c.text('Unauthorized', 401, { 'WWW-Authenticate': 'Basic realm="login.2earl.com"' });
     }
-    const service = serviceForResource(c.env, server.resource)?.id;
-    if (!service || !authzOf(service))
+    const service = (await resolveServiceForResource(c.env, server.resource))?.id;
+    if (!service || !(await resolveAuthzOf(c.env, service)))
       return c.text('This resource server has no permissions', 403);
     return service;
   }
@@ -148,7 +148,7 @@ export function registerAuthzen(app: Hono<AppEnv>, deps: Deps): void {
     const { orgId, resource } = scopeOf(body.resource);
     return check(c.env, {
       subject: subjectOf(body.subject),
-      action: actionOf(body.action, service),
+      action: await actionOf(c.env, body.action, service),
       orgId,
       ...(resource ? { resource } : {}),
       context: contextOf(body.context),
@@ -222,7 +222,7 @@ export function registerAuthzen(app: Hono<AppEnv>, deps: Deps): void {
       if ((body.subject as Entity | undefined)?.type !== 'user') {
         throw new Bad('subject.type must be "user"');
       }
-      const action = actionOf(body.action, service);
+      const action = await actionOf(c.env, body.action, service);
       const { orgId, resource } = scopeOf(body.resource);
       if (orgId === null || resource) {
         throw new Bad('search an organization: resource { type: "organization", id }');

@@ -2,7 +2,6 @@ import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AuthzError, check, effective, subjectsWith } from '../src/authz/engine';
 import {
-  MAX_CUSTOM_ROLES,
   assignRole,
   createCustomRole,
   deleteCustomRole,
@@ -12,6 +11,7 @@ import {
   updateCustomRole,
 } from '../src/authz/store';
 import { T0, group, member, org, owner, resetAuthz, staff, user } from './authz-fixtures';
+import { setting } from '../src/config';
 
 /** What Merkez admins hold: review and the six areas. */
 const MERKEZ_ADMIN = [
@@ -448,7 +448,7 @@ describe('custom roles', () => {
   });
 
   it('are limited per organization', async () => {
-    for (let i = 0; i < MAX_CUSTOM_ROLES; i++) {
+    for (let i = 0; i < setting('access.max_custom_roles'); i++) {
       const r = await createCustomRole(env.DB, T0, {
         orgId: 'o1',
         service: 'emanet',

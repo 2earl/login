@@ -1,10 +1,8 @@
 import { hmacHex, randomToken } from './crypto';
 import { SSO_REQUIRED_SQL } from './managed';
 import { methodAllowed, policyFromRow, type SessionPolicy } from './org-policy';
+import { setting } from './config';
 
-/** DESIGN §7: 12 h idle, 7 days absolute. */
-export const SESSION_IDLE_SECONDS = 12 * 60 * 60;
-export const SESSION_ABSOLUTE_SECONDS = 7 * 24 * 60 * 60;
 /** last_seen_at is written at most this often, to avoid a database write on every request. */
 const TOUCH_INTERVAL_SECONDS = 5 * 60;
 
@@ -72,7 +70,7 @@ export async function createSession(
   meta: SessionMeta,
 ): Promise<{ cookieValue: string; expiresAt: number }> {
   const cookieValue = randomToken(32);
-  const expiresAt = now + SESSION_ABSOLUTE_SECONDS;
+  const expiresAt = now + setting('sessions.absolute_days');
   await db
     .prepare(
       `INSERT INTO sessions (id_hash, user_id, aal, aal2_at, created_at, last_seen_at, expires_at,
@@ -178,7 +176,7 @@ export async function getSession(
       : null;
   const expired =
     row.expires_at <= now ||
-    row.last_seen_at + SESSION_IDLE_SECONDS <= now ||
+    row.last_seen_at + setting('sessions.idle_hours') <= now ||
     // The organization's session length (DESIGN §4.19), counted from sign-in.
     (policy?.sessionHours != null && row.created_at + policy.sessionHours * 3600 <= now);
   if (
@@ -254,7 +252,7 @@ export async function listSessions(
        WHERE user_id = ? AND expires_at > ? AND last_seen_at > ?
        ORDER BY last_seen_at DESC LIMIT 50`,
     )
-    .bind(userId, now, now - SESSION_IDLE_SECONDS)
+    .bind(userId, now, now - setting('sessions.idle_hours'))
     .all<{
       id_hash: string;
       device: string | null;

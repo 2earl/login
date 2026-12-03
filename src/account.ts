@@ -1,6 +1,5 @@
 import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { ownershipPlan, ownershipStatements, type OwnershipPlan } from './orgs';
-import { SERVICES } from './services';
 
 /**
  * The data-subject rights on /account (docs/DATA_PROTECTION.md §6): a copy of everything the
@@ -94,14 +93,14 @@ export async function deleteAccount(
       )
       .bind(crypto.randomUUID(), now, correlationId, ipPrefix, JSON.stringify({ grants: revoked })),
     // Every service is told to delete its data too (deletion-notices.ts delivers these).
-    ...SERVICES.map((service) =>
-      db
-        .prepare(
-          `INSERT INTO deletion_notices (service, user_id, created_at) VALUES (?, ?, ?)
-           ON CONFLICT (service, user_id) DO NOTHING`,
-        )
-        .bind(service.id, userId, now),
-    ),
+    // Every one in the catalog, also one that is switched off: it still holds what it kept.
+    db
+      .prepare(
+        `INSERT INTO deletion_notices (service, user_id, created_at)
+         SELECT id, ?, ? FROM registered_services WHERE true
+         ON CONFLICT (service, user_id) DO NOTHING`,
+      )
+      .bind(userId, now),
   ]);
 
   await revokeAllGrants(oauth, userId);

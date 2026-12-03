@@ -38,6 +38,7 @@ export function escapeHtml(value: string): string {
 /** Legal links and the language switcher (DESIGN §4.31), under every page. */
 const legalLinks = () =>
   '<footer class="legal">' +
+  '<a href="https://2earl.com">How 2earl works</a>' +
   '<a href="https://2earl.com/privacy">Privacy</a>' +
   '<a href="https://2earl.com/terms">Terms</a>' +
   '<a href="https://2earl.com/imprint">Imprint</a>' +
@@ -129,19 +130,25 @@ function appShell(shell: ShellContext, main: string): string {
   const { viewer, path } = shell;
   const active = navFor(path);
   const inAdmin = active === 'admin' && viewer.staff !== null;
-  const links = inAdmin
-    ? adminLinks(path, viewer.staff ?? 'support')
-    : NAV.filter((item) => !item.staffOnly)
-        .map(
-          (item) =>
-            `<a class="nav-link" href="${item.href}"${item.key === active ? ' aria-current="page"' : ''}>${icon(item.icon)}<span>${escapeHtml(item.label)}</span></a>`,
-        )
-        .join('');
+  const orgs = viewer.orgs ?? [];
+  const orgMatch = /^\/orgs\/([^/]+)/.exec(path);
+  const currentOrgId =
+    orgMatch && orgMatch[1] !== 'new' && orgMatch[1] !== 'setup' ? orgMatch[1] : null;
+  const currentOrg = currentOrgId ? (orgs.find((o) => o.id === currentOrgId) ?? null) : null;
+  const links = inAdmin ? adminLinks(path, viewer.staff ?? 'support') : accountLinks(active);
+  const switcher = !inAdmin && orgs.length > 0 ? orgSwitcher(orgs, currentOrg) : '';
   const here = inAdmin
     ? (ADMIN_NAV.find((item) => item.key === adminNavFor(path))?.label ?? 'Overview')
     : (NAV.find((item) => item.key === active)?.label ?? 'Overview');
   const area = inAdmin ? 'Admin' : 'Account';
   const home = inAdmin ? '/admin' : '/account';
+  const crumbTrail =
+    active === 'overview' && !inAdmin
+      ? ''
+      : currentOrg
+        ? `<span class="crumb-sep" aria-hidden="true">/</span><a href="/account/orgs">${escapeHtml(here)}</a>` +
+          `<span class="crumb-sep" aria-hidden="true">/</span><span aria-current="page" translate="no">${escapeHtml(currentOrg.name)}</span>`
+        : `<span class="crumb-sep" aria-hidden="true">/</span><span aria-current="page">${escapeHtml(here)}</span>`;
   // The other side of the app: staff move between their account and the admin area.
   const other = inAdmin
     ? `<a class="rail-switch" href="/account">${icon('arrowLeft')}<span>Your account</span></a>`
@@ -153,14 +160,14 @@ function appShell(shell: ShellContext, main: string): string {
   const brand = `<a class="brand" href="${home}">${MARK}<span class="brand-name">2earl</span><span class="brand-sub">${area}</span></a>`;
   return (
     '<body class="app-body"><a class="skip-link" href="#main">Skip to content</a><div class="dash">' +
-    `<aside class="rail">${brand}` +
+    `<aside class="rail">${brand}${switcher}` +
     `<nav class="side-nav" aria-label="${area}">${links}</nav>` +
     `<div class="rail-foot">${other}${inAdmin && viewer.staff ? `<p class="nav-role">You are <strong>${escapeHtml(STAFF_LABEL[viewer.staff])}</strong></p>` : ''}</div>` +
     '</aside>' +
     '<div class="dash-main">' +
     '<header class="topbar">' +
     `<div class="topbar-brand">${brand}</div>` +
-    `<nav class="crumbs" aria-label="Breadcrumb"><a href="${home}">${area}</a>${active === 'overview' && !inAdmin ? '' : `<span class="crumb-sep" aria-hidden="true">/</span><span aria-current="page">${escapeHtml(here)}</span>`}</nav>` +
+    `<nav class="crumbs" aria-label="Breadcrumb"><a href="${home}">${area}</a>${crumbTrail}</nav>` +
     (path.endsWith('/guide')
       ? ''
       : `<a class="topbar-help" href="${guideHref(path)}">${icon('help')}<span>Guide</span></a>`) +
@@ -174,11 +181,51 @@ function appShell(shell: ShellContext, main: string): string {
     `<form method="post" action="/logout"><button type="submit">${icon('signOut')}<span>Sign out</span></button></form>` +
     '</div></details>' +
     '</header>' +
-    `<details class="nav-mobile"><summary>${escapeHtml(here)}</summary>` +
-    `<nav class="nav-mobile-links" aria-label="${area}">${links}${other}</nav></details>` +
+    `<details class="nav-mobile"><summary>${currentOrg ? `<span translate="no">${escapeHtml(currentOrg.name)}</span>` : escapeHtml(here)}</summary>` +
+    `<nav class="nav-mobile-links" aria-label="${area}">${switcher}${links}${other}</nav></details>` +
     `<main class="app-main${inAdmin ? ' app-main-wide' : ''}" id="main">${main}</main>` +
     legalLinks() +
     '</div></div></body>'
+  );
+}
+
+/** The signed-in account's navigation: grouped by small-caps section labels (2EARL_THEME). */
+function accountLinks(active: ReturnType<typeof navFor>): string {
+  let group = '';
+  let html = '';
+  for (const item of NAV) {
+    if (item.staffOnly) continue;
+    if (item.group !== group) {
+      group = item.group;
+      if (group) html += `<p class="nav-group">${escapeHtml(group)}</p>`;
+    }
+    html += `<a class="nav-link" href="${item.href}"${item.key === active ? ' aria-current="page"' : ''}>${icon(item.icon)}<span>${escapeHtml(item.label)}</span></a>`;
+  }
+  return html;
+}
+
+/** Zero-script organization switcher in the rail and mobile drawer (2EARL_THEME "Dashboard layout"). */
+function orgSwitcher(
+  orgs: NonNullable<ShellContext['viewer']['orgs']>,
+  current: NonNullable<ShellContext['viewer']['orgs']>[number] | null,
+): string {
+  const trigger = current
+    ? `<span class="avatar avatar-xs avatar-square" aria-hidden="true">${escapeHtml(initial(current.name, null))}</span>` +
+      `<span class="rail-org-name" translate="no">${escapeHtml(current.name)}</span>`
+    : `${icon('building')}<span class="rail-org-name">Switch organization</span>`;
+  const items = orgs
+    .map(
+      (o) =>
+        `<a class="rail-org-item" href="/orgs/${escapeHtml(o.id)}"${current?.id === o.id ? ' aria-current="page"' : ''}>` +
+        `<span class="avatar avatar-xs avatar-square" aria-hidden="true">${escapeHtml(initial(o.name, null))}</span>` +
+        `<span class="rail-org-label" translate="no">${escapeHtml(o.name)}</span></a>`,
+    )
+    .join('');
+  return (
+    '<details class="rail-orgs">' +
+    `<summary aria-label="Switch organization">${trigger}${icon('chevron')}</summary>` +
+    `<div class="rail-orgs-panel">${items}<a class="rail-org-all" href="/account/orgs">All organizations</a></div>` +
+    '</details>'
   );
 }
 
@@ -193,6 +240,8 @@ function adminLinks(path: string, role: StaffRole): string {
     invitations: staffCan.manageSignUp,
     signin: staffCan.manageSignUp,
     apps: staffCan.manageApps,
+    services: staffCan.manageStaff,
+    settings: staffCan.manageStaff,
     guide: staffCan.view,
     log: staffCan.view,
   };
@@ -270,13 +319,16 @@ export function signInPage(
   const invite = params.mode === 'invite';
   return page(
     reauth ? 'Confirm it’s you' : 'Sign in',
-    (reauth
-      ? '<h1>Confirm it’s you</h1>' +
-        '<p class="lede">Sign in again to continue. It keeps someone who finds your browser signed in from changing your account.</p>'
-      : '<h1>Sign in or create your account</h1>' +
-        '<p class="lede">One 2earl account for every 2earl service, and one place to decide which apps may act for you.</p>') +
+    '<div class="auth-card">' +
+      '<div class="auth-head">' +
+      `<div class="auth-icon">${icon('shield', 'icon')}</div>` +
+      (reauth
+        ? '<h1>Confirm it’s you</h1>' + '<p class="lede">Sign in again to continue.</p>'
+        : '<h1>Sign in</h1>') +
+      '</div>' +
+      '<div class="auth-body">' +
       (params.error && !showEmail
-        ? `<p class="warning" role="alert">${escapeHtml(params.error)}</p>`
+        ? `<p class="warning auth-alert" role="alert">${escapeHtml(params.error)}</p>`
         : '') +
       (none
         ? '<p class="warning" role="status">None of the ways you can sign in is available right now. Sign in with your organization below, or write to us through the contact form on 2earl.com.</p>'
@@ -287,18 +339,20 @@ export function signInPage(
       passkeyButton +
       (reauth
         ? ''
-        : `<p class="note"><a href="${escapeHtml(withReturn('/login/sso', returnTo))}">Sign in with your organization (SSO)</a></p>`) +
-      (reauth
-        ? ''
         : invite
           ? '<p class="note">Sign-up is by invitation for now. Use the Google account or the address you were invited with.</p>'
-          : '<p class="note">New here? The same buttons create your account. With email, there’s no password: we send you a code each time.</p>') +
+          : '') +
       (reauth
         ? ''
         : '<p class="fine">By continuing, you agree to the ' +
           '<a href="https://2earl.com/terms">Terms of service</a> and acknowledge the ' +
-          '<a href="https://2earl.com/privacy">Privacy policy</a>.</p>'),
-    { passkeyScript: passkey, hero: true },
+          '<a href="https://2earl.com/privacy">Privacy policy</a>.</p>') +
+      '</div>' +
+      (reauth
+        ? ''
+        : `<div class="auth-foot"><a href="${escapeHtml(withReturn('/login/sso', returnTo))}">Sign in with your organization (SSO)</a></div>`) +
+      '</div>',
+    { passkeyScript: passkey },
   );
 }
 
@@ -393,7 +447,7 @@ export function namePage(name: string | null): string {
       '<label class="field"><span>Name</span>' +
       `<input name="name" type="text" autocomplete="name" maxlength="80" aria-describedby="name-hint" value="${escapeHtml(name ?? '')}"></label>` +
       '<p class="field-hint" id="name-hint">Shown to apps you allow and to organizations you join. Leave it empty to show only your address.</p>' +
-      '<div class="consent-actions"><button class="button primary" type="submit">Save</button>' +
+      '<div class="consent-actions"><button class="button primary" type="submit">Save name</button>' +
       '<a class="button secondary" href="/account">Cancel</a></div>' +
       '</form>',
   );
@@ -413,7 +467,7 @@ export function addEmailPage(params: { error?: string; email?: string }): string
         ? `<p class="field-error" id="email-error">${escapeHtml(params.error)}</p>`
         : '') +
       '<div class="consent-actions"><button class="button primary" type="submit">Send a code</button>' +
-      '<a class="button secondary" href="/account">Cancel</a></div>' +
+      '<a class="button secondary" href="/account/security">Cancel</a></div>' +
       '</form>',
   );
 }
@@ -525,14 +579,25 @@ function glanceTile(
   value: string,
   href: string,
   action: string,
-  alert = false,
+  options: { note?: string; tone?: 'alert' | 'good' | 'muted' | 'default' } = {},
 ): string {
+  const tone = options.tone ?? 'default';
+  const tileClass = tone === 'alert' ? ' tile-alert' : tone === 'good' ? ' tile-good-card' : '';
+  const valueClass =
+    tone === 'alert'
+      ? ' glance-alert'
+      : tone === 'good'
+        ? ' tile-good'
+        : tone === 'muted'
+          ? ' tile-muted'
+          : '';
   return (
     '<li class="tile glance-row">' +
-    `<a class="tile-link" href="${href}">` +
-    `<span class="tile-icon">${icon(iconName)}</span>` +
-    `<span class="tile-label">${escapeHtml(label)}</span>` +
-    `<span class="tile-value${alert ? ' glance-alert' : ''}">${value}</span>` +
+    `<a class="tile-link${tileClass}" href="${href}">` +
+    `<span class="tile-head"><span class="tile-icon">${icon(iconName)}</span>` +
+    `<span class="tile-label">${escapeHtml(label)}</span></span>` +
+    `<span class="tile-value${valueClass}">${value}</span>` +
+    (options.note ? `<span class="tile-note">${escapeHtml(options.note)}</span>` : '') +
     `<span class="tile-action">${escapeHtml(action)}${icon('chevron')}</span>` +
     '</a></li>'
   );
@@ -615,15 +680,16 @@ export function accountPage(params: {
   const orgs = params.orgs ?? [];
   const devices = params.devices ?? 1;
   const passkeys = params.factors.filter((f) => f.kind === 'webauthn').length;
+  const hasTotp = params.factors.some((f) => f.kind === 'totp');
   const hasFactor = params.factors.length > 0;
-  const secondFactor = !hasFactor
-    ? 'Off'
+  const secondFactorDetail = !hasFactor
+    ? 'Not set up'
     : [
         passkeys > 0 ? `${String(passkeys)} ${passkeys === 1 ? 'passkey' : 'passkeys'}` : null,
-        params.factors.some((f) => f.kind === 'totp') ? 'authenticator app' : null,
+        hasTotp ? 'Authenticator app' : null,
       ]
         .filter(Boolean)
-        .join(' and ');
+        .join(' · ');
   const methodNames = methods.map((m) => (m.provider === 'google' ? 'Google' : 'email code'));
 
   const advice: Advice[] = [];
@@ -686,9 +752,9 @@ export function accountPage(params: {
 
   const orgList = orgs.length
     ? '<section class="card" aria-labelledby="orgs-heading">' +
-      '<header class="card-head"><h2 id="orgs-heading">Your organizations <span class="count">' +
+      '<header class="card-head"><div><h2 id="orgs-heading">Your organizations <span class="count">' +
       String(orgs.length) +
-      '</span></h2><a class="card-link" href="/account/orgs">All organizations</a></header>' +
+      '</span></h2></div><a class="card-link" href="/account/orgs">All organizations</a></header>' +
       `<ul class="people card-list">${orgRows(orgs, 5)}</ul></section>`
     : '';
 
@@ -712,33 +778,35 @@ export function accountPage(params: {
       '<h2 id="glance-heading" class="visually-hidden">At a glance</h2>' +
       '<ul class="tiles">' +
       glanceTile(
-        'shield',
+        hasFactor ? 'shieldCheck' : 'shieldAlert',
         'Second factor',
-        escapeHtml(secondFactor),
+        hasFactor ? 'On' : 'Off',
         '/account/security',
         hasFactor ? 'Manage' : 'Turn on',
-        !hasFactor,
+        { note: secondFactorDetail, tone: hasFactor ? 'good' : 'alert' },
       ) +
-      glanceTile(
-        'monitor',
-        'Devices',
-        `${String(devices)} signed in`,
-        '/account/sessions',
-        'Review',
-      ) +
-      glanceTile(
-        'apps',
-        'Connected apps',
-        params.apps.length === 0 ? 'None' : String(params.apps.length),
-        '/account/apps',
-        'Review',
-      ) +
+      glanceTile('monitor', 'Devices', String(devices), '/account/sessions', 'Review', {
+        note: devices === 1 ? 'This device only' : 'Browsers signed in',
+      }) +
+      glanceTile('apps', 'Connected apps', String(params.apps.length), '/account/apps', 'Review', {
+        note:
+          params.apps.length === 0
+            ? 'None connected'
+            : params.apps.length === 1
+              ? 'Active app'
+              : 'Active apps',
+        tone: params.apps.length === 0 ? 'muted' : 'default',
+      }) +
       glanceTile(
         'building',
         'Organizations',
-        orgs.length === 0 ? 'None' : String(orgs.length),
+        String(orgs.length),
         '/account/orgs',
         orgs.length === 0 ? 'Create one' : 'Manage',
+        {
+          note: orgs.length === 0 ? 'None yet' : orgs.length === 1 ? 'Workspace' : 'Workspaces',
+          tone: orgs.length === 0 ? 'muted' : 'default',
+        },
       ) +
       '</ul>' +
       '</section>' +
@@ -950,28 +1018,30 @@ export interface ConsentView {
 export function consentPage(view: ConsentView): string {
   const name = escapeHtml(view.clientName);
   const origin = view.clientDomain
-    ? `<p class="consent-origin">Published by <strong>${escapeHtml(view.clientDomain)}</strong>${
-        view.trusted ? ' <span class="tag">Verified by 2earl</span>' : ''
+    ? `<p class="consent-origin"><span>Published by <strong translate="no">${escapeHtml(view.clientDomain)}</strong></span>${
+        view.trusted
+          ? ` <span class="chip chip-good">${icon('check')}<span>Verified by 2earl</span></span>`
+          : ''
       }</p>`
-    : '<p class="consent-origin">This app named itself. 2earl has not verified who runs it.</p>';
+    : `<p class="consent-origin consent-unverified">${icon('alertCircle')}<span>This app named itself. 2earl has not verified who runs it.</span></p>`;
   const loopback = view.redirectIsLoopback
-    ? '<p class="warning">Access will be sent to an app on your own computer. Continue only if you just started signing in from that app.</p>'
+    ? `<div class="consent-callout" role="note">${icon('alertCircle')}<p>Access will be sent to an app on your own computer. Continue only if you just started signing in from that app.</p></div>`
     : '';
   const scopes =
     view.scopes.length > 0
-      ? '<fieldset class="scopes"><legend>It will be able to</legend>' +
+      ? '<fieldset class="scopes"><legend>It will be able to</legend><div class="scope-list">' +
         view.scopes
-          .map(
-            ({ scope, label }) =>
-              // Signing in is what an OpenID Connect app is for: `openid` can't be unticked.
-              (scope === 'openid'
-                ? `<label class="scope"><input type="checkbox" checked disabled><input type="hidden" name="scope" value="openid">`
-                : `<label class="scope"><input type="checkbox" name="scope" value="${escapeHtml(scope)}" checked>`) +
-              `<span>${escapeHtml(label)}</span></label>`,
+          .map(({ scope, label }) =>
+            // Signing in is what an OpenID Connect app is for: `openid` can't be unticked.
+            scope === 'openid'
+              ? '<label class="scope scope-required"><input type="checkbox" checked disabled><input type="hidden" name="scope" value="openid">' +
+                `<span class="scope-text">${escapeHtml(label)}</span><span class="chip chip-muted">Required</span></label>`
+              : `<label class="scope"><input type="checkbox" name="scope" value="${escapeHtml(scope)}" checked>` +
+                `<span class="scope-text">${escapeHtml(label)}</span></label>`,
           )
           .join('') +
-        '</fieldset>'
-      : '<p class="lede">It is asking only to know that you have a 2earl account.</p>';
+        '</div></fieldset>'
+      : '<p class="consent-empty">It is asking only to know that you have a 2earl account.</p>';
   const unavailable =
     view.unavailable.length > 0
       ? `<p class="note">It also asked for permissions 2earl doesn’t grant: ${view.unavailable
@@ -981,24 +1051,23 @@ export function consentPage(view: ConsentView): string {
 
   return page(
     `Allow ${view.clientName}?`,
-    '<div class="consent-pair" aria-hidden="true">' +
+    '<section class="auth-card consent-card" aria-labelledby="consent-heading">' +
+      '<header class="auth-head consent-head">' +
+      '<div class="consent-pair" aria-hidden="true">' +
       `<span class="avatar avatar-square consent-app">${escapeHtml(initial(view.clientName, null))}</span>` +
       `<span class="consent-link">${icon('link')}</span>` +
       `<span class="consent-mark">${MARK}</span>` +
       '</div>' +
-      `<h1>Allow <span class="client">${name}</span> to use your 2earl account?</h1>` +
+      `<h1 id="consent-heading">Allow <span class="client">${name}</span> to use your 2earl account?</h1>` +
       origin +
+      '</header>' +
       (view.account
-        ? `<div class="consent-account">${icon('user')}<span>Signed in as <strong translate="no">${escapeHtml(view.account)}</strong></span><form method="post" action="/logout"><button class="link-button" type="submit">Not you? Sign out</button></form></div>`
+        ? '<div class="consent-account">' +
+          `<span class="avatar avatar-xs" aria-hidden="true">${escapeHtml(initial(null, view.account))}</span>` +
+          `<span class="consent-account-who">Signed in as <strong translate="no">${escapeHtml(view.account)}</strong></span>` +
+          '<form method="post" action="/logout"><button class="link-button" type="submit">Not you? Sign out</button></form>' +
+          '</div>'
         : '') +
-      '<dl class="details consent-facts">' +
-      `<dt>Sends access to</dt><dd><strong>${escapeHtml(view.redirectHost)}</strong></dd>` +
-      `<dt>For</dt><dd>${escapeHtml(view.resource)}</dd>` +
-      (view.organization
-        ? `<dt>On behalf of</dt><dd><span translate="no">${escapeHtml(view.organization.name)}</span>, your organization</dd>`
-        : '') +
-      '</dl>' +
-      loopback +
       '<form method="post" action="/authorize" class="consent-form">' +
       `<input type="hidden" name="handle" value="${escapeHtml(view.handle)}">` +
       `<input type="hidden" name="offered" value="${escapeHtml(view.scopes.map((s) => s.scope).join(' '))}">` +
@@ -1011,15 +1080,28 @@ export function consentPage(view: ConsentView): string {
         ? `<input type="hidden" name="organization" value="${escapeHtml(view.organization.value)}">` +
           `<input type="hidden" name="organization_mac" value="${escapeHtml(view.organization.mac)}">`
         : '') +
+      '<div class="auth-body">' +
+      '<dl class="consent-summary">' +
+      `<div class="consent-fact"><dt>Sends access to</dt><dd><code translate="no">${escapeHtml(view.redirectHost)}</code></dd></div>` +
+      `<div class="consent-fact"><dt>For</dt><dd>${escapeHtml(view.resource)}</dd></div>` +
+      (view.organization
+        ? `<div class="consent-fact"><dt>On behalf of</dt><dd><span translate="no">${escapeHtml(view.organization.name)}</span>, your organization</dd></div>`
+        : '') +
+      '</dl>' +
+      loopback +
       scopes +
       unavailable +
-      '<label class="remember"><input type="checkbox" name="remember" value="on"> Don’t ask again for this app for 30 days</label>' +
+      '<label class="remember"><input type="checkbox" name="remember" value="on"><span>Don’t ask again for this app for 30 days</span></label>' +
+      '</div>' +
+      '<footer class="auth-foot consent-footer">' +
       '<div class="consent-actions">' +
       '<button class="button primary" type="submit" name="decision" value="approve">Allow</button>' +
       '<button class="button secondary" type="submit" name="decision" value="deny">Deny</button>' +
       '</div>' +
+      '</footer>' +
       '</form>' +
-      '<p class="fine">You can disconnect this app at any time in your account.</p>',
+      '</section>' +
+      '<p class="auth-caption">You can disconnect this app at any time in your account.</p>',
   );
 }
 
@@ -1262,8 +1344,8 @@ export function securityPage(params: {
           (hasFactor ? chip('On', 'good') : chip('Off', 'alert')) +
           '</h2>'
         : '<h1>Second factor</h1>') +
-      '<p class="lede">After signing in with Google, you confirm it’s you with something only you have. ' +
-      'Someone who gets into your Google account still can’t get into 2earl.</p>' +
+      '<p class="lede">After signing in with Google or an email code, you confirm it’s you with something only you have. ' +
+      'Someone who gets into your Google account or email still can’t get into 2earl.</p>' +
       '<section class="card" aria-labelledby="passkeys-heading">' +
       head(
         'passkey',
@@ -1344,22 +1426,34 @@ export function totpSetupPage(params: {
 }): string {
   return page(
     'Set up an authenticator app',
-    '<h1>Set up an authenticator app</h1>' +
-      (params.error ? `<p class="warning" role="alert">${escapeHtml(params.error)}</p>` : '') +
+    '<section class="auth-card mfa-card" aria-labelledby="totp-setup-heading">' +
+      '<header class="auth-head">' +
+      `<span class="auth-icon" aria-hidden="true">${icon('phone')}</span>` +
+      '<h1 id="totp-setup-heading">Set up an authenticator app</h1>' +
       '<p class="lede">Scan this code with your authenticator app. It adds 2earl and starts showing six-digit codes.</p>' +
+      '</header>' +
+      '<div class="auth-body">' +
+      (params.error
+        ? `<div class="message message-alert auth-alert" role="alert">${icon('alertCircle')}<span>${escapeHtml(params.error)}</span></div>`
+        : '') +
+      '<div class="qr-stage">' +
       // The QR code is generated on the server from the secret; it contains no user input.
       `<div class="qr" role="img" aria-label="QR code for your authenticator app">${params.qrSvg}</div>` +
-      '<details class="manual"><summary>Can’t scan it? Enter the key instead</summary>' +
-      `<p><code class="secret">${escapeHtml(groupSecret(params.secret))}</code></p>` +
-      '<p class="note">Account: 2earl. Type: time-based. Six digits, every 30 seconds.</p></details>' +
-      '<form method="post" action="/account/security/totp" class="code-form">' +
+      '</div>' +
+      `<details class="mfa-recovery"><summary><span>Can’t scan it? Enter the key instead</span>${icon('chevron')}</summary>` +
+      '<div class="mfa-recovery-body">' +
+      `<p class="secret-box"><code class="secret">${escapeHtml(groupSecret(params.secret))}</code></p>` +
+      '<p class="note">Account: 2earl. Type: time-based. Six digits, every 30 seconds.</p>' +
+      '</div></details>' +
+      '<form method="post" action="/account/security/totp" class="code-form mfa-code-form">' +
       `<input type="hidden" name="next" value="${escapeHtml(params.next)}">` +
       '<label class="field"><span>Code from the app</span>' +
-      '<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required></label>' +
+      '<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" placeholder="000 000" required></label>' +
       '<div class="consent-actions">' +
       '<button class="button primary" type="submit">Turn on</button>' +
       '<a class="button secondary" href="/account/security">Cancel</a>' +
-      '</div></form>',
+      '</div></form>' +
+      '</div></section>',
   );
 }
 
@@ -1367,17 +1461,26 @@ export function recoveryCodesPage(params: { codes: string[]; next: string }): st
   const text = `2earl recovery codes\n\nEach code works once.\n\n${params.codes.join('\n')}\n`;
   return page(
     'Save your recovery codes',
-    '<h1>Save your recovery codes</h1>' +
+    '<section class="auth-card mfa-card" aria-labelledby="recovery-codes-heading">' +
+      '<header class="auth-head">' +
+      `<span class="auth-icon" aria-hidden="true">${icon('lifebuoy')}</span>` +
+      '<h1 id="recovery-codes-heading">Save your recovery codes</h1>' +
       '<p class="lede">If you can’t use your passkey or app, each of these codes lets you in once. This is the only time they’re shown.</p>' +
+      '</header>' +
+      '<div class="auth-body">' +
       `<ul class="codes">${params.codes.map((code) => `<li><code>${escapeHtml(code)}</code></li>`).join('')}</ul>` +
       `<p class="note">Keep them in a password manager, or <a href="data:text/plain;charset=utf-8,${encodeURIComponent(text)}" download="2earl-recovery-codes.txt">download them as a text file</a>.</p>` +
-      `<a class="button primary" href="${escapeHtml(params.next)}">I’ve saved them</a>`,
+      '</div>' +
+      '<footer class="auth-foot">' +
+      `<a class="button primary wide" href="${escapeHtml(params.next)}">I’ve saved them</a>` +
+      '</footer></section>',
   );
 }
 
 export function challengePage(params: {
   hasPasskey: boolean;
   hasTotp: boolean;
+  account?: string | null;
   returnTo: string;
   stepUp: boolean;
   error?: string;
@@ -1385,47 +1488,65 @@ export function challengePage(params: {
 }): string {
   const returnTo = escapeHtml(params.returnTo);
   const locked = params.lockedUntil
-    ? `<p class="warning" role="alert">Too many wrong codes. Try again after ${new Intl.DateTimeFormat('en-GB', { timeStyle: 'short', timeZone: 'UTC' }).format(new Date(params.lockedUntil * 1000))} UTC.</p>`
+    ? `<div class="message message-alert auth-alert" role="alert">${icon('alertCircle')}<span>Too many wrong codes. Try again after ${new Intl.DateTimeFormat('en-GB', { timeStyle: 'short', timeZone: 'UTC' }).format(new Date(params.lockedUntil * 1000))} UTC.</span></div>`
     : '';
   const disabled = params.lockedUntil ? ' disabled' : '';
   return page(
     'Confirm it’s you',
-    `<p class="step">${params.stepUp ? 'Before this change' : 'Second step'}</p>` +
-      '<h1>Confirm it’s you</h1>' +
+    '<section class="auth-card mfa-card" aria-labelledby="mfa-heading">' +
+      '<header class="auth-head">' +
+      `<span class="auth-icon" aria-hidden="true">${icon('shield')}</span>` +
+      `<p class="step">${params.stepUp ? 'Before this change' : 'Second step'}</p>` +
+      '<h1 id="mfa-heading">Confirm it’s you</h1>' +
       `<p class="lede">${
         params.stepUp
           ? 'This change needs your second factor, used in the last 5 minutes.'
           : 'Your account has a second factor. Use it to finish signing in.'
       }</p>` +
+      (params.account
+        ? `<p class="auth-account"><span class="avatar avatar-xs" aria-hidden="true">${escapeHtml(initial(null, params.account))}</span><span translate="no">${escapeHtml(params.account)}</span></p>`
+        : '') +
+      '</header>' +
+      '<div class="auth-body">' +
       locked +
-      (params.error ? `<p class="warning" role="alert">${escapeHtml(params.error)}</p>` : '') +
+      (params.error
+        ? `<div class="message message-alert auth-alert" role="alert">${icon('alertCircle')}<span>${escapeHtml(params.error)}</span></div>`
+        : '') +
       // With a passkey, passkey.js asks for one as soon as the page opens (this device's own
       // kind first: Apple on a Mac, iPhone or iPad, Google elsewhere), and keeps the other ways
       // folded away until that fails or is cancelled. Not after a wrong code: the person chose
       // a code then. Without JavaScript everything stays shown.
       (params.hasPasskey
-        ? `<button class="button primary wide" type="button" data-passkey="authenticate" data-status="challenge-status" data-return-to="${returnTo}"${params.error || params.lockedUntil ? '' : ' data-auto="1"'} hidden${disabled}>Use a passkey</button>` +
+        ? '<div class="mfa-passkey">' +
+          `<button class="button primary wide" type="button" data-passkey="authenticate" data-status="challenge-status" data-return-to="${returnTo}"${params.error || params.lockedUntil ? '' : ' data-auto="1"'} hidden${disabled}>${icon('passkey')}<span>Use a passkey</span></button>` +
           `<button class="button secondary wide" type="button" data-passkey="authenticate" data-prefer="any" data-status="challenge-status" data-return-to="${returnTo}" data-fallback hidden${disabled}>Use another passkey or a phone</button>` +
           '<noscript><p class="note">Passkeys need JavaScript. Use a code instead.</p></noscript>' +
           '<p class="field-status" id="challenge-status" role="alert"></p>' +
-          '<button class="link-button other-ways-toggle" type="button" data-show-other-ways hidden>Use another way</button>'
+          '<button class="button secondary wide other-ways-toggle" type="button" data-show-other-ways hidden>Use another way</button>' +
+          '</div>'
         : '') +
       '<div class="other-ways" data-other-ways>' +
+      (params.hasPasskey && params.hasTotp
+        ? '<p class="or" role="separator"><span>or</span></p>'
+        : '') +
       (params.hasTotp
-        ? '<form method="post" action="/mfa/totp" class="code-form">' +
+        ? '<form method="post" action="/mfa/totp" class="code-form mfa-code-form">' +
           `<input type="hidden" name="return_to" value="${returnTo}">` +
           '<label class="field"><span>Code from your authenticator app</span>' +
-          `<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required${disabled}></label>` +
-          `<button class="button ${params.hasPasskey ? 'secondary' : 'primary'}" type="submit"${disabled}>Verify</button></form>`
+          `<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" placeholder="000 000" required${disabled}></label>` +
+          `<button class="button ${params.hasPasskey ? 'secondary' : 'primary'} wide" type="submit"${disabled}>Verify</button></form>`
         : '') +
-      '<details class="manual"><summary>Use a recovery code</summary>' +
-      '<form method="post" action="/mfa/recovery" class="code-form">' +
+      `<details class="mfa-recovery"><summary><span>Use a recovery code</span>${icon('chevron')}</summary>` +
+      '<form method="post" action="/mfa/recovery" class="code-form mfa-recovery-body">' +
       `<input type="hidden" name="return_to" value="${returnTo}">` +
       '<label class="field"><span>Recovery code</span>' +
-      `<input name="code" type="text" autocomplete="off" spellcheck="false" maxlength="20" required${disabled}></label>` +
-      `<button class="button secondary" type="submit"${disabled}>Use code</button></form></details>` +
+      `<input name="code" type="text" autocomplete="off" spellcheck="false" maxlength="20" placeholder="xxxx-xxxx" required${disabled}></label>` +
+      `<button class="button secondary wide" type="submit"${disabled}>Use code</button></form></details>` +
       '</div>' +
-      '<form method="post" action="/logout" class="signout"><button class="link-button" type="submit">Sign out</button></form>',
+      '</div>' +
+      '<footer class="auth-foot">' +
+      '<form method="post" action="/logout" class="auth-signout"><span>Wrong account?</span><button class="link-button" type="submit">Sign out</button></form>' +
+      '</footer></section>',
     { passkeyScript: params.hasPasskey },
   );
 }

@@ -1,5 +1,6 @@
 import { DPOP_ALGS, DpopError, readAuthorization, verifyDpopProof } from './dpop';
-import { authorizationServer, type GrantProps } from './oauth';
+import { authorizationServer, type ActorClaim, type GrantProps } from './oauth';
+import { verifyStsJwt } from './sts-jwt';
 
 /**
  * Checking an access token presented to a resource (DESIGN §4.15): with `Bearer`, or with `DPoP`
@@ -16,6 +17,8 @@ export interface CheckedToken {
   clientId: string;
   /** The key's thumbprint, for a DPoP-bound token. */
   jkt: string | null;
+  /** RFC 8693 §4.1 delegation claim when issued via STS token exchange. */
+  act: ActorClaim | null;
 }
 
 export type TokenCheck =
@@ -40,10 +43,16 @@ export async function checkAccessToken(
 ): Promise<TokenCheck> {
   const presented = readAuthorization(request.authorization);
   if (!presented) return { ok: false, error: 'invalid_token', description: 'No access token' };
-  const validated = await authorizationServer(env).validateToken(resource, presented.token, env);
+  const validated =
+    (await authorizationServer(env).validateToken(resource, presented.token, env)) ??
+    (await verifyStsJwt(env, now, resource, presented.token));
   if (!validated)
     return { ok: false, error: 'invalid_token', description: 'Unknown or expired token' };
   const props = validated.props as GrantProps;
+  if (props.stsExpiresAt !== undefined && now >= props.stsExpiresAt) {
+    return { ok: false, error: 'invalid_token', description: 'Unknown or expired token' };
+  }
+  const expiresAt = Math.min(validated.expiresAt, props.stsExpiresAt ?? validated.expiresAt);
   const jkt = boundKey(props);
   if (!jkt) {
     if (presented.scheme === 'dpop') {
@@ -79,11 +88,12 @@ export async function checkAccessToken(
     token: {
       props,
       audience: validated.audience,
-      expiresAt: validated.expiresAt,
+      expiresAt,
       scope: validated.scope,
       userId: validated.userId,
-      clientId: validated.clientId,
+      clientId: props.stsClientId ?? validated.clientId,
       jkt,
+      act: props.act ?? null,
     },
   };
 }

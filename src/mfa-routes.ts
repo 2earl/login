@@ -489,6 +489,7 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
     return challengePage({
       hasPasskey: factors.some((f) => f.kind === 'webauthn'),
       hasTotp: factors.some((f) => f.kind === 'totp'),
+      account: session.user.primaryEmail ?? session.user.displayName ?? null,
       returnTo,
       stepUp,
       lockedUntil: extra.lockedUntil ?? (await lockedUntil(c.env.DB, session.user.id, deps.now())),

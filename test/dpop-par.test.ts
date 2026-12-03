@@ -1,3 +1,4 @@
+import { RES } from './resources';
 import { env, exports } from 'cloudflare:workers';
 import {
   SignJWT,
@@ -249,10 +250,10 @@ describe('DPoP (RFC 9449)', () => {
 
   it('gives a bearer token for a resource that doesn’t check proofs, and binds the refresh token', async () => {
     const key = await dpopKey();
-    const { body } = await tokens({ key, resource: env.MCP_RESOURCE });
+    const { body } = await tokens({ key, resource: RES.MCP_RESOURCE });
     expect(body.token_type).toBe('bearer');
     const validated = await exports.default.validateToken(
-      env.MCP_RESOURCE,
+      RES.MCP_RESOURCE,
       body.access_token ?? '',
     );
     expect(validated?.scope).toEqual(['mcp:tools.read']);
@@ -260,7 +261,7 @@ describe('DPoP (RFC 9449)', () => {
       grant_type: 'refresh_token',
       refresh_token: body.refresh_token ?? '',
       client_id: clientId,
-      resource: env.MCP_RESOURCE,
+      resource: RES.MCP_RESOURCE,
     };
     const renewed = await tokenRequest(refresh, await proof(key, 'POST', TOKEN_URL));
     expect(renewed.body.token_type).toBe('bearer');

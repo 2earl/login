@@ -387,10 +387,11 @@ describe('deleting', () => {
     expect(await count('org_invitations')).toBe(0);
     // Emanet keeps data for organizations (its creditors): a notice is recorded in the same step,
     // and the scheduled delivery tells it.
-    // Services that keep data for organizations hear of it: Emanet and KYC (organizationEvents).
+    // Services that keep data for organizations hear of it: Emanet, KYC, and HR (organizationEvents).
     expect(await count('org_deletion_notices', "service = 'emanet' AND org_id = ?", orgId)).toBe(1);
     expect(await count('org_deletion_notices', "service = 'kyc' AND org_id = ?", orgId)).toBe(1);
-    expect(await count('org_deletion_notices', "service NOT IN ('emanet', 'kyc')")).toBe(0);
+    expect(await count('org_deletion_notices', "service = 'hr' AND org_id = ?", orgId)).toBe(1);
+    expect(await count('org_deletion_notices', "service NOT IN ('emanet', 'kyc', 'hr')")).toBe(0);
   });
 
   it('an account passes its organizations on: to the longest-standing admin, else deleted', async () => {
@@ -565,5 +566,36 @@ describe('pages of an organization', () => {
     expect(await (await get(bob, `/orgs/${orgId}/settings`)).text()).toContain(
       'Only owners can rename it.',
     );
+  });
+
+  it('shows the rail organization switcher, member last sign-in, and member search', async () => {
+    const ada = people.ada as Person;
+    const bob = people.bob as Person;
+    const orgId = await createOrg(ada, 'Acme Bank');
+    await join(bob, orgId);
+
+    const accountHtml = await (await get(ada, '/account')).text();
+    expect(accountHtml).toContain('class="rail-orgs"');
+    expect(accountHtml).toContain('Switch organization');
+    expect(accountHtml).toContain(`href="/orgs/${orgId}"`);
+
+    const orgHtml = await (await get(ada, `/orgs/${orgId}`)).text();
+    expect(orgHtml).toContain('class="rail-orgs"');
+    expect(orgHtml).toContain('<span aria-current="page" translate="no">Acme Bank</span>');
+    expect(orgHtml).toContain('last sign-in ');
+
+    const filtered = await (await get(ada, `/orgs/${orgId}?q=bob`)).text();
+    expect(filtered).toContain('1 of 2');
+    expect(filtered).toContain(bob.email);
+    expect(filtered).not.toContain('<span class="tag">You</span>');
+
+    const empty = await (await get(ada, `/orgs/${orgId}?q=nobody-here`)).text();
+    expect(empty).toContain('No member matches.');
+
+    const newOrgHtml = await (await get(ada, '/orgs/new')).text();
+    expect(newOrgHtml).toContain('href="/account/orgs">Cancel</a>');
+
+    const addEmailHtml = await (await get(ada, '/account/methods/email')).text();
+    expect(addEmailHtml).toContain('href="/account/security">Cancel</a>');
   });
 });

@@ -35,18 +35,10 @@
     // invited ones. The owner can switch it on /admin/invitations without a deploy; that setting
     // wins over this default.
     "LOGIN_LOCKED": "false",
-    // The MCP gateway's canonical resource URL: the only audience tokens are issued for.
-    "MCP_RESOURCE": "https://mcp.2earl.com/mcp",
-    // Prompt share's website (phase P2): the audience of its sign-in tokens.
-    "PROMPTSHARE_RESOURCE": "https://promptshare.cc",
-    // Emanet's three apps (2earl/emanet-*): each its own resource (src/services.ts).
-    "EMANET_KURUMSAL_RESOURCE": "https://kurumsal.emanet.dev",
-    "EMANET_SAHA_RESOURCE": "https://saha.emanet.dev",
-    "EMANET_MERKEZ_RESOURCE": "https://merkez.emanet.dev",
-    // 2earl KYC (2earl/kyc): console and customer API (src/services.ts).
-    "KYC_RESOURCE": "https://kyc.2earl.com",
     // Second factor (DESIGN §4.7). "true" makes every user enrol before using the account.
     // Users who enrolled are challenged either way, and /admin always requires it.
+    // The owner can switch it on /admin/settings without a deploy; that setting wins over this
+    // default (DESIGN §4.39).
     "MFA_REQUIRED": "false",
     // The next ID-token signing key's public JWK, published in /.well-known/jwks.json ahead of a
     // rotation so relying parties already have it (DESIGN §4.11). Empty: no rotation pending.
@@ -78,6 +70,7 @@
     { "binding": "PROMPTSHARE_EVENTS", "service": "promptshare", "entrypoint": "AccountEvents" },
     { "binding": "EMANET_EVENTS", "service": "emanet-core", "entrypoint": "AccountEvents" },
     { "binding": "KYC_EVENTS", "service": "kyc", "entrypoint": "AccountEvents" },
+    { "binding": "HR_EVENTS", "service": "hr", "entrypoint": "AccountEvents" },
   ],
 
   // Sign-in codes and security notices (src/mail.ts), from noreply@2earl.com only. Sending to

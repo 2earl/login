@@ -1,3 +1,4 @@
+import { setting } from './config';
 /**
  * Which apps the accounts an organization manages may use (DESIGN §4.22). Off by default: then
  * they may connect any app, as everyone can. On: only apps the organization allows, for everyone
@@ -5,7 +6,6 @@
  * and at every token exchange and refresh, so access ends within one access token's lifetime.
  */
 
-export const MAX_ALLOWED_APPS = 200;
 const EVERYONE = '';
 
 export interface AppDecision {
@@ -104,7 +104,7 @@ export async function allowApp(
        WHERE (SELECT COUNT(*) FROM org_app_access WHERE org_id = ?1) < ?5
        ON CONFLICT DO NOTHING`,
     )
-    .bind(orgId, clientId, groupId, now, MAX_ALLOWED_APPS)
+    .bind(orgId, clientId, groupId, now, setting('orgs.max_allowed_apps'))
     .run();
   if (result.meta.changes > 0) return 'added';
   const exists = await db

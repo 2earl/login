@@ -1,3 +1,4 @@
+import { RES } from './resources';
 import { env } from 'cloudflare:workers';
 import { makeStaff } from './staff-helpers';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -105,7 +106,7 @@ async function manage(owner: Person, id: string) {
 }
 
 const REDIRECT_URI = 'https://client.example/callback';
-const RESOURCE = env.MCP_RESOURCE;
+const RESOURCE = RES.MCP_RESOURCE;
 
 let ada: Person;
 let bob: Person;

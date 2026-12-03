@@ -4,6 +4,7 @@ import { randomToken, sha256Hex, timingSafeEqual } from './crypto';
 import { clientIp, type AppContext, type AppEnv } from './http';
 import { authorizationServer, type GrantProps } from './oauth';
 import { acrFor, amrFor, signInOf } from './oidc';
+import { verifyStsJwt } from './sts-jwt';
 import { boundKey } from './token-check';
 
 /**
@@ -144,9 +145,15 @@ export function registerIntrospection(app: Hono<AppEnv>, deps: Deps): void {
 
     // Only access tokens for this server's resource; refresh tokens and everything else are
     // simply "not active" (RFC 7662 §2.2), which tells the caller nothing about them.
-    const validated = await authorizationServer(c.env).validateToken(server.resource, token, c.env);
+    const validated =
+      (await authorizationServer(c.env).validateToken(server.resource, token, c.env)) ??
+      (await verifyStsJwt(c.env, now, server.resource, token));
     if (!validated) return c.json({ active: false }, 200, NO_STORE);
     const props = validated.props as GrantProps;
+    if (props.stsExpiresAt !== undefined && now >= props.stsExpiresAt) {
+      return c.json({ active: false }, 200, NO_STORE);
+    }
+    const exp = Math.min(validated.expiresAt, props.stsExpiresAt ?? validated.expiresAt);
     // A DPoP-bound token (DESIGN §4.15): the resource server checks the proof against this key.
     const jkt = boundKey(props);
     return c.json(
@@ -155,14 +162,15 @@ export function registerIntrospection(app: Hono<AppEnv>, deps: Deps): void {
         token_type: jkt ? 'DPoP' : 'Bearer',
         ...(jkt ? { cnf: { jkt } } : {}),
         scope: validated.scope.join(' '),
-        client_id: validated.clientId,
+        client_id: props.stsClientId ?? validated.clientId,
         sub: props.uid,
         // A service account acts for its organization, not for a person (DESIGN §4.33).
         sub_type: props.kind === 'service_account' ? 'service_account' : 'user',
         ...(props.org ? { organization: props.org } : {}),
+        ...(props.act ? { act: props.act } : {}),
         aud: validated.audience,
         iss: c.env.ISSUER,
-        exp: validated.expiresAt,
+        exp,
         // RFC 9470: what a resource server needs to decide whether to ask for a step-up.
         auth_time: signInOf(props).signedInAt,
         acr: acrFor(props),

@@ -1,9 +1,10 @@
+import { RES } from './resources';
 import { env, exports } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { pkceChallenge, randomToken } from '../src/crypto';
 import { deliverDeletionNotices, type AccountEventsBinding } from '../src/deletion-notices';
 import { authorizationServer, setOAuthClock } from '../src/oauth';
-import { SERVICES, allResources, serviceForResource } from '../src/services';
+import { services, allResources, serviceForResource } from '../src/services';
 import {
   FakeGoogle,
   NOW,
@@ -59,6 +60,7 @@ async function deleteOwnAccount(
     PROMPTSHARE_EVENTS: undefined,
     EMANET_EVENTS: undefined,
     KYC_EVENTS: undefined,
+    HR_EVENTS: undefined,
   },
 ): Promise<void> {
   const ip = freshIp();
@@ -97,12 +99,12 @@ beforeEach(async () => {
 
 describe('service registry', () => {
   it('keeps each service’s scopes under its own prefix, with unique ids, resources and bindings', () => {
-    const ids = SERVICES.map((s) => s.id);
+    const ids = services().map((s) => s.id);
     expect(new Set(ids).size).toBe(ids.length);
     const resources = allResources(env);
     expect(new Set(resources).size).toBe(resources.length);
-    expect(new Set(SERVICES.map((s) => s.deletionBinding)).size).toBe(SERVICES.length);
-    for (const service of SERVICES) {
+    expect(new Set(services().map((s) => s.deletionBinding)).size).toBe(services().length);
+    for (const service of services()) {
       expect(Object.keys(service.scopes).length).toBeGreaterThan(0);
       for (const scope of Object.keys(service.scopes)) expect(scope).toMatch(`${service.id}:`);
       // An endpoint offers only scopes its service has.
@@ -145,7 +147,7 @@ describe('per-service permissions', () => {
       state: 's',
       code_challenge: await pkceChallenge(randomToken(48)),
       code_challenge_method: 'S256',
-      resource: env.MCP_RESOURCE,
+      resource: RES.MCP_RESOURCE,
     });
     const response = await call(app, `/authorize?${query.toString()}`, {
       cookies: { '__Host-session': session },
@@ -194,7 +196,7 @@ describe('signed offered scopes', () => {
       state: 's',
       code_challenge: await pkceChallenge(randomToken(48)),
       code_challenge_method: 'S256',
-      resource: env.MCP_RESOURCE,
+      resource: RES.MCP_RESOURCE,
     });
     const page = await call(app, `/authorize?${query.toString()}`, {
       cookies: { '__Host-session': session },
@@ -222,7 +224,7 @@ describe('account-deletion notices', () => {
   it('records one notice per service in the same step as the deletion', async () => {
     await deleteOwnAccount();
     expect(await count('users')).toBe(0);
-    expect(await count('deletion_notices', 'user_id = ?', userId)).toBe(SERVICES.length);
+    expect(await count('deletion_notices', 'user_id = ?', userId)).toBe(services().length);
   });
 
   it('keeps notices for a service that has no binding yet', async () => {
@@ -233,11 +235,12 @@ describe('account-deletion notices', () => {
         PROMPTSHARE_EVENTS: undefined,
         EMANET_EVENTS: undefined,
         KYC_EVENTS: undefined,
+        HR_EVENTS: undefined,
       }),
       NOW,
     );
-    expect(result).toEqual({ delivered: 0, failed: 0, waiting: SERVICES.length });
-    expect(await count('deletion_notices')).toBe(SERVICES.length);
+    expect(result).toEqual({ delivered: 0, failed: 0, waiting: services().length });
+    expect(await count('deletion_notices')).toBe(services().length);
   });
 
   it('delivers to the service, then forgets the account ID', async () => {
@@ -249,6 +252,7 @@ describe('account-deletion notices', () => {
         PROMPTSHARE_EVENTS: undefined,
         EMANET_EVENTS: undefined,
         KYC_EVENTS: undefined,
+        HR_EVENTS: undefined,
       }),
       NOW,
     );
@@ -284,7 +288,9 @@ describe('account-deletion notices', () => {
     await deleteOwnAccount({});
     // Every service is told at once.
     expect(await count('deletion_notices')).toBe(0);
-    expect(await count('audit_events', "event = 'user.deletion_delivered'")).toBe(SERVICES.length);
+    expect(await count('audit_events', "event = 'user.deletion_delivered'")).toBe(
+      services().length,
+    );
   });
 
   it('runs on the minute cron trigger, every 15 minutes', async () => {

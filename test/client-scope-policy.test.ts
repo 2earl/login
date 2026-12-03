@@ -1,3 +1,4 @@
+import { RES } from './resources';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { refusedScopes, setClientScopePolicy } from '../src/authz/client-policy';
@@ -61,8 +62,8 @@ describe('which client may ask for which scope', () => {
     const emanet = serviceById('emanet');
     const promptshare = serviceById('promptshare');
     if (!emanet || !promptshare) throw new Error('missing service');
-    const kurumsal = `${env.EMANET_KURUMSAL_RESOURCE}/oauth/client.json`;
-    const merkez = `${env.EMANET_MERKEZ_RESOURCE}/oauth/client.json`;
+    const kurumsal = `${RES.EMANET_KURUMSAL_RESOURCE}/oauth/client.json`;
+    const merkez = `${RES.EMANET_MERKEZ_RESOURCE}/oauth/client.json`;
     expect(refusedScopes(env, emanet, kurumsal, ['emanet:partner'])).toEqual([]);
     expect(refusedScopes(env, emanet, merkez, ['emanet:control'])).toEqual([]);
     expect(refusedScopes(env, emanet, kurumsal, ['emanet:control'])).toEqual(['emanet:control']);
@@ -70,14 +71,14 @@ describe('which client may ask for which scope', () => {
       refusedScopes(env, emanet, 'https://evil.example/client.json', ['emanet:field']),
     ).toEqual(['emanet:field']);
     expect(
-      refusedScopes(env, promptshare, `${env.PROMPTSHARE_RESOURCE}/oauth/client.json`, [
+      refusedScopes(env, promptshare, `${RES.PROMPTSHARE_RESOURCE}/oauth/client.json`, [
         'promptshare:account',
       ]),
     ).toEqual([]);
     const kyc = serviceById('kyc');
     if (!kyc) throw new Error('missing service');
     expect(
-      refusedScopes(env, kyc, `${env.KYC_RESOURCE}/console/client.json`, ['kyc:console']),
+      refusedScopes(env, kyc, `${RES.KYC_RESOURCE}/console/client.json`, ['kyc:console']),
     ).toEqual([]);
     expect(refusedScopes(env, kyc, kurumsal, ['kyc:console', 'kyc:usage.read'])).toEqual([
       'kyc:console',
@@ -89,7 +90,7 @@ describe('which client may ask for which scope', () => {
   });
 
   it('only reports another app’s scope at first, and records it', async () => {
-    const response = await authorize('emanet:control', env.EMANET_MERKEZ_RESOURCE);
+    const response = await authorize('emanet:control', RES.EMANET_MERKEZ_RESOURCE);
     expect(response.status).toBe(200);
     expect(
       await count(
@@ -102,7 +103,7 @@ describe('which client may ask for which scope', () => {
 
   it('refuses it at /authorize once enforced', async () => {
     await setClientScopePolicy(env.DB, NOW, 'enforce');
-    const response = await authorize('emanet:control', env.EMANET_MERKEZ_RESOURCE);
+    const response = await authorize('emanet:control', RES.EMANET_MERKEZ_RESOURCE);
     expect(response.status).toBe(302);
     const location = new URL(response.headers.get('Location') ?? 'about:blank');
     expect(location.searchParams.get('error')).toBe('invalid_scope');
@@ -111,7 +112,7 @@ describe('which client may ask for which scope', () => {
 
   it('refuses a grant made while reporting, at its next exchange once enforced', async () => {
     const verifier = randomToken(48);
-    const page = await authorize('emanet:control', env.EMANET_MERKEZ_RESOURCE, verifier);
+    const page = await authorize('emanet:control', RES.EMANET_MERKEZ_RESOURCE, verifier);
     const handle = parseConsent(await page.text());
     const body = consentBody(handle, { decision: 'approve' });
     body.append('scope', 'emanet:control');
@@ -135,7 +136,7 @@ describe('which client may ask for which scope', () => {
         redirect_uri: REDIRECT_URI,
         client_id: clientId,
         code_verifier: verifier,
-        resource: env.EMANET_MERKEZ_RESOURCE,
+        resource: RES.EMANET_MERKEZ_RESOURCE,
       }),
     });
     expect(token.status).toBe(400);
@@ -150,7 +151,7 @@ describe('which client may ask for which scope', () => {
 
   it('leaves the gateway’s scopes alone', async () => {
     await setClientScopePolicy(env.DB, NOW, 'enforce');
-    expect((await authorize('mcp:tools.read', env.MCP_RESOURCE)).status).toBe(200);
-    expect(serviceForResource(env, env.MCP_RESOURCE)?.firstPartyClients).toBeUndefined();
+    expect((await authorize('mcp:tools.read', RES.MCP_RESOURCE)).status).toBe(200);
+    expect(serviceForResource(env, RES.MCP_RESOURCE)?.firstPartyClients).toBeUndefined();
   });
 });

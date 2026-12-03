@@ -8,12 +8,13 @@ import {
   listServiceAccounts,
   removeCredential,
   serviceAccount,
-  serviceAccountScopes,
+  resolveServiceAccountScopes,
   serviceAccountView,
   updateServiceAccount,
   type ServiceAccountView,
 } from './service-accounts';
-import { serviceById } from './services';
+import { resolveService } from './service-registry';
+import { loadConfig, setting } from './config';
 
 /**
  * Service accounts managed from inside an app (DESIGN §4.33, phase 14): KYC's console shows a
@@ -39,6 +40,7 @@ export type Refusal =
   | 'not_found'
   | 'invalid_name'
   | 'invalid_resource'
+  | 'resource_not_granted'
   | 'invalid_scopes'
   | 'invalid_networks'
   | 'too_many'
@@ -52,13 +54,11 @@ export type Refusal =
   | 'invalid_expiry'
   | 'invalid_kind';
 
-/** A change needs a second factor this recent. */
-export const STEP_UP_SECONDS = 15 * 60;
-
 export class ServiceAccounts extends WorkerEntrypoint<Env, { service?: string }> {
-  private resource(): { service: string; resource: string } {
+  private async resource(): Promise<{ service: string; resource: string }> {
+    await loadConfig(this.env.DB);
     const service = (this.ctx.props as { service?: string } | undefined)?.service;
-    const found = typeof service === 'string' ? serviceById(service) : undefined;
+    const found = typeof service === 'string' ? await resolveService(this.env, service) : undefined;
     if (!found || !service)
       throw new Error('bind ServiceAccounts with props: { service: "<your service ID>" }');
     return { service, resource: found.resource(this.env) };
@@ -66,6 +66,7 @@ export class ServiceAccounts extends WorkerEntrypoint<Env, { service?: string }>
 
   /** The person may manage the organization's accounts: owner or admin, active, in an active one. */
   private async may(orgId: string, actor: Actor, change: boolean): Promise<Refusal | null> {
+    await loadConfig(this.env.DB);
     const row = await this.env.DB.prepare(
       `SELECT m.role FROM org_members m
        JOIN organizations o ON o.id = m.org_id AND o.status = 'active'
@@ -76,7 +77,10 @@ export class ServiceAccounts extends WorkerEntrypoint<Env, { service?: string }>
       .first<{ role: string }>();
     if (row?.role !== 'owner' && row?.role !== 'admin') return 'not_admin';
     const now = Math.floor(Date.now() / 1000);
-    if (change && (actor.aal2At === null || now - actor.aal2At > STEP_UP_SECONDS)) {
+    if (
+      change &&
+      (actor.aal2At === null || now - actor.aal2At > setting('mfa.app_step_up_minutes'))
+    ) {
       return 'second_factor_required';
     }
     return null;
@@ -84,7 +88,7 @@ export class ServiceAccounts extends WorkerEntrypoint<Env, { service?: string }>
 
   private async mine(orgId: string, accountId: string): Promise<boolean> {
     const a = await serviceAccount(this.env.DB, accountId);
-    return a !== null && a.orgId === orgId && a.resource === this.resource().resource;
+    return a !== null && a.orgId === orgId && a.resource === (await this.resource()).resource;
   }
 
   private async record(
@@ -99,7 +103,7 @@ export class ServiceAccounts extends WorkerEntrypoint<Env, { service?: string }>
   ): Promise<void> {
     await audit(this.env.DB, Math.floor(Date.now() / 1000), event, {
       actorUserId: actor.userId,
-      detail: { ...detail, via: this.resource().service },
+      detail: { ...detail, via: (await this.resource()).service },
     });
   }
 
@@ -112,13 +116,13 @@ export class ServiceAccounts extends WorkerEntrypoint<Env, { service?: string }>
   > {
     const refused = await this.may(q.orgId, q.actor, false);
     if (refused) return { ok: false, reason: refused };
-    const { resource } = this.resource();
+    const { resource } = await this.resource();
     return {
       ok: true,
       accounts: (await listServiceAccounts(this.env.DB, q.orgId)).filter(
         (a) => a.resource === resource,
       ),
-      scopes: serviceAccountScopes(this.env, resource),
+      scopes: await resolveServiceAccountScopes(this.env, resource),
     };
   }
 
@@ -138,7 +142,7 @@ export class ServiceAccounts extends WorkerEntrypoint<Env, { service?: string }>
     const made = await createServiceAccount(this.env, Math.floor(Date.now() / 1000), {
       orgId: q.orgId,
       name: q.name,
-      resource: this.resource().resource,
+      resource: (await this.resource()).resource,
       scopes: q.scopes,
       credential: q.credential,
       networks: q.networks ?? [],

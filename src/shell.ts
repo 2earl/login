@@ -8,11 +8,20 @@ import type { IconName } from './icons';
  * function passing it along.
  */
 
+export interface ViewerOrg {
+  id: string;
+  name: string;
+  /** The app whose internal team this is, or null for a customer organization. */
+  team: string | null;
+}
+
 export interface Viewer {
   name: string | null;
   email: string | null;
   /** 2earl staff role (DESIGN §4.29), for the Admin link. */
   staff: 'owner' | 'admin' | 'support' | null;
+  /** Organizations this account belongs to, for the rail switcher (2EARL_THEME "Dashboard layout"). */
+  orgs?: ViewerOrg[];
 }
 
 export interface ShellContext {
@@ -48,17 +57,49 @@ export const NAV: {
   key: NavKey;
   label: string;
   href: string;
+  group: string;
   icon: IconName;
   staffOnly?: boolean;
 }[] = [
-  { key: 'overview', label: 'Overview', href: '/account', icon: 'overview' },
-  { key: 'security', label: 'Sign-in & security', href: '/account/security', icon: 'shield' },
-  { key: 'devices', label: 'Devices', href: '/account/sessions', icon: 'monitor' },
-  { key: 'apps', label: 'Connected apps', href: '/account/apps', icon: 'apps' },
-  { key: 'orgs', label: 'Organizations', href: '/account/orgs', icon: 'building' },
-  { key: 'data', label: 'Your data', href: '/account/data', icon: 'data' },
-  { key: 'guide', label: 'Guide', href: '/account/guide', icon: 'book' },
-  { key: 'admin', label: 'Admin', href: '/admin', icon: 'admin', staffOnly: true },
+  { key: 'overview', label: 'Overview', href: '/account', group: '', icon: 'overview' },
+  {
+    key: 'security',
+    label: 'Sign-in & security',
+    href: '/account/security',
+    group: 'Security',
+    icon: 'shield',
+  },
+  {
+    key: 'devices',
+    label: 'Devices',
+    href: '/account/sessions',
+    group: 'Security',
+    icon: 'monitor',
+  },
+  {
+    key: 'apps',
+    label: 'Connected apps',
+    href: '/account/apps',
+    group: 'Security',
+    icon: 'apps',
+  },
+  {
+    key: 'orgs',
+    label: 'Organizations',
+    href: '/account/orgs',
+    group: 'Workspace',
+    icon: 'building',
+  },
+  { key: 'data', label: 'Your data', href: '/account/data', group: 'Workspace', icon: 'data' },
+  { key: 'guide', label: 'Guide', href: '/account/guide', group: 'Help', icon: 'book' },
+  {
+    key: 'admin',
+    label: 'Admin',
+    href: '/admin',
+    group: '',
+    icon: 'admin',
+    staffOnly: true,
+  },
 ];
 
 /** Which navigation entry a path belongs to. */
@@ -81,7 +122,17 @@ export function navFor(path: string): NavKey {
 
 /** The admin area's own navigation (DESIGN §4.6): who may see each entry is `staffCan`'s. */
 export type AdminNavKey =
-  'overview' | 'users' | 'orgs' | 'invitations' | 'signin' | 'apps' | 'log' | 'team' | 'guide';
+  | 'overview'
+  | 'users'
+  | 'orgs'
+  | 'invitations'
+  | 'signin'
+  | 'apps'
+  | 'services'
+  | 'settings'
+  | 'log'
+  | 'team'
+  | 'guide';
 
 export const ADMIN_NAV: {
   key: AdminNavKey;
@@ -114,7 +165,21 @@ export const ADMIN_NAV: {
     group: 'Platform',
     icon: 'key',
   },
-  { key: 'apps', label: 'Apps', href: '/admin/apps', group: 'Platform', icon: 'apps' },
+  { key: 'apps', label: 'Clients & IdP', href: '/admin/apps', group: 'Platform', icon: 'apps' },
+  {
+    key: 'services',
+    label: 'Services',
+    href: '/admin/services',
+    group: 'Platform',
+    icon: 'data',
+  },
+  {
+    key: 'settings',
+    label: 'Settings',
+    href: '/admin/settings',
+    group: 'Platform',
+    icon: 'sliders',
+  },
   { key: 'log', label: 'Security log', href: '/admin/log', group: 'Platform', icon: 'log' },
   { key: 'guide', label: 'Admin guide', href: '/admin/guide', group: 'Help', icon: 'book' },
 ];
@@ -137,6 +202,8 @@ export function guideHref(path: string): string {
       invitations: 'invitations',
       'sign-in': 'signin',
       apps: 'apps',
+      services: 'services',
+      settings: 'settings',
       log: 'log',
     };
     return `/admin/guide#${map[key] ?? 'overview'}`;

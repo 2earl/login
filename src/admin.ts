@@ -1,8 +1,18 @@
-import { ASSIGNABLE_SERVICES } from './authz/grant';
 import { NEVER_ASSIGNABLE } from './authz/login-manifest';
 import { assignRole, listAssignments, revokeAssignment } from './authz/store';
 import type { Hono } from 'hono';
 import { deleteAccount, revokeAllGrants } from './account';
+import {
+  deleteBackchannelLogout,
+  isValidLogoutUri,
+  setBackchannelLogout,
+} from './backchannel-logout';
+import {
+  createSamlIdpApp,
+  deleteSamlIdpApp,
+  listSamlIdpApps,
+  setSamlIdpAppEnabled,
+} from './saml-idp';
 import {
   LOG_FILTERS,
   adminAppsPage,
@@ -15,6 +25,8 @@ import {
   adminOrgPage,
   adminOrgsPage,
   adminOverviewPage,
+  adminServicesPage,
+  adminSettingsPage,
   adminTeamPage,
   adminUsersPage,
   type AdminOrgDetail,
@@ -35,18 +47,23 @@ import {
   type AppEnv,
 } from './http';
 import { deliverDeletionNotices, pendingNotices } from './deletion-notices';
+import { createTeam, enrol, setEnrolmentStatus, teams, unenrol } from './customers';
 import {
-  CUSTOMER_SERVICES,
-  createTeam,
-  enrol,
-  isCustomerService,
-  setEnrolmentStatus,
-  teams,
-  unenrol,
-} from './customers';
+  deleteService,
+  listServices,
+  resolveAllResources,
+  resolveAllServices,
+  resolveAuthzServices,
+  resolveService,
+  resolveServiceForResource,
+  resolveSystemRole,
+  resolveTeamServices,
+  serviceUse,
+  setServiceEnabled,
+  upsertService,
+} from './service-registry';
 import { createResourceServer, deleteResourceServer, listResourceServers } from './introspection';
-import { allResources, serviceForResource, systemRole } from './services';
-import { isStepUpFresh, listFactors, remainingRecoveryCodes } from './mfa';
+import { isStepUpFresh, listFactors, mfaRequired, remainingRecoveryCodes } from './mfa';
 import { randomToken } from './crypto';
 import { setSignupMode, signupMode } from './settings';
 import { adminGuidePage } from './guide';
@@ -61,6 +78,15 @@ import {
 import { clientScopePolicy, setClientScopePolicy } from './authz/client-policy';
 import { authzenEnabled, setAuthzenEnabled } from './authz/authzen';
 import { authorizationServer } from './oauth';
+import {
+  ITEMS,
+  setting,
+  resetSetting,
+  saveSetting,
+  settingIsSet,
+  settingValue,
+  type SettingKey,
+} from './config';
 import { notFoundPage } from './pages';
 import { listSessions, type Session } from './sessions';
 import { tellNewOwners } from './sign-in';
@@ -92,7 +118,6 @@ import {
  * asking for what their role can't do, get the same 404 as a page that doesn't exist.
  */
 
-export const ADMIN_STEP_UP_MAX_AGE_SECONDS = 15 * 60;
 const LOG_LIMIT = 200;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -209,7 +234,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!(await underRateLimit(c, 'admin'))) return c.json({ error: 'rate_limited' }, 429);
     const result = await staff(c, need);
     if (result instanceof Response) return result;
-    if (!isStepUpFresh(result.session, deps.now(), ADMIN_STEP_UP_MAX_AGE_SECONDS)) {
+    if (!isStepUpFresh(result.session, deps.now(), setting('mfa.admin_step_up_minutes'))) {
       return c.redirect(`/mfa?step_up=1&return_to=${encodeURIComponent(back)}`, 303);
     }
     return result;
@@ -305,7 +330,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         suspendedOrgs: counts?.suspended_orgs ?? 0,
         unusedOrgs: counts?.unused ?? 0,
         staff: counts?.staff ?? 0,
-        apps: CUSTOMER_SERVICES.map((service) => {
+        apps: (await resolveAllServices(c.env)).map((service) => {
           const row = perApp.results.find((r) => r.service === service.id);
           return {
             service: service.id,
@@ -834,16 +859,19 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         })),
       },
       resourceServers: await listResourceServers(c.env.DB),
-      resources: allResources(c.env).map((resource) => {
-        const service = serviceForResource(c.env, resource);
-        return { resource, label: `${service?.name ?? 'Unknown'} (${resource})` };
-      }),
+      resources: await Promise.all(
+        (await resolveAllResources(c.env)).map(async (resource) => {
+          const service = await resolveServiceForResource(c.env, resource);
+          return { resource, label: `${service?.name ?? 'Unknown'} (${resource})` };
+        }),
+      ),
       trusted: results.map((r) => ({
         clientId: r.client_id,
         note: r.note,
         createdAt: r.created_at,
       })),
       registered,
+      samlIdpApps: await listSamlIdpApps(c.env.DB),
       ...extra,
     });
   }
@@ -909,24 +937,58 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       // Rules saved and different from the defaults (DESIGN §4.19).
       rules: r.rules !== null && r.rules !== '00google,email,passkey',
       team: r.kind === 'internal' ? r.internal_service : null,
-      apps: (r.apps ? r.apps.split(',') : [])
-        .map((entry) => {
-          const [service = '', status = ''] = entry.split(':');
-          return { service, status: status === 'active' ? 'active' : 'suspended' } as const;
-        })
-        .filter((a) => isCustomerService(a.service)),
+      apps: (r.apps ? r.apps.split(',') : []).map((entry) => {
+        const [service = '', status = ''] = entry.split(':');
+        return { service, status: status === 'active' ? 'active' : 'suspended' } as const;
+      }),
     }));
   }
 
-  const orgsHtml = async (c: AppContext, view: AdminView, form?: { email: string; name: string }) =>
-    adminOrgsPage({
-      orgs: (await listOrgs(c)).filter((o) => o.team === null),
-      teams: await teams(c.env.DB),
-      setup: await listSetupInvitations(c.env.DB, deps.now()),
+  const orgsHtml = async (
+    c: AppContext,
+    view: AdminView,
+    form?: { email: string; name: string },
+  ) => {
+    const query = (c.req.query('q') ?? '').trim();
+    const filterRaw = c.req.query('filter') ?? 'all';
+    const filter =
+      filterRaw === 'active' || filterRaw === 'suspended' || filterRaw === 'unused'
+        ? filterRaw
+        : 'all';
+    const [allOrgs, teamList, teamServices, setup] = await Promise.all([
+      listOrgs(c),
+      teams(c.env.DB),
+      resolveTeamServices(c.env),
+      listSetupInvitations(c.env.DB, deps.now()),
+    ]);
+    const customerOrgs = allOrgs.filter((o) => o.team === null);
+    const counts = {
+      all: customerOrgs.length,
+      active: customerOrgs.filter((o) => o.status === 'active').length,
+      suspended: customerOrgs.filter((o) => o.status === 'suspended').length,
+      unused: customerOrgs.filter((o) => o.apps.length === 0).length,
+    };
+    const needle = query.toLowerCase();
+    const filteredOrgs = customerOrgs.filter((o) => {
+      if (filter === 'active' && o.status !== 'active') return false;
+      if (filter === 'suspended' && o.status !== 'suspended') return false;
+      if (filter === 'unused' && o.apps.length > 0) return false;
+      if (!needle) return true;
+      return o.name.toLowerCase().includes(needle) || o.id.toLowerCase().includes(needle);
+    });
+    return adminOrgsPage({
+      orgs: filteredOrgs,
+      counts,
+      query,
+      filter,
+      teams: teamList,
+      teamServices,
+      setup,
       now: deps.now(),
       ...(form ? { form } : {}),
       ...view,
     });
+  };
 
   app.get('/admin/orgs', async (c) => {
     const who = await staff(c);
@@ -1093,7 +1155,9 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const service = typeof raw === 'string' ? raw : '';
     const now = deps.now();
     const refuse = (code: keyof typeof ERRORS) => c.redirect(`${back}?error=${code}`, 303);
-    if (!isCustomerService(service)) return refuse('app_unknown');
+    // Any service in the catalog: staff decide which organization uses which (DESIGN §4.38).
+    if (!(await resolveService(c.env, service)) || service === 'login')
+      return refuse('app_unknown');
     let event: AuditEvent;
     let done: string;
     if (action === 'enrol') {
@@ -1116,7 +1180,11 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       done = action === 'suspend' ? 'app_suspended' : 'app_resumed';
     } else if (action === 'remove') {
       if (form.get('confirm') !== 'on') return refuse('confirm');
-      if (!(await unenrol(c.env.DB, orgId, service))) return refuse('app_not_enrolled');
+      const removed = await unenrol(c.env.DB, orgId, service, {
+        by: who.session.user.id,
+        now,
+      });
+      if (!removed) return refuse('app_not_enrolled');
       event = 'admin.org_app_removed';
       done = 'app_removed';
     } else {
@@ -1241,7 +1309,13 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         via: e.via,
       })),
     };
-    return c.html(adminOrgPage({ detail, ...flash(c, who.role) }));
+    return c.html(
+      adminOrgPage({
+        detail,
+        customerServices: await resolveAllServices(c.env),
+        ...flash(c, who.role),
+      }),
+    );
   });
 
   // ---- Staff (DESIGN §4.29) -----------------------------------------------------------------
@@ -1251,11 +1325,16 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const session = c.get('session');
     const label = new Map<string, string>(members.map((m) => [m.userId, m.email ?? m.userId]));
     if (session) label.set(session.user.id, `${session.user.primaryEmail ?? 'You'} (owner)`);
-    const held = await listAssignments(c.env.DB, null, deps.now());
+    const [held, authzServices] = await Promise.all([
+      listAssignments(c.env.DB, null, deps.now()),
+      resolveAuthzServices(c.env),
+    ]);
+    const assignable = authzServices.filter((s) => s.id !== 'login');
+    const roleMap = new Map(assignable.flatMap((s) => Object.entries(s.authz.roles)));
     return adminTeamPage({
       staff: members,
       platform: {
-        roles: ASSIGNABLE_SERVICES.flatMap((service) =>
+        roles: assignable.flatMap((service) =>
           Object.entries(service.authz.roles)
             .filter(([, r]) => r.assignable === 'platform')
             .filter(([, r]) => !r.permissions.some((p) => NEVER_ASSIGNABLE.has(p)))
@@ -1269,12 +1348,15 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         held: held.map((a) => ({
           id: a.id,
           person: label.get(a.principal.id) ?? a.principal.id,
-          role: systemRole(a.role)?.name ?? a.role,
-          service: ASSIGNABLE_SERVICES.find((s) => s.id === a.service)?.name ?? a.service,
+          role: roleMap.get(a.role)?.name ?? a.role,
+          service: assignable.find((s) => s.id === a.service)?.name ?? a.service,
           expiresAt: a.expiresAt,
           reason: a.reason,
         })),
         people: [...label].map(([id, l]) => ({ id, label: l })),
+        permissionLabels: Object.fromEntries(
+          assignable.flatMap((s) => Object.entries(s.authz.permissions)),
+        ),
       },
       ...(form ? { form } : {}),
       ...view,
@@ -1352,10 +1434,11 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     // App roles across 2earl (DESIGN §4.32): the owner gives them to staff, for one app.
     if (action === 'platform_grant') {
       const roleId = field('role');
-      const system = systemRole(roleId);
+      const system = await resolveSystemRole(c.env, roleId);
+      const assignable = (await resolveAuthzServices(c.env)).filter((s) => s.id !== 'login');
       if (
         system?.assignable !== 'platform' ||
-        !ASSIGNABLE_SERVICES.some((s) => s.authz.roles[roleId] === system)
+        !assignable.some((s) => s.authz.roles[roleId] === system)
       ) {
         return fail('Choose a role.');
       }
@@ -1465,11 +1548,15 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       case 'register': {
         const name = field('name').slice(0, 100);
         const redirectUris = parseRedirectUris(field('redirect_uris'));
+        const logoutUri = field('backchannel_logout_uri');
         if (!name) return fail('Enter the app’s name.');
         if (!redirectUris) {
           return fail(
             'Enter 1 to 10 redirect URIs, one per line: https, or http on localhost, 127.0.0.1 or [::1], without a fragment.',
           );
+        }
+        if (logoutUri && !isValidLogoutUri(logoutUri)) {
+          return fail('Back-channel logout URI must be https, or http on localhost.');
         }
         const client = await oauth(c).createClient({
           clientName: name,
@@ -1478,6 +1565,9 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           grantTypes: ['authorization_code', 'refresh_token'],
           responseTypes: ['code'],
         });
+        if (logoutUri) {
+          await setBackchannelLogout(c.env.DB, now, client.clientId, logoutUri, true);
+        }
         await record(c, session, 'admin.client_registered', { client: client.clientId });
         return c.html(
           await appsHtml(c, {
@@ -1490,6 +1580,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         const clientId = field('client_id');
         if (!clientId || clientId.startsWith('https://')) return fail('Not a registered app.');
         await oauth(c).deleteClient(clientId);
+        await deleteBackchannelLogout(c.env.DB, clientId);
         await c.env.DB.prepare('DELETE FROM trusted_clients WHERE client_id = ?')
           .bind(clientId)
           .run();
@@ -1513,7 +1604,8 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         const name = field('name').slice(0, 100);
         const resource = field('resource');
         if (!name) return fail('Enter a name for the resource server.');
-        if (!allResources(c.env).includes(resource)) return fail('Choose a resource.');
+        if (!(await resolveAllResources(c.env)).includes(resource))
+          return fail('Choose a resource.');
         const created = await createResourceServer(c.env.DB, now, name, resource);
         await record(c, session, 'admin.resource_server_created', {
           resource_server: created.id,
@@ -1527,6 +1619,53 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           await record(c, session, 'admin.resource_server_deleted', { resource_server: id });
         }
         return c.redirect('/admin/apps?done=rs_deleted', 303);
+      }
+      case 'saml_idp_create': {
+        const createdSp = await createSamlIdpApp(c.env.DB, now, {
+          name: field('name'),
+          entityId: field('entity_id'),
+          acsUrl: field('acs_url'),
+          createdBy: session.user.id,
+        });
+        if (!createdSp.ok) {
+          const msg =
+            createdSp.reason === 'duplicate'
+              ? 'A SAML service provider with that Entity ID already exists.'
+              : createdSp.reason === 'too_many'
+                ? 'Too many SAML service providers.'
+                : createdSp.reason === 'invalid_acs_url'
+                  ? 'ACS URL must be https, or http on localhost.'
+                  : 'Enter a valid name and Entity ID.';
+          return fail(msg);
+        }
+        await record(c, session, 'saml_idp.app_created', {
+          sp_id: createdSp.app.id,
+          entity_id: createdSp.app.entityId,
+        });
+        return c.html(
+          await appsHtml(c, {
+            role,
+            notice: `SAML service provider added (${createdSp.app.entityId}).`,
+          }),
+        );
+      }
+      case 'saml_idp_toggle': {
+        const id = field('id');
+        const enabled = field('enabled') === '1';
+        await setSamlIdpAppEnabled(c.env.DB, id, enabled);
+        return c.html(
+          await appsHtml(c, {
+            role,
+            notice: enabled ? 'SAML service provider enabled.' : 'SAML service provider disabled.',
+          }),
+        );
+      }
+      case 'saml_idp_delete': {
+        const id = field('id');
+        if (await deleteSamlIdpApp(c.env.DB, id)) {
+          await record(c, session, 'saml_idp.app_deleted', { sp_id: id });
+        }
+        return c.html(await appsHtml(c, { role, notice: 'SAML service provider deleted.' }));
       }
       default:
         return fail('Unknown action.');
@@ -1571,6 +1710,270 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           detail: row.detail,
         })),
       }),
+    );
+  });
+
+  // ---- Dynamic Service Registry (/admin/services) ----------------------------------------------
+
+  const servicesHtml = async (c: AppContext, view: AdminView) => {
+    const services = await listServices(c.env.DB, true);
+    return adminServicesPage({
+      services: await Promise.all(
+        services.map(async (s) => ({ ...s, use: await serviceUse(c.env.DB, s.id) })),
+      ),
+      ...view,
+    });
+  };
+
+  app.get('/admin/services', async (c) => {
+    const who = await staff(c, staffCan.manageStaff);
+    if (who instanceof Response) return who;
+    return c.html(await servicesHtml(c, flash(c, who.role)));
+  });
+
+  app.post('/admin/services', async (c) => {
+    const who = await staffForChange(c, '/admin/services', staffCan.manageStaff);
+    if (who instanceof Response) return who;
+    const { session, role } = who;
+    const form = await c.req.raw.formData();
+    const action = form.get('action');
+    const field = (k: string) => {
+      const v = form.get(k);
+      return typeof v === 'string' ? v.trim() : '';
+    };
+    const now = deps.now();
+
+    if (action === 'register') {
+      const id = field('id').toLowerCase();
+      const name = field('name');
+      const resource = field('resource');
+      const scopesRaw = field('scopes');
+      const scopes: Record<string, string> = {};
+      for (const line of scopesRaw.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const eq = trimmed.indexOf('=');
+        if (eq === -1) {
+          return c.html(
+            await servicesHtml(c, {
+              role,
+              error: 'Each scope line must be `<id>:<scope> = Consent description`.',
+            }),
+            400,
+          );
+        }
+        scopes[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim();
+      }
+      const json = (key: string): { ok: true; value: unknown } | { ok: false } => {
+        const raw = field(key);
+        if (!raw) return { ok: true, value: undefined };
+        try {
+          return { ok: true, value: JSON.parse(raw) as unknown };
+        } catch {
+          return { ok: false };
+        }
+      };
+      const authz = json('authz_json');
+      const endpoints = json('endpoints_json');
+      const clients = json('first_party_clients_json');
+      if (!authz.ok || !endpoints.ok || !clients.ok) {
+        return c.html(
+          await servicesHtml(c, {
+            role,
+            error: !authz.ok
+              ? 'The permissions and roles are not valid JSON.'
+              : !endpoints.ok
+                ? 'The endpoints are not valid JSON.'
+                : 'The first-party clients are not valid JSON.',
+          }),
+          400,
+        );
+      }
+      const saved = await upsertService(
+        c.env.DB,
+        now,
+        {
+          id,
+          name,
+          resource,
+          scopes,
+          dpop: form.get('dpop') === '1',
+          organizationEvents: form.get('organization_events') === '1',
+          deletionBinding: field('deletion_binding'),
+          deletionWebhookUrl: field('deletion_webhook_url') || null,
+          ...(Array.isArray(endpoints.value)
+            ? {
+                endpoints: endpoints.value as {
+                  name: string;
+                  resource: string;
+                  scopes: string[];
+                }[],
+              }
+            : endpoints.value !== undefined
+              ? { endpoints: [{ name: '', resource: '', scopes: [] }] }
+              : {}),
+          ...(clients.value !== undefined && clients.value !== null
+            ? { firstPartyClients: clients.value as Record<string, string[]> }
+            : {}),
+          ...(authz.value !== undefined ? { authz: authz.value } : {}),
+        },
+        session.user.id,
+      );
+      if (!saved.ok) {
+        const msgs: Record<string, string> = {
+          invalid_id: 'Service ID must be 2–31 lowercase letters, digits, hyphens, or underscores.',
+          reserved_id: 'That service ID is login’s own.',
+          invalid_name: 'Enter a display name.',
+          invalid_resource: 'Canonical resource URL must be https.',
+          resource_taken: 'Another service already answers at one of these addresses.',
+          invalid_scopes: `Give at least one scope; each must start with "${id}:" and have a consent description.`,
+          invalid_endpoints:
+            'Each endpoint needs a name, an https resource and scopes of this service.',
+          invalid_clients:
+            'First-party clients: each scope of this service maps to a list of https client IDs.',
+          invalid_binding: 'The Service Binding name is upper case, as in wrangler.jsonc.',
+          invalid_webhook: 'Deletion webhook URL must be https.',
+          invalid_authz:
+            'The permissions and roles are invalid, or name something not prefixed with the service ID.',
+        };
+        return c.html(
+          await servicesHtml(c, {
+            role,
+            error: msgs[saved.reason] ?? 'Invalid service definition.',
+          }),
+          400,
+        );
+      }
+      await record(c, session, 'admin.service_registered', { service: saved.service.id });
+      return c.html(await servicesHtml(c, { role, notice: `Saved "${saved.service.name}".` }));
+    }
+
+    if (action === 'enable' || action === 'disable') {
+      const id = field('id');
+      if (await setServiceEnabled(c.env.DB, now, id, action === 'enable')) {
+        await record(c, session, 'admin.service_updated', {
+          service: id,
+          enabled: action === 'enable',
+        });
+      }
+      return c.html(
+        await servicesHtml(c, {
+          role,
+          notice: action === 'enable' ? 'Service enabled.' : 'Service disabled.',
+        }),
+      );
+    }
+
+    if (action === 'delete') {
+      const id = field('id');
+      const removed = await deleteService(c.env.DB, id);
+      if (!removed.ok) {
+        return c.html(
+          await servicesHtml(c, {
+            role,
+            error:
+              removed.reason === 'in_use'
+                ? 'Organizations still use that service (turned on, a service account or its team). Disable it instead, or turn it off for them first.'
+                : 'That service is no longer in the catalog.',
+          }),
+          409,
+        );
+      }
+      await record(c, session, 'admin.service_deleted', { service: id });
+      return c.html(await servicesHtml(c, { role, notice: 'Service deleted.' }));
+    }
+
+    return c.html(await servicesHtml(c, { role, error: 'Unknown action.' }), 400);
+  });
+  // ---- Configuration (/admin/settings, DESIGN §4.39) -------------------------------------------
+
+  const settingsHtml = (view: AdminView, env: Env) =>
+    adminSettingsPage({
+      settings: (Object.keys(ITEMS) as SettingKey[]).map((key) => ({
+        key,
+        // The second-factor flag's default is the Worker's variable until the owner chooses.
+        value: key === 'mfa.required' ? (mfaRequired(env) ? 1 : 0) : settingValue(key),
+        set: settingIsSet(key),
+      })),
+      ...view,
+    });
+
+  app.get('/admin/settings', async (c) => {
+    const who = await staff(c, staffCan.manageStaff);
+    if (who instanceof Response) return who;
+    return c.html(settingsHtml(flash(c, who.role), c.env));
+  });
+
+  app.post('/admin/settings', async (c) => {
+    const who = await staffForChange(c, '/admin/settings', staffCan.manageStaff);
+    if (who instanceof Response) return who;
+    const { session, role } = who;
+    const form = await c.req.raw.formData();
+    const action = form.get('action');
+    const group = form.get('group');
+    const keys = (Object.keys(ITEMS) as SettingKey[]).filter((key) => ITEMS[key].group === group);
+    if (keys.length === 0 || (action !== 'save' && action !== 'reset')) {
+      return c.html(settingsHtml({ role, error: 'Unknown action.' }, c.env), 400);
+    }
+    const now = deps.now();
+    const before = new Map(keys.map((key) => [key, settingValue(key)]));
+
+    if (action === 'reset') {
+      for (const key of keys) {
+        if (await resetSetting(c.env.DB, key)) {
+          await record(c, session, 'admin.setting_changed', {
+            setting: key,
+            from: before.get(key) ?? null,
+            to: 'default',
+          });
+        }
+      }
+      return c.html(settingsHtml({ role, notice: 'Back to the defaults.' }, c.env));
+    }
+
+    // All or nothing: one value out of bounds and none of the group is saved.
+    const wanted = new Map<SettingKey, string>();
+    for (const key of keys) {
+      const raw = form.get(`v.${key}`);
+      const text = typeof raw === 'string' ? raw.trim() : '';
+      const item = ITEMS[key];
+      const value = /^\d{1,9}$/.test(text) ? Number(text) : NaN;
+      if (!(value >= item.min && value <= item.max)) {
+        return c.html(
+          settingsHtml(
+            {
+              role,
+              error: `“${item.label}” must be a whole number from ${String(item.min)} to ${String(item.max)}. Nothing was saved.`,
+            },
+            c.env,
+          ),
+          400,
+        );
+      }
+      wanted.set(key, text);
+    }
+    let changes = 0;
+    for (const [key, text] of wanted) {
+      // The flag is stored only once the owner moves it away from what holds now.
+      if (
+        key === 'mfa.required' &&
+        !settingIsSet(key) &&
+        Number(text) === (mfaRequired(c.env) ? 1 : 0)
+      ) {
+        continue;
+      }
+      const saved = await saveSetting(c.env.DB, now, key, text);
+      if (saved.ok && saved.changed) {
+        changes += 1;
+        await record(c, session, 'admin.setting_changed', {
+          setting: key,
+          from: before.get(key) ?? null,
+          to: Number(text),
+        });
+      }
+    }
+    return c.html(
+      settingsHtml({ role, notice: changes > 0 ? 'Settings saved.' : 'Nothing changed.' }, c.env),
     );
   });
 }

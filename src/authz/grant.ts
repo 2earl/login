@@ -1,5 +1,5 @@
 import { orgRoleCan, type OrgRole } from '../orgs';
-import { AUTHZ_SERVICES, authzOf, systemRole } from '../services';
+import { resolveAuthzOf, resolveAuthzServices, resolveSystemRole } from '../service-registry';
 import { effective } from './engine';
 import { NEVER_ASSIGNABLE } from './login-manifest';
 import { customRole, teamServiceOf, type Principal } from './store';
@@ -20,10 +20,10 @@ import { CUSTOM_ROLE_PATTERN, serviceOf } from './types';
 
 export type GrantRefusal = 'not_allowed' | 'privileged' | 'self' | 'exceeds' | 'unknown_role';
 
-/** The services whose roles an organization gives: every one with a manifest but login. */
-export const ASSIGNABLE_SERVICES = AUTHZ_SERVICES.filter((s) => s.id !== 'login');
-
-const isAssignableService = (service: string) => ASSIGNABLE_SERVICES.some((s) => s.id === service);
+async function isAssignableService(env: Env, service: string): Promise<boolean> {
+  if (service === 'login') return false;
+  return (await resolveAuthzServices(env)).some((s) => s.id === service);
+}
 
 async function holdsAll(
   env: Env,
@@ -64,7 +64,7 @@ export async function mayGrant(
     // In an app's team (DESIGN §4.35), the roles given are that app's platform roles, and what
     // the giver holds is counted across 2earl.
     const team = await teamServiceOf(env.DB, orgId);
-    const system = systemRole(input.role);
+    const system = await resolveSystemRole(env, input.role);
     if (system?.assignable !== (team === null ? 'org' : 'platform')) {
       return { ok: false, reason: 'unknown_role' };
     }
@@ -74,7 +74,7 @@ export async function mayGrant(
     privileged = system.privileged === true;
     if (team !== null) scope = null;
   }
-  if (!isAssignableService(service)) return { ok: false, reason: 'unknown_role' };
+  if (!(await isAssignableService(env, service))) return { ok: false, reason: 'unknown_role' };
   if (permissions.some((p) => NEVER_ASSIGNABLE.has(p))) return { ok: false, reason: 'privileged' };
   if (privileged && actor.role !== 'owner') return { ok: false, reason: 'privileged' };
   if (!(await holdsAll(env, actor.userId, scope, service, permissions))) {
@@ -96,7 +96,7 @@ export async function mayDefineRole(
   if (!orgRoleCan(actor.role, 'login:roles.manage')) return { ok: false, reason: 'not_allowed' };
   // A team gives its app's built-in platform roles only; it defines none of its own.
   if ((await teamServiceOf(env.DB, orgId)) !== null) return { ok: false, reason: 'unknown_role' };
-  if (!isAssignableService(service) || !authzOf(service)) {
+  if (!(await isAssignableService(env, service)) || !(await resolveAuthzOf(env, service))) {
     return { ok: false, reason: 'unknown_role' };
   }
   if (!(await holdsAll(env, actor.userId, orgId, service, permissions))) {

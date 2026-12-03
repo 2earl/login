@@ -6,7 +6,6 @@ import {
   type CredentialProblem,
   type CredentialRow,
   FEDERATION_ALGS,
-  MAX_CREDENTIALS,
   MAX_FEDERATED_LIFETIME,
   MAX_SECRETS,
   credentialRows,
@@ -23,7 +22,10 @@ import { inRange, parseRanges } from './org-policy';
 import { pkceChallenge, randomToken, sha256Hex, timingSafeEqual } from './crypto';
 import { workerCtx, type AppContext } from './http';
 import { ACCESS_TOKEN_TTL_SECONDS, authorizationServer, type GrantProps } from './oauth';
-import { IDENTITY, allResources, scopesFor, serviceForResource } from './services';
+import { activeServicesOf } from './customers';
+import { resolveAllResources, resolveServiceForResource } from './service-registry';
+import { IDENTITY, allResources, scopesFor, serviceForResource, type Service } from './services';
+import { setting } from './config';
 
 /**
  * Service accounts (DESIGN §4.33): an organization's backends, which act for the organization and
@@ -50,7 +52,6 @@ const JWT_TOKEN_TYPES = [
 ];
 export const JWT_BEARER_ASSERTION = 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
 export const ASSERTION_ALGS = ['ES256', 'EdDSA', 'RS256'] as const;
-export const MAX_SERVICE_ACCOUNTS = 20;
 /** The longest a client assertion may be valid for, in seconds. */
 export const MAX_ASSERTION_LIFETIME = 5 * 60;
 const ID = /^sa_[A-Za-z0-9_-]{8,40}$/;
@@ -78,7 +79,7 @@ export interface ServiceAccountView extends ServiceAccount {
   credentials: Credential[];
 }
 
-interface Row {
+export interface ServiceAccountRow {
   id: string;
   org_id: string;
   name: string;
@@ -91,7 +92,9 @@ interface Row {
   last_used_at: number | null;
 }
 
-const toAccount = (row: Row): ServiceAccount => ({
+type Row = ServiceAccountRow;
+
+export const toServiceAccount = (row: Row): ServiceAccount => ({
   id: row.id,
   orgId: row.org_id,
   name: row.name,
@@ -104,19 +107,63 @@ const toAccount = (row: Row): ServiceAccount => ({
   lastUsedAt: row.last_used_at,
 });
 
+const toAccount = toServiceAccount;
+
 /**
  * The scopes a service account may hold for a resource: the service's, but never login's own
  * (`openid`, `email`, …: an account is nobody's sign-in) and never an app's own sign-in scope.
  */
-export function serviceAccountScopes(env: Env, resource: string): string[] {
-  const service = serviceForResource(env, resource);
+export function serviceAccountScopesFor(service: Service | undefined): string[] {
   if (!service || service.id === IDENTITY.id) return [];
   return Object.keys(service.scopes).filter((s) => !service.firstPartyClients?.[s]);
 }
 
-/** Resources a service account can be made for. */
+export function serviceAccountScopes(env: Env, resource: string): string[] {
+  return serviceAccountScopesFor(serviceForResource(env, resource));
+}
+
+/** Resources a service account can be made for (global). */
 export function serviceAccountResources(env: Env): string[] {
   return allResources(env).filter((r) => serviceAccountScopes(env, r).length > 0);
+}
+
+export async function resolveServiceAccountScopes(env: Env, resource: string): Promise<string[]> {
+  return serviceAccountScopesFor(await resolveServiceForResource(env, resource));
+}
+
+/**
+ * Resources a specific organization may create service accounts or STS policies for: those of
+ * the services 2earl staff turned on for it (`org_services`, active), whatever the service. An
+ * app's team gets its own app's, unless that app's accounts belong to its customers.
+ */
+export async function orgServiceAccountResources(
+  env: Env,
+  db: D1Database,
+  orgId: string,
+): Promise<{ resource: string; label: string; scopes: string[] }[]> {
+  const org = await db
+    .prepare('SELECT kind, internal_service FROM organizations WHERE id = ?')
+    .bind(orgId)
+    .first<{ kind: string; internal_service: string | null }>();
+  if (!org) return [];
+  const active = org.kind === 'customer' ? await activeServicesOf(db, orgId) : new Set<string>();
+  const resources = await resolveAllResources(env);
+  const out: { resource: string; label: string; scopes: string[] }[] = [];
+  for (const resource of resources) {
+    const svc = await resolveServiceForResource(env, resource);
+    if (!svc) continue;
+    const scopes = serviceAccountScopesFor(svc);
+    if (scopes.length === 0) continue;
+    if (org.kind === 'customer') {
+      // Only what 2earl staff turned on for this organization (DESIGN §4.38).
+      if (!active.has(svc.id)) continue;
+    } else if (svc.authz?.customers || svc.id !== org.internal_service) {
+      // An app's team: its own app only, and never an app whose accounts belong to customers.
+      continue;
+    }
+    out.push({ resource, label: svc.name, scopes });
+  }
+  return out;
 }
 
 export type CreateResult =
@@ -126,6 +173,7 @@ export type CreateResult =
       reason:
         | 'invalid_name'
         | 'invalid_resource'
+        | 'resource_not_granted'
         | 'invalid_scopes'
         | 'invalid_networks'
         | 'too_many'
@@ -137,6 +185,13 @@ export function networksOf(input: readonly string[] | string | null | undefined)
   const text = Array.isArray(input) ? input.join('\n') : typeof input === 'string' ? input : '';
   const { ranges, invalid } = parseRanges(text);
   return invalid.length > 0 || ranges.length > 20 ? null : ranges;
+}
+
+/** Whether an organization may use a resource now: its service is on and active for it. */
+export async function resourceOnFor(env: Env, orgId: string, resource: string): Promise<boolean> {
+  return (await orgServiceAccountResources(env, env.DB, orgId)).some(
+    (r) => r.resource === resource,
+  );
 }
 
 export async function createServiceAccount(
@@ -155,8 +210,13 @@ export async function createServiceAccount(
 ): Promise<CreateResult> {
   const name = input.name.replace(/\s+/g, ' ').trim().slice(0, 60);
   if (!name) return { ok: false, reason: 'invalid_name' };
-  const allowed = serviceAccountScopes(env, input.resource);
+  const svc = await resolveServiceForResource(env, input.resource);
+  const allowed = serviceAccountScopesFor(svc);
   if (allowed.length === 0) return { ok: false, reason: 'invalid_resource' };
+  const granted = await orgServiceAccountResources(env, env.DB, input.orgId);
+  if (!granted.some((g) => g.resource === input.resource)) {
+    return { ok: false, reason: 'resource_not_granted' };
+  }
   const scopes = [...new Set(input.scopes)].sort();
   if (scopes.length === 0 || !scopes.every((s) => allowed.includes(s))) {
     return { ok: false, reason: 'invalid_scopes' };
@@ -170,7 +230,8 @@ export async function createServiceAccount(
   )
     .bind(input.orgId)
     .first<{ n: number }>();
-  if ((existing?.n ?? 0) >= MAX_SERVICE_ACCOUNTS) return { ok: false, reason: 'too_many' };
+  if ((existing?.n ?? 0) >= setting('machines.max_service_accounts'))
+    return { ok: false, reason: 'too_many' };
 
   const id = `sa_${randomToken(12)}`;
   const client = await authorizationServer(env)
@@ -221,7 +282,8 @@ export async function addCredential(
   const made = await prepareCredential(env.ISSUER, now, input);
   if (!made.ok) return made;
   const current = await credentialRows(env.DB, accountId);
-  if (current.length + made.rows.length > MAX_CREDENTIALS) return { ok: false, reason: 'too_many' };
+  if (current.length + made.rows.length > setting('machines.max_credentials'))
+    return { ok: false, reason: 'too_many' };
   if (input.kind === 'secret' && current.filter((c) => c.kind === 'secret').length >= MAX_SECRETS) {
     return { ok: false, reason: 'too_many_secrets' };
   }
@@ -281,7 +343,7 @@ export async function updateServiceAccount(
     binds.push(name);
   }
   if (change.scopes !== undefined) {
-    const allowed = serviceAccountScopes(env, account.resource);
+    const allowed = serviceAccountScopesFor(await resolveServiceForResource(env, account.resource));
     const scopes = [...new Set(change.scopes)].sort();
     if (scopes.length === 0 || !scopes.every((s) => allowed.includes(s))) {
       return { ok: false, reason: 'invalid_scopes' };
@@ -400,7 +462,12 @@ export async function cleanUpServiceAccounts(env: Env): Promise<number> {
 
 // ---- The client credentials grant --------------------------------------------------------------
 
-function tokenError(c: AppContext, error: string, description: string, status = 400): Response {
+export function tokenError(
+  c: AppContext,
+  error: string,
+  description: string,
+  status = 400,
+): Response {
   const headers: Record<string, string> = { ...NO_STORE };
   if (error === 'invalid_client') headers['WWW-Authenticate'] = 'Basic realm="login.2earl.com"';
   return c.json({ error, error_description: description }, status as 400, headers);
@@ -549,11 +616,13 @@ async function authenticate(
 }
 
 /** Whether the request comes from a network the account allows (all, when none are set). */
-function fromAllowedNetwork(c: AppContext, account: ServiceAccount): boolean {
+export function fromAllowedNetwork(c: AppContext, account: ServiceAccount): boolean {
   if (account.networks.length === 0) return true;
   const ip = c.req.header('CF-Connecting-IP') ?? '';
   return ip !== '' && account.networks.some((range) => inRange(ip, range));
 }
+
+export { authenticate as authenticateServiceAccount };
 
 /**
  * The token endpoint's answer for `grant_type=client_credentials`. Called from app.ts for that
@@ -672,7 +741,7 @@ async function issueToken(
   const scopeField = form.get('scope');
   const requested =
     typeof scopeField === 'string' ? scopeField.split(' ').filter(Boolean) : account.scopes;
-  const service = serviceForResource(c.env, resource);
+  const service = await resolveServiceForResource(c.env, resource);
   if (
     !service ||
     requested.length === 0 ||
@@ -680,6 +749,15 @@ async function issueToken(
     scopesFor(service, requested).length !== requested.length
   ) {
     return tokenError(c, 'invalid_scope', 'Ask for scopes this service account was given');
+  }
+  // A service account outlives the day it was made: no token once the service is off or
+  // suspended for its organization (DESIGN §4.38, §4.40).
+  if (!(await resourceOnFor(c.env, account.orgId, resource))) {
+    return tokenError(
+      c,
+      'unauthorized_client',
+      'This service is not turned on for the organization',
+    );
   }
 
   const oauth = authorizationServer(c.env).getOAuthApi(c.env);

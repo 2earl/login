@@ -3,7 +3,9 @@ import { FEDERATION_PRESETS } from './machine-credentials';
 import { flash, hidden, orgHeader } from './org-pages';
 import type { Organization, OrgRole } from './orgs';
 import { escapeHtml, formatDate, page } from './pages';
-import { MAX_SERVICE_ACCOUNTS, type ServiceAccountView } from './service-accounts';
+import { type ServiceAccountView } from './service-accounts';
+import type { StsPolicy } from './sts-policies';
+import { setting } from './config';
 
 /**
  * Service accounts on the organization's pages (DESIGN §4.33): the list on Settings and one page
@@ -152,14 +154,16 @@ export function serviceAccountsSection(
         `<p><code class="secret">${escapeHtml(newSecret.secret)}</code></p></div>`
       : '') +
     (rows ? `<ul class="admin-list">${rows}</ul>` : '') +
-    `<form method="post" action="${base}/service-accounts" class="stack-form cred-form">` +
-    hidden({ action: 'create' }) +
-    '<label class="field"><span>Name</span><input name="name" type="text" required maxlength="60" placeholder="Onboarding backend" autocomplete="off"></label>' +
-    choices +
-    credentialFields(issuer) +
-    '<label class="field"><span>Only from these networks (optional, CIDR, one per line)</span><textarea name="networks" rows="2" spellcheck="false" placeholder="203.0.113.0/24"></textarea></label>' +
-    '<button class="button secondary" type="submit">Create service account</button></form>' +
-    `<p class="note">Up to ${String(MAX_SERVICE_ACCOUNTS)} accounts, each for one service, each with up to ten credentials.</p>` +
+    (resources.length > 0
+      ? `<form method="post" action="${base}/service-accounts" class="stack-form cred-form">` +
+        hidden({ action: 'create' }) +
+        '<label class="field"><span>Name</span><input name="name" type="text" required maxlength="60" placeholder="Onboarding backend" autocomplete="off"></label>' +
+        choices +
+        credentialFields(issuer) +
+        '<label class="field"><span>Only from these networks (optional, CIDR, one per line)</span><textarea name="networks" rows="2" spellcheck="false" placeholder="203.0.113.0/24"></textarea></label>' +
+        '<button class="button secondary" type="submit">Create service account</button></form>' +
+        `<p class="note">Up to ${String(setting('machines.max_service_accounts'))} accounts, each for one service, each with up to ${String(setting('machines.max_credentials'))} credentials.</p>`
+      : '<p class="note">No apps with API access are enabled for this organization yet. Once an app is enabled for your organization, you can create service accounts for it here.</p>') +
     '</section>'
   );
 }
@@ -172,6 +176,8 @@ export function serviceAccountPage(params: {
   scopes: string[];
   serviceName: string;
   issuer: string;
+  policies?: StsPolicy[] | undefined;
+  allResources?: { resource: string; label: string; scopes: string[] }[] | undefined;
   newSecret?: string | undefined;
   notice?: string | undefined;
   error?: string | undefined;
@@ -186,6 +192,35 @@ export function serviceAccountPage(params: {
     .map(
       (s) =>
         `<label class="confirm"><input type="checkbox" name="scope" value="${escapeHtml(s)}"${a.scopes.includes(s) ? ' checked' : ''}><span><code>${escapeHtml(s)}</code></span></label>`,
+    )
+    .join('');
+  const policyRows = (params.policies ?? [])
+    .map(
+      (p) =>
+        '<li class="admin-row"><div class="app-main">' +
+        `<p class="app-name"><code>${escapeHtml(p.targetResource)}</code>` +
+        ` <span class="tag tag-muted">${String(p.maxTtlSeconds)}s max</span>` +
+        (p.requireAal2 ? ' <span class="tag tag-warn">Requires second factor</span>' : '') +
+        '</p>' +
+        `<p class="app-meta">${p.allowedScopes.map((s) => `<code>${escapeHtml(s)}</code>`).join(' ')}</p>` +
+        '</div><div class="row-actions">' +
+        `<form method="post" action="${action}">` +
+        hidden({ action: 'remove_sts_policy', policy_id: p.id }) +
+        '<button class="button secondary small" type="submit">Remove</button></form>' +
+        '</div></li>',
+    )
+    .join('');
+  const policyChoices = (params.allResources ?? [])
+    .map(
+      (r) =>
+        `<fieldset class="field"><legend>${escapeHtml(r.label)}</legend>` +
+        r.scopes
+          .map(
+            (scope) =>
+              `<label class="confirm"><input type="checkbox" name="scope" value="${escapeHtml(`${r.resource} ${scope}`)}"><span><code>${escapeHtml(scope)}</code></span></label>`,
+          )
+          .join('') +
+        '</fieldset>',
     )
     .join('');
   return page(
@@ -217,16 +252,34 @@ export function serviceAccountPage(params: {
       `<fieldset class="field"><legend>${escapeHtml(params.serviceName)}</legend>${scopeBoxes}</fieldset>` +
       '<label class="field"><span>Only from these networks (CIDR, one per line; blank: anywhere)</span>' +
       `<textarea name="networks" rows="2" spellcheck="false">${escapeHtml(a.networks.join('\n'))}</textarea></label>` +
-      '<button class="button secondary" type="submit">Save</button></form>' +
+      '<button class="button primary" type="submit">Save changes</button></form>' +
       '<p class="note">Fewer permissions end its current tokens at once.</p></section>' +
+      '<section class="section" aria-labelledby="sts-heading"><h2 id="sts-heading">Delegation policies (STS)</h2>' +
+      '<p class="section-text">Allow this service account to exchange a user or service token for a short-lived token targeting another 2earl service (on-behalf-of delegation, RFC 8693).</p>' +
+      (policyRows
+        ? `<ul class="admin-list">${policyRows}</ul>`
+        : '<p class="note">No delegation policies yet. This account can only exchange tokens for its own service.</p>') +
+      (policyChoices
+        ? `<details class="disclosure"><summary>Add delegation policy</summary><form method="post" action="${action}" class="stack-form">` +
+          hidden({ action: 'add_sts_policy' }) +
+          policyChoices +
+          '<label class="field"><span>Max token lifetime (seconds, 60–900)</span>' +
+          '<input name="max_ttl_seconds" type="number" min="60" max="900" value="300" required></label>' +
+          '<label class="confirm"><input type="checkbox" name="require_aal2" value="1"><span>Require second-factor sign-in (AAL2)</span></label>' +
+          '<button class="button secondary" type="submit">Save policy</button></form></details>'
+        : '') +
+      '</section>' +
       howTo(a, params.issuer) +
       '<section class="section danger-zone" aria-labelledby="sa-danger"><h2 id="sa-danger">Disable or delete</h2>' +
-      `<form method="post" action="${action}" class="inline-form">` +
+      '<div class="action-row">' +
+      `<form method="post" action="${action}">` +
       hidden({ action: a.status === 'active' ? 'disable' : 'enable' }) +
       `<button class="button secondary" type="submit">${a.status === 'active' ? 'Disable: end its tokens now' : 'Enable again'}</button></form>` +
-      `<form method="post" action="${base}/service-accounts" class="inline-form">` +
+      '<details class="confirm-delete"><summary>Delete service account…</summary>' +
+      `<form method="post" action="${base}/service-accounts" class="stack-form">` +
       hidden({ action: 'delete', id: a.id }) +
-      '<button class="button secondary" type="submit">Delete the service account</button></form>' +
-      '</section>',
+      `<p class="section-text">Deletes ${escapeHtml(a.name)}, removes its credentials, and ends its active tokens at once. This can’t be undone.</p>` +
+      '<button class="button danger" type="submit">Delete the service account</button></form></details>' +
+      '</div></section>',
   );
 }

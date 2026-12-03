@@ -1,5 +1,6 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import type { OrgRole } from './orgs';
+import { ready } from './runtime';
 
 /**
  * Organizations for 2earl services (DESIGN §4.14): which organizations an account belongs to and
@@ -17,6 +18,7 @@ export class OrganizationDirectory extends WorkerEntrypoint<Env> {
   async membershipsOf(
     userId: string,
   ): Promise<{ orgId: string; name: string; role: OrgRole; team: string | null }[]> {
+    await ready(this.env.DB);
     const { results } = await this.env.DB.prepare(
       `SELECT o.id AS orgId, o.name, m.role, o.internal_service AS team
        FROM org_members m
@@ -31,6 +33,7 @@ export class OrganizationDirectory extends WorkerEntrypoint<Env> {
 
   /** The account's role in the organization, or null if it isn't an active member. */
   async roleOf(orgId: string, userId: string): Promise<OrgRole | null> {
+    await ready(this.env.DB);
     const row = await this.env.DB.prepare(
       `SELECT m.role FROM org_members m
        JOIN organizations o ON o.id = m.org_id AND o.status = 'active'
@@ -44,6 +47,7 @@ export class OrganizationDirectory extends WorkerEntrypoint<Env> {
 
   /** The active members of an active organization: account IDs and roles, nothing else. */
   async members(orgId: string): Promise<{ userId: string; role: OrgRole }[] | null> {
+    await ready(this.env.DB);
     const org = await this.env.DB.prepare(
       "SELECT 1 AS ok FROM organizations WHERE id = ? AND status = 'active'",
     )

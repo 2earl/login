@@ -1,3 +1,4 @@
+import { RES } from './resources';
 import { env, exports } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { pkceChallenge, randomToken } from '../src/crypto';
@@ -32,7 +33,7 @@ let clientId: string;
 /** authorize → consent (with the given scopes) → token. */
 async function accessToken(
   scopes: string[],
-  resource: string = env.MCP_RESOURCE,
+  resource: string = RES.MCP_RESOURCE,
   extra: Record<string, string> = {},
 ): Promise<string> {
   const verifier = randomToken(48);
@@ -101,7 +102,7 @@ describe('a service’s own address on the gateway', () => {
     const result = await exports.default.validateToken(PROMPTSHARE, token);
     // mcp:tools.read was requested and ticked, but this address doesn't offer it.
     expect(result).toMatchObject({ audience: PROMPTSHARE, scope: ['mcp:promptshare.read'] });
-    expect(await exports.default.validateToken(env.MCP_RESOURCE, token)).toBeNull();
+    expect(await exports.default.validateToken(RES.MCP_RESOURCE, token)).toBeNull();
 
     const everything = await accessToken(['mcp:promptshare.read']);
     expect(await exports.default.validateToken(PROMPTSHARE, everything)).toBeNull();
@@ -118,7 +119,7 @@ describe('an app requiring a recent second factor (acr_values)', () => {
       state: 's',
       code_challenge: await pkceChallenge(randomToken(48)),
       code_challenge_method: 'S256',
-      resource: env.PROMPTSHARE_RESOURCE,
+      resource: RES.PROMPTSHARE_RESOURCE,
       acr_values: 'urn:2earl:aal2',
     });
     return call(app, `/authorize?${query.toString()}`, { cookies: { '__Host-session': session } });
@@ -150,11 +151,11 @@ describe('an app requiring a recent second factor (acr_values)', () => {
   it('continues after a fresh second factor, and tells the app when it was', async () => {
     await markSession(NOW - 60);
     expect((await authorizeWithAcr()).status).toBe(200); // the consent page
-    const token = await accessToken(['promptshare:account'], env.PROMPTSHARE_RESOURCE, {
+    const token = await accessToken(['promptshare:account'], RES.PROMPTSHARE_RESOURCE, {
       acr_values: 'urn:2earl:aal2',
       scope: 'promptshare:account',
     });
-    const result = await exports.default.validateToken(env.PROMPTSHARE_RESOURCE, token);
+    const result = await exports.default.validateToken(RES.PROMPTSHARE_RESOURCE, token);
     expect(result?.props).toEqual({
       uid: userId,
       authTime: NOW,
@@ -169,10 +170,10 @@ describe('validateToken over the Worker entry point (Service Binding)', () => {
   it('returns the user, client, scopes, audience and expiry for a valid token', async () => {
     const token = await accessToken(['mcp:tools.read', 'mcp:promptshare.read']);
     const before = Math.floor(Date.now() / 1000);
-    const result = await exports.default.validateToken(env.MCP_RESOURCE, token);
+    const result = await exports.default.validateToken(RES.MCP_RESOURCE, token);
 
     expect(result).toMatchObject({
-      audience: env.MCP_RESOURCE,
+      audience: RES.MCP_RESOURCE,
       userId,
       clientId,
       scope: ['mcp:tools.read', 'mcp:promptshare.read'],
@@ -193,13 +194,13 @@ describe('validateToken over the Worker entry point (Service Binding)', () => {
 
   it('reports only the scopes the user approved', async () => {
     const token = await accessToken(['mcp:tools.read']);
-    const result = await exports.default.validateToken(env.MCP_RESOURCE, token);
+    const result = await exports.default.validateToken(RES.MCP_RESOURCE, token);
     expect(result?.scope).toEqual(['mcp:tools.read']);
   });
 
   it('throws for a resource it does not serve: a misconfigured gateway fails closed', async () => {
     const token = await accessToken(['mcp:tools.read']);
-    for (const resource of ['https://other.2earl.com/mcp', `${env.MCP_RESOURCE}/`]) {
+    for (const resource of ['https://other.2earl.com/mcp', `${RES.MCP_RESOURCE}/`]) {
       // Handled on the RPC promise itself: Vitest's `.rejects` leaves the runtime reporting it.
       const outcome = await exports.default.validateToken(resource, token).then(
         () => 'resolved',
@@ -211,11 +212,11 @@ describe('validateToken over the Worker entry point (Service Binding)', () => {
 
   it('returns null for a malformed token or a revoked grant', async () => {
     const token = await accessToken(['mcp:tools.read']);
-    expect(await exports.default.validateToken(env.MCP_RESOURCE, 'not-a-token')).toBeNull();
+    expect(await exports.default.validateToken(RES.MCP_RESOURCE, 'not-a-token')).toBeNull();
 
     const oauth = authorizationServer(env).getOAuthApi(env);
     const { items } = await oauth.listUserGrants(userId);
     await oauth.revokeGrant(items[0]?.id ?? '', userId);
-    expect(await exports.default.validateToken(env.MCP_RESOURCE, token)).toBeNull();
+    expect(await exports.default.validateToken(RES.MCP_RESOURCE, token)).toBeNull();
   });
 });

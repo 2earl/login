@@ -1500,8 +1500,8 @@ export const tr: Catalog = {
     'Unknown action.': 'Bilinmeyen işlem.',
     'Until you choose, your account works only for this. You can also <0>download your data</0> or <1>delete your account</1>.':
       'Siz seçene kadar hesabınız yalnızca bunun için çalışır. Ayrıca <0>verilerinizi indirebilir</0> ya da <1>hesabınızı silebilirsiniz</1>.',
-    'Up to 5 keys. Every change made with a key is in the activity, with the key’s ID.':
-      'En fazla 5 anahtar. Bir anahtarla yapılan her değişiklik, anahtarın kimliğiyle birlikte etkinlik kaydındadır.',
+    'Up to {0} keys. Every change made with a key is in the activity, with the key’s ID.':
+      'En fazla {0} anahtar. Bir anahtarla yapılan her değişiklik, anahtarın kimliğiyle birlikte etkinlik kaydındadır.',
     'Up to two tokens, so you can rotate: create the new one, put it in your directory, then revoke the old one.':
       'Değiştirebilmeniz için en fazla iki token: yenisini oluşturun, dizininize koyun, ardından eskisini iptal edin.',
     'Use 1 to 60 characters, without links or web addresses.':
@@ -1751,6 +1751,13 @@ export const tr: Catalog = {
       'Tek sahip sizsiniz. Önce başka birini sahip yapın ya da kurumu silin.',
     'You’re the only owner. To leave, make someone else an owner first, or delete the organization.':
       'Tek sahip sizsiniz. Ayrılmak için önce başka birini sahip yapın ya da kurumu silin.',
+    Services: 'Servisler',
+    'Service registered': 'Servis kaydedildi',
+    'Service updated': 'Servis güncellendi',
+    'Service deleted': 'Servis silindi',
+    'This organization is not enabled for that app.': 'Bu kurumda o uygulama etkin değil.',
+    'No apps with API access are enabled for this organization yet. Once an app is enabled for your organization, you can create service accounts for it here.':
+      'Bu kurumda henüz API erişimine sahip etkin bir uygulama yok. Kurumunuz için bir uygulama etkinleştirildiğinde burada servis hesapları oluşturabilirsiniz.',
     'You’ve sent {0} invitations today, the most for one day. Try again tomorrow.':
       'Bugün {0} davet gönderdiniz; bir gün için en fazla bu kadar. Yarın yeniden deneyin.',
     'a code by email': 'e-postayla kod',
@@ -2185,6 +2192,35 @@ export const tr: Catalog = {
     'KYC sensitive-documents reviewer': 'KYC hassas belge inceleyicisi',
     'KYC back-office lead': 'KYC arka ofis sorumlusu',
     'KYC support': 'KYC destek',
+    'View job openings': 'Açık pozisyonları görüntüleme',
+    'Create, edit, publish, and close job openings':
+      'Açık pozisyon oluşturma, düzenleme, yayınlama ve kapatma',
+    'View candidate applications and structured feedback':
+      'Aday başvurularını ve yapılandırılmış geri bildirimleri görüntüleme',
+    'Move candidate pipeline stages and record feedback':
+      'Aday aşamalarını güncelleme ve geri bildirim kaydetme',
+    'View people directory and onboarding status':
+      'Ekip rehberini ve işe alım hazırlık durumunu görüntüleme',
+    'Create and update people profiles, SCIM groups, and onboarding':
+      'Kişi profillerini, SCIM gruplarını ve işe alım görevlerini yönetme',
+    'View leave policies, balances, and requests':
+      'İzin politikalarını, bakiyeleri ve talepleri görüntüleme',
+    'Submit and cancel leave requests': 'İzin talebi oluşturma ve iptal etme',
+    'Approve or reject leave requests and manage policies':
+      'İzin taleplerini onaylama/reddetme ve politikaları yönetme',
+    'Read immutable organization audit logs': 'Değişmez kurum denetim kayıtlarını okuma',
+    'Manage organization HR settings, SSO/SCIM, and data retention':
+      'Kurum İK ayarlarını, SSO/SCIM ve veri saklama sürelerini yönetme',
+    'Enrol and manage HR tenant organizations (platform)':
+      'İK müşteri kurumlarını kaydetme ve yönetme (platform)',
+    'Inspect tenant status for platform support': 'Platform desteği için kurum durumunu inceleme',
+    '2earl HR': '2earl İK',
+    'HR Organization Owner': 'İK Kurum Sahibi',
+    'People and Compliance Admin': 'İnsan ve Uyum Yöneticisi',
+    Recruiter: 'İşe Alım Uzmanı',
+    'Hiring Manager': 'İşe Alım Yöneticisi',
+    'HR Viewer': 'İK Görüntüleyici',
+    '2earl HR Support': '2earl İK Destek',
     'Partner admin': 'İş ortağı yöneticisi',
     'Case manager': 'Dosya sorumlusu',
     Viewer: 'Görüntüleyen',
@@ -2249,8 +2285,8 @@ export const tr: Catalog = {
     'Production 2026': 'Üretim 2026',
     'Only from these networks (optional, CIDR, one per line)':
       'Yalnız bu ağlardan (isteğe bağlı, CIDR, her satıra bir)',
-    'Up to 20 accounts, each for one service, each with up to ten credentials.':
-      'En çok 20 hesap; her biri tek bir hizmet için ve en çok on kimlik bilgisiyle.',
+    'Up to {0} accounts, each for one service, each with up to {1} credentials.':
+      'En çok {0} hesap; her biri tek bir hizmet için ve en çok {1} kimlik bilgisiyle.',
     'Expires (optional)': 'Son geçerlilik (isteğe bağlı)',
     Disabled: 'Devre dışı',
     Credentials: 'Kimlik bilgileri',
@@ -2919,5 +2955,307 @@ export const tr: Catalog = {
     'Created from an invitation to set one up': 'Kurum kurma davetiyle oluşturuldu',
     'Created when signing up on {0}': '{0} üzerinde kaydolurken oluşturuldu',
     'Created on {0}’s invitation': '{0} davetiyle oluşturuldu',
+    Workspace: 'Çalışma alanı',
+    'Switch organization': 'Kurum değiştir',
+    'Save name': 'Adı kaydet',
+    'Save changes': 'Değişiklikleri kaydet',
+    'Send request': 'İstek gönder',
+    'Save setting': 'Ayarı kaydet',
+    'Save app rule': 'Uygulama kuralını kaydet',
+    'After signing in with Google or an email code, you confirm it’s you with something only you have. Someone who gets into your Google account or email still can’t get into 2earl.':
+      'Google ya da e-posta koduyla giriş yaptıktan sonra, yalnızca sizde olan bir şeyle kendinizi doğrularsınız. Google hesabınıza ya da e-postanıza giren biri yine de 2earl’e giremez.',
+    'Find a member by name, email or role': 'Üyeyi ad, e-posta ya da role göre ara',
+    'Find by name, email or role': 'Ad, e-posta ya da role göre ara',
+    'No member matches.': 'Eşleşen üye yok.',
+    '{0} of {1}': '{1} üyeden {0} tanesi',
+    'Delete service account…': 'Hizmet hesabını sil…',
+    'Deletes {0}, removes its credentials, and ends its active tokens at once. This can’t be undone.':
+      '{0} hesabını siler, kimlik bilgilerini kaldırır ve etkin belirteçlerini hemen sonlandırır. Bu işlem geri alınamaz.',
+    'Revoke…': 'İptal et…',
+    'Revoke credentials': 'Kimlik bilgilerini iptal et',
+    '{0} stops being able to introspect tokens or call the authorization API at once. This can’t be undone.':
+      '{0} artık belirteç doğrulayamaz ve yetkilendirme API’sini çağıramaz. Bu işlem geri alınamaz.',
+    'Delete app': 'Uygulamayı sil',
+    'Removes {0} so it can no longer sign people in. This can’t be undone.':
+      '{0} uygulamasını kaldırır; artık kişileri giriş yaptıramaz. Bu işlem geri alınamaz.',
+    'This device only': 'Yalnızca bu cihaz',
+    'Browsers signed in': 'Oturumu açık tarayıcı',
+    'None connected': 'Bağlı uygulama yok',
+    'Active app': 'Etkin uygulama',
+    'Active apps': 'Etkin uygulama',
+    Workspaces: 'Çalışma alanı',
+    'Wrong account?': 'Yanlış hesap mı?',
+    Required: 'Zorunlu',
+    'Verified by 2earl': '2earl tarafından doğrulandı',
+    'Before this change': 'Bu değişiklikten önce',
+    'Published by <0/>': 'Yayıncı: <0/>',
+    'Published by <0>{0}</0>': 'Yayıncı: <0>{0}</0>',
+    'Signed in as <0/>': 'Oturum açan: <0/>',
+    'Token exchanged (STS)': 'Belirteç takas edildi (STS)',
+    'STS delegation policy saved': 'STS devir politikası kaydedildi',
+    'STS delegation policy removed': 'STS devir politikası kaldırıldı',
+    'Delegation policies (STS)': 'Devir politikaları (STS)',
+    'Allow this service account to exchange a user or service token for a short-lived token targeting another 2earl service (on-behalf-of delegation, RFC 8693).':
+      'Bu hizmet hesabının bir kullanıcı veya hizmet belirtecini başka bir 2earl hizmetini hedefleyen kısa süreli bir belirteçle takas etmesine izin verin (adına devir, RFC 8693).',
+    'No delegation policies yet. This account can only exchange tokens for its own service.':
+      'Henüz devir politikası yok. Bu hesap yalnızca kendi hizmeti için belirteç takas edebilir.',
+    'Add delegation policy': 'Devir politikası ekle',
+    'Max token lifetime (seconds, 60–900)': 'En fazla belirteç ömrü (saniye, 60–900)',
+    'Require second-factor sign-in (AAL2)': 'İkinci doğrulama adımıyla girişi zorunlu tut (AAL2)',
+    'Save policy': 'Politikayı kaydet',
+    'Requires second factor': 'İkinci doğrulama adımı gerektirir',
+    'Pick scopes from one target service.': 'Tek bir hedef hizmetten kapsamlar seçin.',
+    'Too many delegation policies for this service account.':
+      'Bu hizmet hesabı için çok fazla devir politikası var.',
+    'Max token lifetime must be between 60 and 900 seconds.':
+      'En fazla belirteç ömrü 60 ile 900 saniye arasında olmalıdır.',
+    'Pick at least one valid scope for a target service.':
+      'Hedef hizmet için en az bir geçerli kapsam seçin.',
+    'Delegation policy saved.': 'Devir politikası kaydedildi.',
+    'Policy not found.': 'Politika bulunamadı.',
+    'Delegation policy removed.': 'Devir politikası kaldırıldı.',
+    'OAuth token revoked': 'OAuth belirteci iptal edildi',
+    'OAuth client dynamically registered': 'OAuth istemcisi dinamik olarak kaydedildi',
+    'OIDC back-channel logout sent': 'OIDC arka kanal çıkışı gönderildi',
+    'SAML service provider added': 'SAML hizmet sağlayıcısı eklendi',
+    'SAML service provider removed': 'SAML hizmet sağlayıcısı kaldırıldı',
+    'SAML assertion issued': 'SAML beyanı verildi',
+    'Back-channel logout URI (optional, https or http://localhost)':
+      'Arka kanal çıkış URI’si (isteğe bağlı, https veya http://localhost)',
+    'SAML 2.0 Service Providers': 'SAML 2.0 Hizmet Sağlayıcıları',
+    'Third-party SAML 2.0 apps that sign in through 2earl as their Identity Provider. IdP metadata is published at <0><1/></0>.':
+      'Kimlik Sağlayıcısı olarak 2earl üzerinden giriş yapan üçüncü taraf SAML 2.0 uygulamaları. IdP meta verileri <0><1/></0> adresinde yayımlanır.',
+    'e.g. Acme Dashboard': 'Örn. Acme Paneli',
+    'No SAML service providers.': 'SAML hizmet sağlayıcısı yok.',
+    'Entity ID <0>{0}</0>': 'Varlık kimliği <0>{0}</0>',
+    'ACS <0>{0}</0>': 'ACS <0>{0}</0>',
+    Disable: 'Devre dışı bırak',
+    Enable: 'Etkinleştir',
+    'Removes {0} so it can no longer use SAML SSO here.':
+      '{0} kaldırılır ve artık burada SAML SSO kullanamaz.',
+    'Delete service provider': 'Hizmet sağlayıcısını sil',
+    'Add SAML service provider': 'SAML hizmet sağlayıcısı ekle',
+    'ACS URL (https, or http on localhost)': 'ACS URL’si (https veya localhost üzerinde http)',
+    'Back-channel logout URI must be https, or http on localhost.':
+      'Arka kanal çıkış URI’si https veya localhost üzerinde http olmalıdır.',
+    'A SAML service provider with that Entity ID already exists.':
+      'Bu Varlık Kimliğine sahip bir SAML hizmet sağlayıcısı zaten var.',
+    'Too many SAML service providers.': 'Çok fazla SAML hizmet sağlayıcısı var.',
+    'ACS URL must be https, or http on localhost.':
+      'ACS URL’si https veya localhost üzerinde http olmalıdır.',
+    'Enter a valid name and Entity ID.': 'Geçerli bir ad ve Varlık Kimliği girin.',
+    'SAML service provider enabled.': 'SAML hizmet sağlayıcısı etkinleştirildi.',
+    'SAML service provider disabled.': 'SAML hizmet sağlayıcısı devre dışı bırakıldı.',
+    'SAML service provider deleted.': 'SAML hizmet sağlayıcısı silindi.',
+    'IAM policy created': 'IAM politikası oluşturuldu',
+    'IAM policy deleted': 'IAM politikası silindi',
+    'IAM policy attached': 'IAM politikası eklendi',
+    'IAM policy detached': 'IAM politikası ayrıldı',
+    'IAM policies': 'IAM politikaları',
+    'IAM policies · {0}': 'IAM politikaları · {0}',
+    'Explicit Allow and Deny statements with wildcard actions, resource patterns, permission boundaries, and time-bound attachments. Explicit Deny always wins.':
+      'Joker karakterli eylemler, kaynak kalıpları, izin sınırları ve süreli eklemeler içeren açık İzin Ver ve Reddet ifadeleri. Açık Reddet her zaman önceliklidir.',
+    'No IAM policies yet.': 'Henüz IAM politikası yok.',
+    'Create IAM policy': 'IAM politikası oluştur',
+    'Policy name': 'Politika adı',
+    'Deny KYC deletion': 'KYC silmeyi reddet',
+    Effect: 'Etki',
+    'Actions (one per line, supports *)': 'Eylemler (her satıra bir tane, * desteklenir)',
+    'Resources (one per line, * for all)': 'Kaynaklar (her satıra bir tane, tümü için *)',
+    'Require recent second factor (AAL2)': 'Yakın zamanlı ikinci doğrulama adımı iste (AAL2)',
+    'Attachments and permission boundaries': 'Eklemeler ve izin sınırları',
+    'No policy attachments yet.': 'Henüz politika eklemesi yok.',
+    'Attach policy': 'Politika ekle',
+    Policy: 'Politika',
+    'Principal (user, group, or service account)': 'Asıl (kullanıcı, grup veya hizmet hesabı)',
+    'Attach as permission boundary (caps maximum access)':
+      'İzin sınırı olarak ekle (azami erişimi sınırlar)',
+    'Expires in minutes (optional, for temporary access)':
+      'Dakika cinsinden süre sonu (isteğe bağlı, geçici erişim için)',
+    Boundary: 'Sınır',
+    Detach: 'Ayır',
+    'Policy simulator': 'Politika simülatörü',
+    'Test whether a user or service account is allowed to perform an action right now.':
+      'Bir kullanıcının veya hizmet hesabının şu anda bir eylemi gerçekleştirip gerçekleştiremeyeceğini test edin.',
+    Principal: 'Asıl',
+    Action: 'Eylem',
+    'Resource type (optional)': 'Kaynak türü (isteğe bağlı)',
+    'Resource ID (optional)': 'Kaynak kimliği (isteğe bağlı)',
+    'Simulate access': 'Erişimi simüle et',
+    'IAM policy created.': 'IAM politikası oluşturuldu.',
+    'IAM policy deleted.': 'IAM politikası silindi.',
+    'IAM policy attached.': 'IAM politikası eklendi.',
+    'IAM policy detached.': 'IAM politikası ayrıldı.',
+    'xxxx-xxxx': 'xxxx-xxxx',
+    '000 000': '000 000',
+    'Clients & IdP': 'İstemciler ve IdP',
+    'Clients &amp; IdP': 'İstemciler ve IdP',
+    'Quick actions': 'Hızlı işlemler',
+    'Find user': 'Kullanıcı bul',
+    'Invite organization': 'Kurum davet et',
+    'Manage services': 'Hizmetleri yönet',
+    'Register or configure services': 'Hizmetleri kaydet veya yapılandır',
+    'Find by organization name, ID, or domain': 'Kurum adı, kimliği veya alan adına göre bul',
+    'Find by name, ID, or domain': 'Ad, kimlik veya alan adına göre bul',
+    'Filter organizations': 'Kurumları filtrele',
+    'No apps yet': 'Henüz uygulama yok',
+    'No organization matches this filter.': 'Bu filtreyle eşleşen kurum yok.',
+    'Jump to section': 'Bölüme atla',
+    'Registered clients': 'Kayıtlı istemciler',
+    'SAML IdP': 'SAML IdP',
+    'Scope policy': 'Kapsam politikası',
+    'Edit service': 'Hizmeti düzenle',
+    'Delete service': 'Hizmeti sil',
+    'How 2earl works': '2earl nasıl çalışır?',
+    'Register a service, or change one, without a deploy.':
+      'Dağıtım yapmadan bir hizmet kaydedin ya da değiştirin.',
+    'Disable a service for everyone at once, and enable it again with what organizations set up.':
+      'Bir hizmeti herkes için aynı anda devre dışı bırakın ve kurumların kurduklarıyla birlikte yeniden etkinleştirin.',
+    'Delete a service nothing depends on.': 'Hiçbir şeyin bağlı olmadığı bir hizmeti silin.',
+    'A service is used by an organization only once you turn it on for that organization, on the organization’s page. Until then the organization doesn’t see it.':
+      'Bir hizmeti bir kurum, ancak siz o kurum için kurumun sayfasında açtıktan sonra kullanır. O zamana kadar kurum hizmeti görmez.',
+    'A permission means nothing until the app’s own code checks it: change permissions and roles together with the app.':
+      'Bir izin, uygulamanın kendi kodu onu denetleyene kadar hiçbir anlam taşımaz: izinleri ve rolleri uygulamayla birlikte değiştirin.',
+    'The catalog of 2earl’s services: each one’s address, scopes, permissions and roles. Nothing about a service is written in login’s code.':
+      '2earl hizmetlerinin kataloğu: her birinin adresi, kapsamları, izinleri ve rolleri. Bir hizmetle ilgili hiçbir şey login’in kodunda yazılı değildir.',
+    'Limits and lifetimes for all of 2earl: sessions, second factor, organizations, machine access, roles.':
+      'Tüm 2earl için sınırlar ve süreler: oturumlar, ikinci faktör, kurumlar, makine erişimi, roller.',
+    'Change a value within its bounds; it counts from the next request.':
+      'Bir değeri sınırları içinde değiştirin; bir sonraki istekten itibaren geçerli olur.',
+    'Put a group back to its defaults.': 'Bir grubu varsayılanlarına döndürün.',
+    'Lowering a limit takes nothing away: what exists stays, and nothing new is added above the limit.':
+      'Bir sınırı düşürmek hiçbir şeyi kaldırmaz: var olan kalır, sınırın üzerinde yeni bir şey eklenmez.',
+    'Every change is in the security log, with the value before and after.':
+      'Her değişiklik, önceki ve sonraki değerle birlikte güvenlik kaydındadır.',
+    'Limits and lifetimes for all of 2earl. A change counts from the next request; no deploy.':
+      'Tüm 2earl için sınırlar ve süreler. Değişiklik bir sonraki istekten itibaren geçerlidir; dağıtım gerekmez.',
+    'Sign-in and sessions': 'Giriş ve oturumlar',
+    'How long people stay signed in, and how sign-in codes by email behave.':
+      'Kişilerin ne kadar süre oturumda kaldığı ve e-postayla gelen giriş kodlarının nasıl davrandığı.',
+    'A session ends after this long without activity':
+      'Bir oturum, bu kadar süre etkinlik olmayınca sona erer',
+    'A session ends this long after sign-in, whatever the activity':
+      'Bir oturum, etkinlik ne olursa olsun girişten bu kadar süre sonra sona erer',
+    'A sign-in code sent by email works for':
+      'E-postayla gönderilen giriş kodunun geçerlilik süresi',
+    'Wrong tries before a sign-in code stops working':
+      'Giriş kodu geçersiz olmadan önceki yanlış deneme sayısı',
+    'The admin area always needs a second factor, and people who set one up are always asked for it; neither can be switched off here.':
+      'Yönetim alanı her zaman ikinci faktör ister ve ikinci faktör kurmuş kişilere her zaman sorulur; ikisi de buradan kapatılamaz.',
+    'Everyone must set up a second factor before using their account':
+      'Herkes hesabını kullanmadan önce ikinci faktör kurmalıdır',
+    'Wrong second-factor tries before the account is locked':
+      'Hesap kilitlenmeden önceki yanlış ikinci faktör denemesi sayısı',
+    'How long that lock lasts': 'Bu kilidin süresi',
+    'Changes in the admin area need a second factor confirmed within':
+      'Yönetim alanındaki değişiklikler için ikinci faktörün şu süre içinde doğrulanmış olması gerekir',
+    'Changes to service accounts from an app need a second factor confirmed within':
+      'Bir uygulamadan hizmet hesaplarında yapılan değişiklikler için ikinci faktörün şu süre içinde doğrulanmış olması gerekir',
+    'Limits for every organization: members, invitations and domains.':
+      'Her kurum için sınırlar: üyeler, davetler ve alan adları.',
+    'Organizations one account may belong to': 'Bir hesabın üye olabileceği kurum sayısı',
+    'Members in one organization': 'Bir kurumdaki üye sayısı',
+    'Invitations an organization may have open at once':
+      'Bir kurumun aynı anda açık tutabileceği davet sayısı',
+    'Invitations an organization may send in a day':
+      'Bir kurumun bir günde gönderebileceği davet sayısı',
+    'An invitation to an organization works for': 'Kuruma davetin geçerlilik süresi',
+    'An invitation to set up a new organization works for':
+      'Yeni kurum kurma davetinin geçerlilik süresi',
+    'Invitations to set up an organization that may be open at once':
+      'Aynı anda açık olabilecek kurum kurma daveti sayısı',
+    'Domains one organization may register': 'Bir kurumun kaydedebileceği alan adı sayısı',
+    'Organizations one account may create by signing up at an app, in a day':
+      'Bir hesabın bir uygulamaya kaydolarak bir günde oluşturabileceği kurum sayısı',
+    'Apps on an organization’s list of allowed apps':
+      'Bir kurumun izin verilen uygulamalar listesindeki uygulama sayısı',
+    'Machine access': 'Makine erişimi',
+    'How many service accounts, credentials, keys and connected apps an organization may have.':
+      'Bir kurumun kaç hizmet hesabı, kimlik bilgisi, anahtar ve bağlı uygulaması olabileceği.',
+    'Service accounts in one organization': 'Bir kurumdaki hizmet hesabı sayısı',
+    'Credentials on one service account': 'Bir hizmet hesabındaki kimlik bilgisi sayısı',
+    'Token-exchange policies on one service account':
+      'Bir hizmet hesabındaki belirteç değişimi politikası sayısı',
+    'Keys for the organization’s own API': 'Kurumun kendi API’si için anahtar sayısı',
+    'Directory sync (SCIM) tokens in one organization':
+      'Bir kurumdaki dizin eşitleme (SCIM) belirteci sayısı',
+    'Apps an organization signs in to with 2earl as SAML provider':
+      'Bir kurumun SAML sağlayıcısı olarak 2earl ile giriş yaptığı uygulama sayısı',
+    'Roles and access': 'Roller ve erişim',
+    'Limits for custom roles, role assignments, policies and temporary access.':
+      'Özel roller, rol atamaları, politikalar ve geçici erişim için sınırlar.',
+    'Custom roles in one organization': 'Bir kurumdaki özel rol sayısı',
+    'Role assignments in one organization': 'Bir kurumdaki rol ataması sayısı',
+    'Policies in one organization': 'Bir kurumdaki politika sayısı',
+    'Longest access someone may ask for': 'Bir kişinin isteyebileceği en uzun erişim',
+    'Longest support access an owner may give 2earl staff':
+      'Bir sahibin 2earl personeline verebileceği en uzun destek erişimi',
+    'Access requests one person may have open at once':
+      'Bir kişinin aynı anda açık tutabileceği erişim isteği sayısı',
+    'Default {0}, from {1} to {2}.': 'Varsayılan {0}, {1} ile {2} arası.',
+    'In minutes. Default {0}, from {1} to {2}.':
+      'Dakika olarak. Varsayılan {0}, {1} ile {2} arası.',
+    'In hours. Default {0}, from {1} to {2}.': 'Saat olarak. Varsayılan {0}, {1} ile {2} arası.',
+    'In days. Default {0}, from {1} to {2}.': 'Gün olarak. Varsayılan {0}, {1} ile {2} arası.',
+    'Back to defaults': 'Varsayılanlara dön',
+    Changed: 'Değiştirildi',
+    'Settings saved.': 'Ayarlar kaydedildi.',
+    'Nothing changed.': 'Hiçbir şey değişmedi.',
+    'Back to the defaults.': 'Varsayılanlara dönüldü.',
+    '“{0}” must be a whole number from {1} to {2}. Nothing was saved.':
+      '“{0}” {1} ile {2} arasında bir tam sayı olmalıdır. Hiçbir şey kaydedilmedi.',
+    'Setting changed': 'Ayar değiştirildi',
+    'The organization uses only the services turned on here. Turn one on once the agreement with the organization is in place: from then it appears in the organization (service accounts, roles), and its people have its roles. Suspended, they have none until you resume it.':
+      'Kurum yalnızca burada açılan hizmetleri kullanır. Kurumla sözleşme yapıldığında bir hizmeti açın: o andan itibaren hizmet kurumda görünür (hizmet hesapları, roller) ve kurumun kişileri hizmetin rollerine sahip olur. Askıdayken siz devam ettirene kadar hiçbirine sahip değildir.',
+    'Every 2earl service is defined here, not in login’s code: its address, scopes, permissions and roles. A service is then turned on for each organization that uses it, on the organization’s page under Organizations. Disabling a service stops it for everyone at once and keeps what organizations set up.':
+      'Her 2earl hizmeti login’in kodunda değil burada tanımlanır: adresi, kapsamları, izinleri ve rolleri. Bir hizmet daha sonra onu kullanan her kurum için, Kurumlar altındaki kurum sayfasında açılır. Bir hizmeti devre dışı bırakmak onu herkes için aynı anda durdurur ve kurumların kurduklarını korur.',
+    'The catalog of 2earl services: resources, consent scopes, permissions and roles.':
+      '2earl hizmetlerinin kataloğu: kaynaklar, onay kapsamları, izinler ve roller.',
+    'No services yet.': 'Henüz hizmet yok.',
+    Enabled: 'Etkin',
+    'Customer app': 'Müşteri uygulaması',
+    'Org events': 'Kurum olayları',
+    'Has a team': 'Ekibi var',
+    'Endpoints: {0}': 'Uç noktalar: {0}',
+    'Organizations it is on for: {0} · Service accounts: {1}':
+      'Açık olduğu kurumlar: {0} · Hizmet hesapları: {1}',
+    'Deletion binding: <0/>': 'Silme bağlaması: <0/>',
+    'Deletion webhook: <0/>': 'Silme webhook’u: <0/>',
+    'Register a new service': 'Yeni hizmet kaydet',
+    'Register service': 'Hizmeti kaydet',
+    'Service ID (lowercase, e.g. billing; never changes)':
+      'Hizmet kimliği (küçük harf, ör. billing; hiç değişmez)',
+    'Display name': 'Görünen ad',
+    'Canonical resource URL (https): the audience of its tokens':
+      'Kanonik kaynak URL’si (https): belirteçlerinin hedef kitlesi',
+    'Scopes (one per line: <0/>)': 'Kapsamlar (her satıra bir tane: <0/>)',
+    'Endpoints (optional JSON): narrower addresses of the service, each with some of its scopes':
+      'Uç noktalar (isteğe bağlı JSON): hizmetin daha dar adresleri, her biri kapsamlarının bir kısmıyla',
+    'First-party clients (optional JSON): scopes only these client IDs may ask for, such as the app’s own sign-in. Organizations can’t give these scopes to service accounts':
+      'Birinci taraf istemciler (isteğe bağlı JSON): yalnızca bu istemci kimliklerinin isteyebileceği kapsamlar, örneğin uygulamanın kendi girişi. Kurumlar bu kapsamları hizmet hesaplarına veremez',
+    'Account deletion and export: Service Binding name (optional; must exist in login’s wrangler.jsonc)':
+      'Hesap silme ve dışa aktarma: Service Binding adı (isteğe bağlı; login’in wrangler.jsonc dosyasında bulunmalıdır)',
+    'Account deletion: webhook URL (optional, https; needs no deploy)':
+      'Hesap silme: webhook URL’si (isteğe bağlı, https; dağıtım gerektirmez)',
+    'The resource checks DPoP proofs': 'Kaynak DPoP kanıtlarını denetler',
+    'Keeps data for organizations: tell it when one is deleted':
+      'Kurumlar için veri tutar: bir kurum silindiğinde ona bildir',
+    'Permissions and roles (optional JSON manifest: permissions, roles, orgDefaults, staffDefaults, teamDefaults, scopeGrants, customers, enrolPermission, enrolOnInvite, selfService, supportRole, exclusive, resourceTypes)':
+      'İzinler ve roller (isteğe bağlı JSON bildirimi: permissions, roles, orgDefaults, staffDefaults, teamDefaults, scopeGrants, customers, enrolPermission, enrolOnInvite, selfService, supportRole, exclusive, resourceTypes)',
+    'Removes <0>{0}</0> (<1/>) from the catalog. Tokens for it stop working.':
+      '<0>{0}</0> (<1/>) hizmetini katalogdan kaldırır. Bu hizmetin belirteçleri çalışmayı bırakır.',
+    billing: 'billing',
+    '2earl Billing': '2earl Billing',
+    BILLING_EVENTS: 'BILLING_EVENTS',
+    'Saved "{0}".': '“{0}” kaydedildi.',
+    'Service enabled.': 'Hizmet etkinleştirildi.',
+    'Service disabled.': 'Hizmet devre dışı bırakıldı.',
+    'Service deleted.': 'Hizmet silindi.',
+    'Organizations still use that service (turned on, a service account or its team). Disable it instead, or turn it off for them first.':
+      'Kurumlar bu hizmeti hâlâ kullanıyor (açık, bir hizmet hesabı veya ekibi var). Bunun yerine devre dışı bırakın ya da önce onlar için kapatın.',
+    'That service is no longer in the catalog.': 'Bu hizmet artık katalogda değil.',
+    'Another service already answers at one of these addresses.':
+      'Bu adreslerden birinde zaten başka bir hizmet yanıt veriyor.',
+    'Sign in again to continue.': 'Devam etmek için yeniden giriş yapın.',
   },
 };

@@ -1,3 +1,4 @@
+import { RES } from './resources';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { pkceChallenge, randomToken } from '../src/crypto';
@@ -28,7 +29,7 @@ let session: string;
 let clientId: string;
 let now: number;
 
-async function accessToken(resource: string = env.MCP_RESOURCE, scope = 'mcp:tools.read') {
+async function accessToken(resource: string = RES.MCP_RESOURCE, scope = 'mcp:tools.read') {
   const verifier = randomToken(48);
   const query = new URLSearchParams({
     response_type: 'code',
@@ -111,7 +112,7 @@ describe('token introspection (RFC 7662)', () => {
   });
 
   it('describes an active token for the server’s own resource, with when and how the person signed in', async () => {
-    const rs = await createResourceServer(env.DB, now, 'Gateway mirror', env.MCP_RESOURCE);
+    const rs = await createResourceServer(env.DB, now, 'Gateway mirror', RES.MCP_RESOURCE);
     const { access_token } = await accessToken();
     const response = await introspect(access_token, `${rs.id}:${rs.secret}`);
     expect(response.status).toBe(200);
@@ -124,7 +125,7 @@ describe('token introspection (RFC 7662)', () => {
       scope: 'mcp:tools.read',
       client_id: clientId,
       sub: user?.id,
-      aud: env.MCP_RESOURCE,
+      aud: RES.MCP_RESOURCE,
       iss: ORIGIN,
       acr: 'urn:2earl:aal1',
       amr: ['fed'],
@@ -134,7 +135,7 @@ describe('token introspection (RFC 7662)', () => {
   });
 
   it('reports a token for another resource, a refresh token or garbage as simply inactive', async () => {
-    const rs = await createResourceServer(env.DB, now, 'Gateway mirror', env.MCP_RESOURCE);
+    const rs = await createResourceServer(env.DB, now, 'Gateway mirror', RES.MCP_RESOURCE);
     const credentials = `${rs.id}:${rs.secret}`;
     const oidc = await accessToken(`${ORIGIN}/userinfo`, 'openid');
     for (const token of [oidc.access_token, oidc.refresh_token, 'not-a-token']) {
@@ -145,7 +146,7 @@ describe('token introspection (RFC 7662)', () => {
   });
 
   it('reports a revoked token as inactive', async () => {
-    const rs = await createResourceServer(env.DB, now, 'Gateway mirror', env.MCP_RESOURCE);
+    const rs = await createResourceServer(env.DB, now, 'Gateway mirror', RES.MCP_RESOURCE);
     const { access_token } = await accessToken();
     const oauth = authorizationServer(env).getOAuthApi(env);
     const user = await env.DB.prepare('SELECT id FROM users').first<{ id: string }>();
@@ -157,7 +158,7 @@ describe('token introspection (RFC 7662)', () => {
   });
 
   it('needs the resource server’s own credentials', async () => {
-    const rs = await createResourceServer(env.DB, now, 'Gateway mirror', env.MCP_RESOURCE);
+    const rs = await createResourceServer(env.DB, now, 'Gateway mirror', RES.MCP_RESOURCE);
     const { access_token } = await accessToken();
     for (const credentials of [null, `${rs.id}:wrong`, `rs_unknown:${rs.secret}`, 'garbage']) {
       const response = await introspect(access_token, credentials);
@@ -183,7 +184,7 @@ describe('step-up (RFC 9470)', () => {
       scope: 'mcp:tools.read',
       code_challenge: await pkceChallenge(randomToken(48)),
       code_challenge_method: 'S256',
-      resource: env.MCP_RESOURCE,
+      resource: RES.MCP_RESOURCE,
       max_age: '300',
     });
     const response = await call(app, `/authorize?${query.toString()}`, {

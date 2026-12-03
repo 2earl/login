@@ -65,14 +65,18 @@ describe('customers', () => {
     expect(await perms('ann', 'emanet', 'org_bank')).toEqual([]);
   });
 
-  it('refuses apps without customers, and lists an app’s customers for it', async () => {
+  it('turns on any service of the catalog, refuses others, and lists an app’s customers for it', async () => {
     await user('x');
     await bareOrg('org_a');
     await bareOrg('org_b');
-    expect(await enrol(env.DB, T0, 'org_a', 'mcp', 'x')).toEqual({
-      ok: false,
-      reason: 'unknown_service',
-    });
+    // Every service is turned on per organization, also one without customers of its own.
+    expect(await enrol(env.DB, T0, 'org_a', 'mcp', 'x')).toEqual({ ok: true });
+    for (const unknown of ['nope', 'login']) {
+      expect(await enrol(env.DB, T0, 'org_a', unknown, 'x')).toEqual({
+        ok: false,
+        reason: 'unknown_service',
+      });
+    }
     await enrol(env.DB, T0, 'org_a', 'kyc', 'x');
     await enrol(env.DB, T0, 'org_b', 'kyc', 'x');
     await env.DB.prepare("UPDATE organizations SET status = 'suspended' WHERE id = 'org_b'").run();

@@ -224,6 +224,7 @@ export async function issueIdToken(
     azp: params.clientId,
   };
   if (params.includeNonce && oidc.nonce) body.nonce = oidc.nonce;
+  if (oidc.sid) body.sid = oidc.sid;
   return new SignJWT(body)
     .setProtectedHeader({ alg: 'ES256', typ: 'JWT', kid: key.kid })
     .setIssuer(env.ISSUER)
@@ -231,6 +232,32 @@ export async function issueIdToken(
     .setAudience(params.clientId)
     .setIssuedAt(params.now)
     .setExpirationTime(params.now + ID_TOKEN_TTL_SECONDS)
+    .sign(key.privateKey);
+}
+
+/** Signs an OIDC Back-Channel Logout 1.0 `logout_token` JWT (typ: logout+jwt). */
+export async function issueLogoutToken(
+  env: Env,
+  params: {
+    now: number;
+    clientId: string;
+    sub: string;
+    sid?: string | null;
+    jti: string;
+  },
+): Promise<string> {
+  const key = await signingKey(env);
+  const body: Record<string, unknown> = {
+    events: { 'http://schemas.openid.net/event/backchannel-logout': {} },
+    ...(params.sid ? { sid: params.sid } : {}),
+  };
+  return new SignJWT(body)
+    .setProtectedHeader({ alg: 'ES256', typ: 'logout+jwt', kid: key.kid })
+    .setIssuer(env.ISSUER)
+    .setSubject(params.sub)
+    .setAudience(params.clientId)
+    .setIssuedAt(params.now)
+    .setJti(params.jti)
     .sign(key.privateKey);
 }
 

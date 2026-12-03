@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { NEVER_ASSIGNABLE } from '../src/authz/login-manifest';
 import { PERMISSION_PATTERN, SYSTEM_ROLE_PATTERN, serviceOf } from '../src/authz/types';
 import { translate } from '../src/i18n';
-import { AUTHZ_SERVICES, authzOf, permissionExists, systemRole } from '../src/services';
+import { authzServices, authzOf, permissionExists, systemRole } from '../src/services';
 
 /** DESIGN §4.32: every service's permissions and roles are consistent and translated. */
 describe('authorization manifests', () => {
-  it('lists login, Emanet and KYC', () => {
-    expect(AUTHZ_SERVICES.map((s) => s.id)).toEqual(['login', 'emanet', 'kyc']);
+  it('lists login, Emanet, KYC and HR', () => {
+    expect(authzServices().map((s) => s.id)).toEqual(['login', 'emanet', 'kyc', 'hr']);
   });
 
-  for (const service of AUTHZ_SERVICES) {
+  for (const service of authzServices()) {
     const { authz } = service;
     describe(service.id, () => {
       it('names every permission <service>:<object>.<action>', () => {
@@ -78,7 +78,7 @@ describe('authorization manifests', () => {
 
   it('keeps the permissions that make owners and staff out of every assignable role', () => {
     for (const permission of NEVER_ASSIGNABLE) expect(permissionExists(permission)).toBe(true);
-    for (const service of AUTHZ_SERVICES) {
+    for (const service of authzServices()) {
       for (const [id, role] of Object.entries(service.authz.roles)) {
         if (!role.permissions.some((p) => NEVER_ASSIGNABLE.has(p))) continue;
         // Only the base roles hold them, and those are privileged.

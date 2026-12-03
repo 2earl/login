@@ -1,7 +1,7 @@
 import { releaseStatements } from './managed';
 import { hmacHex, randomToken } from './crypto';
 import { LOGIN_AUTHZ } from './authz/login-manifest';
-import { SERVICES } from './services';
+import { setting } from './config';
 
 /**
  * Organizations and roles (DESIGN §4.14). A team of 2earl accounts; each member is an owner, an
@@ -21,15 +21,6 @@ export const ROLE_LABEL: Record<OrgRole, string> = {
   member: 'Member',
 };
 
-export const INVITATION_TTL_SECONDS = 7 * 24 * 60 * 60;
-/** Organizations one account can belong to. */
-export const MAX_MEMBERSHIPS = 50;
-/** Members plus open invitations, per organization. */
-export const MAX_SEATS = 1000;
-/** Open invitations per organization. */
-export const MAX_OPEN_INVITATIONS = 100;
-/** Invitation emails one account can send in 24 hours, across organizations. */
-export const MAX_INVITATIONS_PER_DAY = 50;
 export const ORG_NAME_MAX = 60;
 
 export function isOrgRole(value: unknown): value is OrgRole {
@@ -219,6 +210,8 @@ export interface Member {
   email: string | null;
   role: OrgRole;
   joinedAt: number;
+  /** Most recent sign-in across any of this member's sign-in methods, or null. */
+  lastSignInAt?: number | null;
   /** The organization manages the account (DESIGN §4.18). */
   managed: boolean;
   /** Deactivated by the organization. */
@@ -232,6 +225,7 @@ export async function listMembers(db: D1Database, orgId: string): Promise<Member
   const { results } = await db
     .prepare(
       `SELECT m.user_id, u.display_name, u.primary_email, m.role, m.joined_at,
+              (SELECT MAX(last_login_at) FROM identities i WHERE i.user_id = m.user_id) AS last_sign_in_at,
               u.managed_by IS m.org_id AS managed,
               (u.managed_by IS m.org_id AND u.deactivated_at IS NOT NULL) AS deactivated,
               (m.role != 'owner'
@@ -243,13 +237,14 @@ export async function listMembers(db: D1Database, orgId: string): Promise<Member
        ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'auditor' THEN 2 ELSE 3 END, m.joined_at, m.user_id
        LIMIT ?`,
     )
-    .bind(orgId, MAX_SEATS)
+    .bind(orgId, setting('orgs.max_seats'))
     .all<{
       user_id: string;
       display_name: string | null;
       primary_email: string | null;
       role: OrgRole;
       joined_at: number;
+      last_sign_in_at: number | null;
       managed: number;
       deactivated: number;
       role_from_directory: number;
@@ -260,6 +255,7 @@ export async function listMembers(db: D1Database, orgId: string): Promise<Member
     email: r.primary_email,
     role: r.role,
     joinedAt: r.joined_at,
+    lastSignInAt: r.last_sign_in_at,
     managed: r.managed === 1,
     deactivated: r.deactivated === 1,
     roleFromDirectory: r.role_from_directory === 1,
@@ -323,7 +319,7 @@ export async function createOrganization(
          SELECT ?1, ?2, ?3, ?3
          WHERE (SELECT COUNT(*) FROM org_members WHERE user_id = ?4) < ?5`,
       )
-      .bind(id, name, now, userId, MAX_MEMBERSHIPS),
+      .bind(id, name, now, userId, setting('orgs.max_memberships')),
     db
       .prepare(
         `INSERT INTO org_members (org_id, user_id, role, joined_at)
@@ -393,9 +389,9 @@ export async function createInvitation(
       params.role,
       params.invitedBy,
       now,
-      now + INVITATION_TTL_SECONDS,
-      MAX_OPEN_INVITATIONS,
-      MAX_SEATS,
+      now + setting('orgs.invitation_days'),
+      setting('orgs.max_open_invitations'),
+      setting('orgs.max_seats'),
     )
     .run();
   if (result.meta.changes > 0) return { ok: true, token, id };
@@ -506,7 +502,14 @@ export async function acceptInvitation(
            AND EXISTS (SELECT 1 FROM org_invitations WHERE id = ?6 AND expires_at > ?4)
          ON CONFLICT (org_id, user_id) DO NOTHING`,
       )
-      .bind(invitation.orgId, userId, invitation.role, now, MAX_MEMBERSHIPS, invitation.id),
+      .bind(
+        invitation.orgId,
+        userId,
+        invitation.role,
+        now,
+        setting('orgs.max_memberships'),
+        invitation.id,
+      ),
     db
       .prepare(
         `DELETE FROM org_invitations WHERE id = ?1
@@ -570,14 +573,14 @@ export function deleteOrganizationStatements(
   orgId: string,
 ): D1PreparedStatement[] {
   return [
-    ...SERVICES.filter((service) => service.organizationEvents).map((service) =>
-      db
-        .prepare(
-          `INSERT INTO org_deletion_notices (service, org_id, created_at) VALUES (?, ?, ?)
-           ON CONFLICT (service, org_id) DO NOTHING`,
-        )
-        .bind(service.id, orgId, now),
-    ),
+    // Every service that keeps data for organizations, also one that is switched off.
+    db
+      .prepare(
+        `INSERT INTO org_deletion_notices (service, org_id, created_at)
+         SELECT id, ?, ? FROM registered_services WHERE organization_events = 1
+         ON CONFLICT (service, org_id) DO NOTHING`,
+      )
+      .bind(orgId, now),
     // Its managed accounts become their people's own again (DESIGN §4.18).
     ...releaseStatements(db, now, orgId, true),
     // Members and invitations go with it (ON DELETE CASCADE).

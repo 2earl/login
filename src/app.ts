@@ -13,6 +13,10 @@ import { registerOrgRoutes } from './org-routes';
 import { isShellPath, withShell } from './shell';
 import { registerScimRoutes } from './scim-routes';
 import { registerSamlRoutes } from './saml-routes';
+import { registerSamlIdpRoutes } from './saml-idp-routes';
+import { registerRevocation } from './revocation';
+import { registerDynamicClientRegistration } from './registration';
+import { dispatchBackchannelLogout, sessionSid } from './backchannel-logout';
 import { DpopError, dpopOf, verifyDpopProof, withDpop } from './dpop';
 import { pushedRequestUrl, registerParRoute } from './par';
 import { membershipsOf, ownershipPlan } from './orgs';
@@ -22,9 +26,9 @@ import {
   CLIENT_CREDENTIALS,
   clientCredentialsResponse,
   TOKEN_EXCHANGE,
-  tokenExchangeResponse,
   serviceAccountCallback,
 } from './service-accounts';
+import { stsTokenExchangeResponse } from './sts';
 import { clientScopePolicy, refusedScopes } from './authz/client-policy';
 import { hmacHex, pkceChallenge, timingSafeEqual } from './crypto';
 import { GoogleSignInError, buildGoogleAuthUrl, exchangeCode, verifyGoogleIdToken } from './google';
@@ -51,12 +55,13 @@ import {
 } from './i18n';
 import { isOwnerUser, staffCan, staffRoleOf } from './staff';
 import { setupInvitationsFor } from './org-setup';
-import { ACR_AAL2, authorizationServer, type GrantProps } from './oauth';
+import { ACR_AAL2, resolveAuthorizationServer, type GrantProps } from './oauth';
 import { pairwiseSubject, sectorFor } from './oidc';
 import { registerOidcRoutes, withIdToken } from './oidc-routes';
 import { registerIntrospection } from './introspection';
 import { DEVICE_GRANT, deviceTokenResponse, registerDeviceRoutes } from './device';
-import { ALL_SCOPES, scopeLabel, scopesFor, serviceForResource, type Service } from './services';
+import { resolveScopeLabel, resolveServiceForResource } from './service-registry';
+import { catalogLoaded, scopesFor, type Service } from './services';
 import {
   MESSAGES,
   accountDeletedPage,
@@ -117,6 +122,7 @@ import {
   upsertGoogleUser,
   userForGoogle,
 } from './users';
+import { ready } from './runtime';
 
 /** A token response for a DPoP-bound access token says so (RFC 9449 §5). */
 async function asDpopTokenType(response: Response): Promise<Response> {
@@ -274,6 +280,7 @@ async function grantProps(
         sectorFor(request.clientId, request.redirectUri),
       ),
       nonce,
+      sid: sessionSid(session.idHash),
     };
   }
   return props;
@@ -311,6 +318,19 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     // Refusals and failures go to Workers Logs, without paths or queries (DESIGN §9.4).
     // eslint-disable-next-line @typescript-eslint/no-unsafe-argument -- Hono types a '*' middleware's input as any
     logResponse(c, c.res.status, Date.now() - started);
+  });
+
+  // The service catalog (DESIGN §4.38), read again only when a service changed: everything a
+  // request does with services, scopes and resources reads this copy.
+  // So is the configuration (§4.39). If the database can't be asked, the copies this isolate
+  // already has serve the request: a moment of stale catalog beats refusing every sign-in.
+  app.use('*', async (c, next) => {
+    try {
+      await ready(c.env.DB);
+    } catch (error) {
+      if (!catalogLoaded()) throw error;
+    }
+    await next();
   });
 
   // Resolve the session once per request. OAuth protocol endpoints never use it.
@@ -434,10 +454,23 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       await next();
       return;
     }
+    const [staff, orgRows] = await Promise.all([
+      staffRoleOf(c.env, session.user.id),
+      c.env.DB.prepare(
+        `SELECT o.id, o.name, CASE WHEN o.kind = 'internal' THEN o.internal_service ELSE NULL END AS team
+         FROM org_members m JOIN organizations o ON o.id = m.org_id
+         WHERE m.user_id = ?
+         ORDER BY o.name COLLATE NOCASE, o.id
+         LIMIT 20`,
+      )
+        .bind(session.user.id)
+        .all<{ id: string; name: string; team: string | null }>(),
+    ]);
     const viewer = {
       name: session.user.displayName,
       email: session.user.primaryEmail,
-      staff: await staffRoleOf(c.env, session.user.id),
+      staff,
+      orgs: orgRows.results,
     };
     await withShell({ viewer, path: c.req.path }, () => next());
   });
@@ -687,11 +720,19 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     if (!isSameOrigin(c)) return c.json({ error: 'forbidden' }, 403);
     const session = c.get('session');
     if (session) {
+      const now = deps.now();
       await deleteSession(c.env.DB, session.idHash);
-      await audit(c.env.DB, deps.now(), 'logout', {
+      await audit(c.env.DB, now, 'logout', {
         actorUserId: session.user.id,
         ipPrefix: clientIp(c),
       });
+      workerCtx(c).waitUntil(
+        dispatchBackchannelLogout(c.env, deps.fetch, {
+          now,
+          userId: session.user.id,
+          sid: sessionSid(session.idHash),
+        }),
+      );
     }
     clearCookie(c, SESSION_COOKIE);
     return c.redirect('/', 303);
@@ -705,7 +746,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   app.get('/account', async (c) => {
     const session = c.get('session');
     if (!session) return c.redirect('/login?return_to=%2Faccount', 303);
-    const oauth = authorizationServer(c.env).getOAuthApi(c.env);
+    const oauth = (await resolveAuthorizationServer(c.env)).getOAuthApi(c.env);
     const notices: Record<string, string> = {
       disconnected: 'App disconnected.',
       google: 'You can now sign in with Google too.',
@@ -727,7 +768,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
         email: session.user.primaryEmail,
         name: session.user.displayName,
         memberSince: session.user.createdAt,
-        apps: await connectedApps(oauth, session.user.id),
+        apps: await connectedApps(oauth, session.user.id, c.env),
         factors: await listFactors(c.env.DB, session.user.id),
         isOwner: await isOwnerUser(c.env, session.user.id),
         methods: await listIdentities(c.env, session.user.id),
@@ -753,10 +794,10 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   app.get('/account/apps', async (c) => {
     const session = c.get('session');
     if (!session) return c.redirect('/login?return_to=%2Faccount%2Fapps', 303);
-    const oauth = authorizationServer(c.env).getOAuthApi(c.env);
+    const oauth = (await resolveAuthorizationServer(c.env)).getOAuthApi(c.env);
     return c.html(
       appsPage({
-        apps: await connectedApps(oauth, session.user.id),
+        apps: await connectedApps(oauth, session.user.id, c.env),
         notice: c.req.query('disconnected') === '1' ? 'App disconnected.' : null,
       }),
     );
@@ -794,7 +835,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     if (typeof grantId !== 'string' || grantId.length === 0) {
       return c.redirect('/account', 303);
     }
-    const oauth = authorizationServer(c.env).getOAuthApi(c.env);
+    const oauth = (await resolveAuthorizationServer(c.env)).getOAuthApi(c.env);
     // revokeGrant is scoped to this user: another user's grant ID does nothing.
     await oauth.revokeGrant(grantId, session.user.id);
     await audit(c.env.DB, deps.now(), 'grant.revoked', {
@@ -810,7 +851,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     const session = c.get('session');
     if (!session) return c.redirect('/login?return_to=%2Faccount%2Fexport', 303);
     const now = deps.now();
-    const oauth = authorizationServer(c.env).getOAuthApi(c.env);
+    const oauth = (await resolveAuthorizationServer(c.env)).getOAuthApi(c.env);
     const [account, services] = await Promise.all([
       exportAccount(c.env.DB, oauth, session.user.id, session.idHash, now),
       exportFromServices(c.env, session.user.id),
@@ -834,7 +875,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     if (!session) return c.redirect('/login?return_to=%2Faccount%2Fdelete', 303);
     const manager = session.user.managedBy ? await managerOf(c.env.DB, session.user.id) : null;
     if (manager) return c.html(messagePage(managedDeletion(manager.name), 'Not deleted'), 403);
-    const oauth = authorizationServer(c.env).getOAuthApi(c.env);
+    const oauth = (await resolveAuthorizationServer(c.env)).getOAuthApi(c.env);
     const { items } = await oauth.listUserGrants(session.user.id, { limit: 1000 });
     const invited = await c.env.DB.prepare(
       `SELECT 1 AS ok FROM allowlist a JOIN identities i
@@ -847,7 +888,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     return c.html(
       deleteAccountPage({
         email: session.user.primaryEmail,
-        appCount: items.length,
+        appCount: items.filter((g) => !(g.metadata as { sts?: boolean } | undefined)?.sts).length,
         invited: Boolean(invited),
         confirmWith: {
           google: identities.some((i) => i.provider === 'google'),
@@ -926,12 +967,13 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   registerAdminRoutes(app, deps);
   registerOrgRoutes(app, deps);
   registerScimRoutes(app, deps);
+  registerSamlIdpRoutes(app, deps);
   registerSamlRoutes(app, deps);
 
   // ---- OAuth authorization server (DESIGN §4.1, §4.3) ------------------------------------
 
   app.get('/authorize', async (c) => {
-    const oauth = authorizationServer(c.env).getOAuthApi(c.env);
+    const oauth = (await resolveAuthorizationServer(c.env)).getOAuthApi(c.env);
     // A pushed request (RFC 9126, DESIGN §4.15): the parameters come from what the client pushed,
     // never from the browser's URL. Redirects to sign in keep the short URL with `request_uri`.
     const original = new URL(c.req.url);
@@ -994,7 +1036,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       );
     }
     // Each service has its own permissions (src/services.ts): only that service's scopes count.
-    const service = serviceForResource(c.env, request.resource);
+    const service = await resolveServiceForResource(c.env, request.resource);
     if (!service || request.resource === undefined) {
       return c.redirect(
         authorizationErrorRedirect(request, 'invalid_target', 'Unknown resource'),
@@ -1118,7 +1160,29 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     // first; the app checks `aal2At` in the grant's props, so this step is for the user, not the
     // only check.
     const acr = (query.get('acr_values') ?? '').split(' ');
-    if (acr.includes(ACR_AAL2) && !isStepUpFresh(session, deps.now())) {
+    const claimsParam = query.get('claims');
+    let claimsRequireAal2 = false;
+    if (claimsParam) {
+      type ClaimsShape = { id_token?: { acr?: { value?: unknown; values?: unknown } } };
+      let parsedClaims: ClaimsShape;
+      try {
+        parsedClaims = JSON.parse(claimsParam) as ClaimsShape;
+      } catch {
+        return c.redirect(
+          authorizationErrorRedirect(request, 'invalid_request', 'claims must be valid JSON'),
+          302,
+        );
+      }
+      const acrClaim = parsedClaims.id_token?.acr;
+      const acrValues = [
+        ...(typeof acrClaim?.value === 'string' ? [acrClaim.value] : []),
+        ...(Array.isArray(acrClaim?.values)
+          ? acrClaim.values.filter((v: unknown): v is string => typeof v === 'string')
+          : []),
+      ];
+      if (acrValues.includes(ACR_AAL2)) claimsRequireAal2 = true;
+    }
+    if ((acr.includes(ACR_AAL2) || claimsRequireAal2) && !isStepUpFresh(session, deps.now())) {
       if (prompt.has('none')) {
         return c.redirect(oidcErrorRedirect(request, 'interaction_required'), 302);
       }
@@ -1196,10 +1260,12 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       redirectHost: details.redirectHost,
       redirectIsLoopback: details.redirectIsLoopback,
       resource: resourceLabel(service, request.resource),
-      scopes: scopesFor(service, details.scope).map((scope) => ({
-        scope,
-        label: scopeLabel(scope),
-      })),
+      scopes: await Promise.all(
+        scopesFor(service, details.scope).map(async (scope) => ({
+          scope,
+          label: await resolveScopeLabel(c.env, scope),
+        })),
+      ),
       unavailable: details.scope.filter((s) => !Object.hasOwn(service.scopes, s)),
     });
 
@@ -1216,7 +1282,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     const session = c.get('session');
     if (!session) return c.html(messagePage(MESSAGES.consentExpired, 'Approval stopped'), 401);
 
-    const oauth = authorizationServer(c.env).getOAuthApi(c.env);
+    const oauth = (await resolveAuthorizationServer(c.env)).getOAuthApi(c.env);
     const form = await c.req.raw.clone().formData();
     const handle = form.get('handle');
     if (typeof handle !== 'string') {
@@ -1233,10 +1299,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     }
     const scope = form
       .getAll('scope')
-      .filter(
-        (s): s is string =>
-          typeof s === 'string' && Object.hasOwn(ALL_SCOPES, s) && offered.includes(s),
-      );
+      .filter((s): s is string => typeof s === 'string' && offered.includes(s));
     // Signing in is what an OpenID Connect app asked for: `openid` can't be left out, only the
     // name and address can.
     if (offered.includes('openid') && scope.length > 0 && !scope.includes('openid')) {
@@ -1288,7 +1351,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
         ...(remember ? { remember } : {}),
       });
       // The resource comes from server-side storage; a scope of another service never passes.
-      const approvedService = serviceForResource(c.env, approved.request.resource);
+      const approvedService = await resolveServiceForResource(c.env, approved.request.resource);
       const approvedScope = approvedService
         ? scopesFor(approvedService, approved.request.scope)
         : [];
@@ -1297,7 +1360,11 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       }
       // A notice by email the first time an app is allowed, not on every later sign-in with it.
       const earlier = await oauth.listUserGrants(session.user.id, { limit: 1000 });
-      const firstTime = !earlier.items.some((g) => g.clientId === approved.request.clientId);
+      const firstTime = !earlier.items.some(
+        (g) =>
+          !(g.metadata as { sts?: boolean } | undefined)?.sts &&
+          g.clientId === approved.request.clientId,
+      );
       const { redirectTo } = await oauth.completeAuthorization({
         request: approved.request, // from server-side storage, not from the form
         userId: session.user.id,
@@ -1383,26 +1450,32 @@ export function createApp(deps: Deps): Hono<AppEnv> {
         ? await deviceTokenResponse(c, now, form, exchangeEnv)
         : grantType === CLIENT_CREDENTIALS && form
           ? await clientCredentialsResponse(c, now, form, exchangeEnv)
-          : // Workload identity federation for service accounts (§4.33, RFC 8693).
+          : // Security Token Service (RFC 8693): federation, downscoping & on-behalf-of delegation.
             grantType === TOKEN_EXCHANGE && form
-            ? await tokenExchangeResponse(c, now, form, exchangeEnv)
+            ? await stsTokenExchangeResponse(c, now, form, exchangeEnv)
             : await withIdToken(
                 c.env,
                 now,
                 typeof grantType === 'string' ? grantType : null,
                 // OpenID Connect: an ID token beside the access token when the grant includes `openid`.
-                await authorizationServer(c.env).fetch(c.req.raw, exchangeEnv, workerCtx(c)),
+                await (
+                  await resolveAuthorizationServer(c.env)
+                ).fetch(c.req.raw, exchangeEnv, workerCtx(c)),
               );
     return dpopOf(exchangeEnv)?.accessTokenBound ? asDpopTokenType(response) : response;
   });
   registerIntrospection(app, deps);
+  registerRevocation(app, deps);
+  registerDynamicClientRegistration(app, deps);
   registerAuthzen(app, deps);
   registerParRoute(app, deps);
   registerDeviceRoutes(app, deps);
-  app.all('/oauth/*', (c) => authorizationServer(c.env).fetch(c.req.raw, c.env, workerCtx(c)));
+  app.all('/oauth/*', async (c) =>
+    (await resolveAuthorizationServer(c.env)).fetch(c.req.raw, c.env, workerCtx(c)),
+  );
   registerOidcRoutes(app, deps);
-  app.get('/.well-known/*', (c) =>
-    authorizationServer(c.env).fetch(c.req.raw, c.env, workerCtx(c)),
+  app.get('/.well-known/*', async (c) =>
+    (await resolveAuthorizationServer(c.env)).fetch(c.req.raw, c.env, workerCtx(c)),
   );
 
   app.notFound((c) =>

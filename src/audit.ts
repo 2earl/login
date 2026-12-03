@@ -61,6 +61,10 @@ export type AuditEvent =
   | 'admin.org_app_resumed'
   | 'admin.org_app_removed'
   | 'admin.team_created'
+  | 'admin.service_registered'
+  | 'admin.service_updated'
+  | 'admin.service_deleted'
+  | 'admin.setting_changed'
   | 'admin.user_signed_out'
   | 'admin.staff_granted'
   | 'admin.staff_revoked'
@@ -144,7 +148,20 @@ export type AuditEvent =
   | 'admin.support_access_used'
   | 'admin.authzen_changed'
   | 'authz.review_started'
-  | 'authz.review_finished';
+  | 'authz.review_finished'
+  | 'sts.token_exchanged'
+  | 'sts.policy_created'
+  | 'sts.policy_deleted'
+  | 'oauth.token_revoked'
+  | 'oauth.client_registered'
+  | 'oidc.backchannel_logout_sent'
+  | 'saml_idp.app_created'
+  | 'saml_idp.app_deleted'
+  | 'saml_idp.sso_issued'
+  | 'iam.policy_created'
+  | 'iam.policy_deleted'
+  | 'iam.policy_attached'
+  | 'iam.policy_detached';
 
 export async function audit(
   db: D1Database,

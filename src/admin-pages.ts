@@ -3,9 +3,11 @@ import type { PendingNotices } from './deletion-notices';
 import type { ResourceServer } from './introspection';
 import type { SetupInvitation } from './org-setup';
 import { escapeHtml, formatDate, page } from './pages';
-import { authzOf } from './services';
+import { authzOf, type Service } from './services';
+import type { RegisteredServiceRecord } from './service-registry';
 import { icon, type IconName } from './icons';
-import { CUSTOMER_SERVICES, TEAM_SERVICES, serviceName, type Team } from './customers';
+import { serviceName, type Team } from './customers';
+import { GROUPS, ITEMS, type GroupId, type SettingKey, type Unit } from './config';
 import { STAFF_LABEL, staffCan, type StaffMember, type StaffRole } from './staff';
 
 /**
@@ -13,7 +15,17 @@ import { STAFF_LABEL, staffCan, type StaffMember, type StaffRole } from './staff
  * shows only what the viewer's role may do (`staffCan`). Every value is escaped.
  */
 
-export type AdminTab = 'users' | 'invitations' | 'signin' | 'orgs' | 'apps' | 'log' | 'team';
+export type AdminTab =
+  | 'overview'
+  | 'users'
+  | 'invitations'
+  | 'signin'
+  | 'orgs'
+  | 'apps'
+  | 'services'
+  | 'settings'
+  | 'log'
+  | 'team';
 
 /** Who is looking, and the flash message. */
 export interface AdminView {
@@ -162,12 +174,31 @@ export function adminOverviewPage(params: AdminView & AdminOverview): string {
         '</li>',
     )
     .join('');
+  const quickActions: string[] = [
+    '<a class="button secondary small" href="/admin/users">Find user</a>',
+  ];
+  if (staffCan.createOrgs(role)) {
+    quickActions.push(
+      '<a class="button secondary small" href="/admin/orgs">Invite organization</a>',
+    );
+  }
+  if (staffCan.manageStaff(role)) {
+    quickActions.push(
+      '<a class="button secondary small" href="/admin/services">Manage services</a>',
+    );
+  }
+  if (staffCan.manageApps(role)) {
+    quickActions.push('<a class="button secondary small" href="/admin/apps">Clients &amp; IdP</a>');
+  }
+  quickActions.push('<a class="button secondary small" href="/admin/log">Security log</a>');
+
   return adminPage(
-    'users',
+    'overview',
     'Overview',
     (todo.length
       ? `<section class="callout" aria-labelledby="todo-heading"><h2 id="todo-heading">Needs attention</h2><ul>${todo.join('')}</ul></section>`
       : '<p class="message message-good" role="status">Nothing needs attention.</p>') +
+      `<div class="quick-actions" aria-label="Quick actions">${quickActions.join('')}</div>` +
       '<div class="stats">' +
       tile(
         'Accounts',
@@ -185,12 +216,16 @@ export function adminOverviewPage(params: AdminView & AdminOverview): string {
       '</div>' +
       '<section class="section" aria-labelledby="apps-heading">' +
       '<h2 id="apps-heading">2earl’s apps</h2>' +
-      `<ul class="admin-list">${apps}</ul></section>` +
+      `<ul class="admin-list">${apps}</ul>` +
+      (staffCan.manageStaff(role)
+        ? '<p><a href="/admin/services">Register or configure services</a></p>'
+        : '') +
+      '</section>' +
       '<section class="section" aria-labelledby="settings-heading">' +
       '<h2 id="settings-heading">Settings</h2>' +
       '<ul class="admin-list">' +
       `<li class="admin-row"><div class="app-main"><p class="app-name">Sign-up${params.signup === 'open' ? chip('Anyone', 'good') : chip('By invitation', 'wait')}</p></div>${staffCan.manageSignUp(role) ? '<div class="row-actions"><a class="button secondary small" href="/admin/invitations">Change</a></div>' : ''}</li>` +
-      `<li class="admin-row"><div class="app-main"><p class="app-name">First-party permissions${params.scopePolicy === 'enforce' ? chip('Enforced', 'good') : chip('Reporting', 'wait')}</p></div>${staffCan.manageApps(role) ? '<div class="row-actions"><a class="button secondary small" href="/admin/apps">Change</a></div>' : ''}</li>` +
+      `<li class="admin-row"><div class="app-main"><p class="app-name">First-party permissions${params.scopePolicy === 'enforce' ? chip('Enforced', 'good') : chip('Reporting', 'wait')}</p></div>${staffCan.manageApps(role) ? '<div class="row-actions"><a class="button secondary small" href="/admin/apps#scope-policy-heading">Change</a></div>' : ''}</li>` +
       '</ul></section>' +
       '<section class="section" aria-labelledby="recent-heading">' +
       '<h2 id="recent-heading">Latest in the security log</h2>' +
@@ -789,23 +824,29 @@ function setupRow(inv: SetupInvitation, viewer: StaffRole, now: number): string 
 }
 
 /** Each app's own team (DESIGN §4.35). Only the 2earl owner makes one. */
-function teamsSection(list: Team[], viewer: StaffRole): string {
-  const rows = TEAM_SERVICES.map((service) => {
-    const team = list.find((t) => t.service === service.id);
-    return (
-      '<li class="admin-row"><div class="app-main">' +
-      (team
-        ? `<p class="app-name"><a href="/admin/orgs/${escapeHtml(team.orgId)}">${escapeHtml(team.name)}</a></p>` +
-          facts([`${String(team.members)} ${team.members === 1 ? 'member' : 'members'}`])
-        : `<p class="app-name">${escapeHtml(service.name)}${chip('No team')}</p>` +
-          '<p class="app-sub">Its staff are 2earl staff with roles given on Staff.</p>') +
-      '</div>' +
-      (!team && staffCan.manageStaff(viewer)
-        ? `<div class="row-actions">${actionForm('/admin/orgs', { action: 'team_create', service: service.id }, 'Make the team')}</div>`
-        : '') +
-      '</li>'
-    );
-  }).join('');
+function teamsSection(
+  list: Team[],
+  viewer: StaffRole,
+  teamServices: readonly Pick<Service, 'id' | 'name'>[] = [],
+): string {
+  const rows = teamServices
+    .map((service) => {
+      const team = list.find((t) => t.service === service.id);
+      return (
+        '<li class="admin-row"><div class="app-main">' +
+        (team
+          ? `<p class="app-name"><a href="/admin/orgs/${escapeHtml(team.orgId)}">${escapeHtml(team.name)}</a></p>` +
+            facts([`${String(team.members)} ${team.members === 1 ? 'member' : 'members'}`])
+          : `<p class="app-name">${escapeHtml(service.name)}${chip('No team')}</p>` +
+            '<p class="app-sub">Its staff are 2earl staff with roles given on Staff.</p>') +
+        '</div>' +
+        (!team && staffCan.manageStaff(viewer)
+          ? `<div class="row-actions">${actionForm('/admin/orgs', { action: 'team_create', service: service.id }, 'Make the team')}</div>`
+          : '') +
+        '</li>'
+      );
+    })
+    .join('');
   return (
     '<section class="section" aria-labelledby="teams-heading"><h2 id="teams-heading">App teams</h2>' +
     '<p class="section-text">Each app can have one team: an organization whose members are the app’s staff. Its owners invite people and give them the app’s roles there, without making them 2earl staff.</p>' +
@@ -816,13 +857,45 @@ function teamsSection(list: Team[], viewer: StaffRole): string {
 export function adminOrgsPage(
   params: AdminView & {
     orgs: AdminOrg[];
+    counts?: { all: number; active: number; suspended: number; unused: number };
+    query?: string;
+    filter?: 'all' | 'active' | 'suspended' | 'unused';
     teams?: Team[];
+    teamServices?: readonly Pick<Service, 'id' | 'name'>[];
     setup: SetupInvitation[];
     now: number;
     form?: { email: string; name: string };
   },
 ): string {
   const canCreate = staffCan.createOrgs(params.role);
+  const query = params.query ?? '';
+  const filter = params.filter ?? 'all';
+  const counts = params.counts ?? {
+    all: params.orgs.length,
+    active: params.orgs.filter((o) => o.status === 'active').length,
+    suspended: params.orgs.filter((o) => o.status === 'suspended').length,
+    unused: params.orgs.filter((o) => o.apps.length === 0).length,
+  };
+  const filterHref = (nextFilter: string) => {
+    const qs = new URLSearchParams();
+    if (nextFilter !== 'all') qs.set('filter', nextFilter);
+    if (query) qs.set('q', query);
+    const s = qs.toString();
+    return `/admin/orgs${s ? `?${s}` : ''}`;
+  };
+  const filterPills = (
+    [
+      ['all', 'All', counts.all],
+      ['active', 'Active', counts.active],
+      ['suspended', 'Suspended', counts.suspended],
+      ['unused', 'No apps yet', counts.unused],
+    ] as const
+  )
+    .map(
+      ([key, label, count]) =>
+        `<a class="filter" href="${filterHref(key)}"${filter === key ? ' aria-current="true"' : ''}>${escapeHtml(label)} <span class="count">${String(count)}</span></a>`,
+    )
+    .join('');
   const waiting = params.setup.filter((i) => i.usedAt === null && i.expiresAt > params.now);
   const invite = canCreate
     ? `<details class="panel"${params.form || params.error ? ' open' : ''}>` +
@@ -844,9 +917,21 @@ export function adminOrgsPage(
     invite +
       '<section class="section section-first" aria-labelledby="orgs-heading">' +
       `<h2 id="orgs-heading">Customers <span class="count">${String(params.orgs.length)}</span></h2>` +
+      '<form method="get" action="/admin/orgs" class="search-bar" role="search">' +
+      (filter !== 'all'
+        ? `<input type="hidden" name="filter" value="${escapeHtml(filter)}">`
+        : '') +
+      '<label class="field"><span class="visually-hidden">Find by organization name, ID, or domain</span>' +
+      `<input name="q" type="search" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Find by name, ID, or domain" value="${escapeHtml(query)}"></label>` +
+      '<button class="button secondary" type="submit">Find</button>' +
+      (query || filter !== 'all'
+        ? '<a class="button secondary" href="/admin/orgs">Reset</a>'
+        : '') +
+      '</form>' +
+      `<nav class="filters" aria-label="Filter organizations">${filterPills}</nav>` +
       (params.orgs.length > 0
         ? `<ul class="admin-list">${params.orgs.map((o) => orgRow(o, params.role)).join('')}</ul>`
-        : '<p class="empty">No organizations yet. Invite the first one above.</p>') +
+        : `<p class="empty">${query || filter !== 'all' ? 'No organization matches this filter.' : 'No organizations yet. Invite the first one above.'}</p>`) +
       '</section>' +
       '<section class="section" aria-labelledby="setup-heading">' +
       `<h2 id="setup-heading">Setup invitations <span class="count">${String(waiting.length)} waiting</span></h2>` +
@@ -857,7 +942,7 @@ export function adminOrgsPage(
         ? `<ul class="admin-list">${params.setup.map((i) => setupRow(i, params.role, params.now)).join('')}</ul>`
         : '<p class="empty">No invitations yet.</p>') +
       '</section>' +
-      teamsSection(params.teams ?? [], params.role),
+      teamsSection(params.teams ?? [], params.role, params.teamServices),
     params,
     {
       lead: 'Every company or institution that uses 2earl’s apps is one organization. Suspending one freezes it: members can only leave, and the apps stop seeing it.',
@@ -906,6 +991,7 @@ function appsSection(
   org: AdminOrg,
   viewer: StaffRole,
   enrolments: AdminOrgDetail['enrolments'] = [],
+  customerServices: readonly Pick<Service, 'id' | 'name'>[] = [],
 ): string {
   if (org.team) {
     return (
@@ -915,51 +1001,58 @@ function appsSection(
   }
   const can = staffCan.manageOrgs(viewer);
   const base = `/admin/orgs/${escapeHtml(org.id)}/apps`;
-  const rows = CUSTOMER_SERVICES.map((service) => {
-    const enrolment = org.apps.find((a) => a.service === service.id);
-    const status = enrolment
-      ? enrolment.status === 'active'
-        ? chip('In use', 'good')
-        : chip('Suspended', 'alert')
-      : chip('Not used');
-    const actions = !can
-      ? ''
-      : !enrolment
-        ? actionForm(base, { action: 'enrol', service: service.id }, `Turn on ${service.name}`)
-        : (enrolment.status === 'active'
-            ? actionForm(base, { action: 'suspend', service: service.id }, 'Suspend')
-            : actionForm(base, { action: 'resume', service: service.id }, 'Resume')) +
-          '<details class="confirm-delete"><summary>Turn off…</summary>' +
-          `<form method="post" action="${base}">` +
-          '<input type="hidden" name="action" value="remove">' +
-          `<input type="hidden" name="service" value="${escapeHtml(service.id)}">` +
-          `<label class="confirm"><input type="checkbox" name="confirm" value="on" required><span>${escapeHtml(org.name)} stops using ${escapeHtml(service.name)}: its people lose every permission there at once. Their roles stay, and count again if you turn it back on.</span></label>` +
-          '<button class="button danger small" type="submit">Turn off</button></form></details>';
-    const how = enrolments.find((e) => e.service === service.id);
-    const by = how ? enrolVia(how.via) : null;
-    return (
-      '<li class="admin-row"><div class="app-main">' +
-      `<p class="app-name">${escapeHtml(service.name)}${status}</p>` +
-      (enrolment && how
-        ? facts([
-            `Turned on ${formatDate(how.at)}`,
-            by ? escapeHtml(by) : how.by ? `By ${escapeHtml(how.by)}` : null,
-          ])
-        : '') +
-      '</div>' +
-      (actions ? `<div class="row-actions">${actions}</div>` : '') +
-      '</li>'
-    );
-  }).join('');
+  const rows = customerServices
+    .map((service) => {
+      const enrolment = org.apps.find((a) => a.service === service.id);
+      const status = enrolment
+        ? enrolment.status === 'active'
+          ? chip('In use', 'good')
+          : chip('Suspended', 'alert')
+        : chip('Not used');
+      const actions = !can
+        ? ''
+        : !enrolment
+          ? actionForm(base, { action: 'enrol', service: service.id }, `Turn on ${service.name}`)
+          : (enrolment.status === 'active'
+              ? actionForm(base, { action: 'suspend', service: service.id }, 'Suspend')
+              : actionForm(base, { action: 'resume', service: service.id }, 'Resume')) +
+            '<details class="confirm-delete"><summary>Turn off…</summary>' +
+            `<form method="post" action="${base}">` +
+            '<input type="hidden" name="action" value="remove">' +
+            `<input type="hidden" name="service" value="${escapeHtml(service.id)}">` +
+            `<label class="confirm"><input type="checkbox" name="confirm" value="on" required><span>${escapeHtml(org.name)} stops using ${escapeHtml(service.name)}: its people lose every permission there at once. Their roles stay, and count again if you turn it back on.</span></label>` +
+            '<button class="button danger small" type="submit">Turn off</button></form></details>';
+      const how = enrolments.find((e) => e.service === service.id);
+      const by = how ? enrolVia(how.via) : null;
+      return (
+        '<li class="admin-row"><div class="app-main">' +
+        `<p class="app-name">${escapeHtml(service.name)}${status}</p>` +
+        (enrolment && how
+          ? facts([
+              `Turned on ${formatDate(how.at)}`,
+              by ? escapeHtml(by) : how.by ? `By ${escapeHtml(how.by)}` : null,
+            ])
+          : '') +
+        '</div>' +
+        (actions ? `<div class="row-actions">${actions}</div>` : '') +
+        '</li>'
+      );
+    })
+    .join('');
   return (
-    '<section class="section" aria-labelledby="apps-heading"><h2 id="apps-heading">Apps</h2>' +
-    '<p class="section-text">Turn an app on once the agreement with the organization is in place. While it’s on, the organization’s people have the app’s roles; suspended, they have none until you resume it.</p>' +
+    '<section class="section" aria-labelledby="apps-heading"><h2 id="apps-heading">Services</h2>' +
+    '<p class="section-text">The organization uses only the services turned on here. Turn one on once the agreement with the organization is in place: from then it appears in the organization (service accounts, roles), and its people have its roles. Suspended, they have none until you resume it.</p>' +
     `<ul class="admin-list">${rows}</ul></section>`
   );
 }
 
 /** One organization, for helping it (§4.29). Opening it is in the organization's own activity. */
-export function adminOrgPage(params: AdminView & { detail: AdminOrgDetail }): string {
+export function adminOrgPage(
+  params: AdminView & {
+    detail: AdminOrgDetail;
+    customerServices?: readonly Pick<Service, 'id' | 'name'>[];
+  },
+): string {
   const d = params.detail;
   const members = d.members
     .map(
@@ -998,7 +1091,7 @@ export function adminOrgPage(params: AdminView & { detail: AdminOrgDetail }): st
       (manage ? `<div class="action-row">${orgManageForms(d.org)}</div>` : '') +
       '</div>' +
       '<p class="note">Opening this page shows in the organization’s activity as 2earl staff (not who).</p>' +
-      appsSection(d.org, params.role, d.enrolments) +
+      appsSection(d.org, params.role, d.enrolments, params.customerServices) +
       '<section class="section" aria-labelledby="members-heading">' +
       `<h2 id="members-heading">Members <span class="count">${String(d.members.length)}</span></h2>` +
       (members ? `<ul class="admin-list">${members}</ul>` : '<p class="empty">No members.</p>') +
@@ -1057,13 +1150,16 @@ export interface PlatformRoleView {
   }[];
   /** Staff who can be given one: the owner and everyone on staff. */
   people: { id: string; label: string }[];
+  permissionLabels?: Record<string, string>;
 }
 
 /** Platform roles in 2earl's apps for staff (DESIGN §4.32, phase 13b). */
 function platformRolesSection(view: PlatformRoleView | undefined): string {
   if (!view || view.roles.length === 0) return '';
   const permissionLabel = (permission: string) =>
-    authzOf(permission.slice(0, permission.indexOf(':')))?.permissions[permission] ?? permission;
+    view.permissionLabels?.[permission] ??
+    authzOf(permission.slice(0, permission.indexOf(':')))?.permissions[permission] ??
+    permission;
   const held = view.held.length
     ? `<ul class="admin-list">${view.held
         .map(
@@ -1245,6 +1341,13 @@ export function adminAppsPage(
   params: AdminView & {
     trusted: AdminTrustedApp[];
     registered: AdminRegisteredApp[];
+    samlIdpApps?: {
+      id: string;
+      name: string;
+      entityId: string;
+      acsUrl: string;
+      enabled: boolean;
+    }[];
     resourceServers?: ResourceServer[];
     /** Resources a resource server can be created for. */
     resources?: { resource: string; label: string }[];
@@ -1278,7 +1381,14 @@ export function adminAppsPage(
               `<div class="app-main"><p class="app-name">${escapeHtml(rs.name)}</p>` +
               `<p class="app-meta">ID <code>${escapeHtml(rs.id)}</code> · for <code>${escapeHtml(rs.resource)}</code></p>` +
               `<p class="app-meta">Created ${formatDate(rs.createdAt)} · ${rs.lastUsedAt ? `last used ${formatDate(rs.lastUsedAt)}` : 'never used'}</p></div>` +
-              `<div class="row-actions">${actionForm('/admin/apps', { action: 'rs_delete', id: rs.id }, 'Revoke', 'danger')}</div>` +
+              '<div class="row-actions">' +
+              '<details class="confirm-delete"><summary>Revoke…</summary>' +
+              '<form method="post" action="/admin/apps" class="stack-form">' +
+              '<input type="hidden" name="action" value="rs_delete">' +
+              `<input type="hidden" name="id" value="${escapeHtml(rs.id)}">` +
+              `<p class="section-text">${escapeHtml(rs.name)} stops being able to introspect tokens or call the authorization API at once. This can’t be undone.</p>` +
+              '<button class="button danger small" type="submit">Revoke credentials</button></form></details>' +
+              '</div>' +
               '</li>',
           )
           .join('')}</ul>`) +
@@ -1325,20 +1435,30 @@ export function adminAppsPage(
               `<p class="app-meta">Client ID <code>${escapeHtml(app.clientId)}</code></p>` +
               `<p class="app-meta">${app.redirectUris.map((u) => escapeHtml(u)).join('<br>')}</p></div>` +
               '<div class="row-actions">' +
-              actionForm(
-                '/admin/apps',
-                { action: 'unregister', client_id: app.clientId },
-                'Delete',
-                'danger',
-              ) +
+              '<details class="confirm-delete"><summary>Delete…</summary>' +
+              '<form method="post" action="/admin/apps" class="stack-form">' +
+              '<input type="hidden" name="action" value="unregister">' +
+              `<input type="hidden" name="client_id" value="${escapeHtml(app.clientId)}">` +
+              `<p class="section-text">Removes ${escapeHtml(app.name ?? 'this app')} so it can no longer sign people in. This can’t be undone.</p>` +
+              '<button class="button danger small" type="submit">Delete app</button></form></details>' +
               '</div></li>',
           )
           .join('')}</ul>`;
 
+  const jumpNav =
+    '<nav class="filters" aria-label="Jump to section">' +
+    `<a class="filter" href="#verified-heading">Verified apps <span class="count">${String(params.trusted.length)}</span></a>` +
+    `<a class="filter" href="#registered-heading">Registered clients <span class="count">${String(params.registered.length)}</span></a>` +
+    `<a class="filter" href="#saml-idp-heading">SAML IdP <span class="count">${String((params.samlIdpApps ?? []).length)}</span></a>` +
+    `<a class="filter" href="#resource-servers-heading">Resource servers <span class="count">${String(servers.length)}</span></a>` +
+    '<a class="filter" href="#scope-policy-heading">Scope policy</a>' +
+    '</nav>';
+
   return adminPage(
     'apps',
-    'Apps',
-    '<section class="section" aria-labelledby="verified-heading">' +
+    'Clients & IdP',
+    jumpNav +
+      '<section class="section" aria-labelledby="verified-heading">' +
       '<h2 id="verified-heading">Verified apps</h2>' +
       '<p class="section-text">The consent page shows these as verified instead of “This app named itself”. Verify only apps whose publisher you have checked.</p>' +
       trusted +
@@ -1362,7 +1482,47 @@ export function adminAppsPage(
       '<input name="name" type="text" required maxlength="100" autocomplete="off"></label>' +
       '<label class="field"><span>Redirect URIs, one per line (https, or http on localhost)</span>' +
       '<textarea name="redirect_uris" rows="3" required spellcheck="false"></textarea></label>' +
+      '<label class="field"><span>Back-channel logout URI (optional, https or http://localhost)</span>' +
+      '<input name="backchannel_logout_uri" type="url" autocomplete="off" spellcheck="false" placeholder="https://app.example/oidc/backchannel-logout"></label>' +
       '<div class="action-row"><button class="button primary" type="submit">Register app</button></div></form></div></details>' +
+      '</section>' +
+      '<section class="section" aria-labelledby="saml-idp-heading">' +
+      '<h2 id="saml-idp-heading">SAML 2.0 Service Providers</h2>' +
+      '<p class="section-text">Third-party SAML 2.0 apps that sign in through 2earl as their Identity Provider. IdP metadata is published at <a href="/saml/idp/metadata"><code>/saml/idp/metadata</code></a>.</p>' +
+      ((params.samlIdpApps ?? []).length === 0
+        ? '<p class="empty">No SAML service providers.</p>'
+        : `<ul class="admin-list">${(params.samlIdpApps ?? [])
+            .map(
+              (sp) =>
+                '<li class="admin-row">' +
+                `<div class="app-main"><p class="app-name">${escapeHtml(sp.name)}${sp.enabled ? '' : ` ${chip('Disabled', 'muted')}`}</p>` +
+                `<p class="app-meta">Entity ID <code>${escapeHtml(sp.entityId)}</code></p>` +
+                `<p class="app-meta">ACS <code>${escapeHtml(sp.acsUrl)}</code></p></div>` +
+                '<div class="row-actions">' +
+                actionForm(
+                  '/admin/apps',
+                  { action: 'saml_idp_toggle', id: sp.id, enabled: sp.enabled ? '0' : '1' },
+                  sp.enabled ? 'Disable' : 'Enable',
+                ) +
+                '<details class="confirm-delete"><summary>Delete…</summary>' +
+                '<form method="post" action="/admin/apps" class="stack-form">' +
+                '<input type="hidden" name="action" value="saml_idp_delete">' +
+                `<input type="hidden" name="id" value="${escapeHtml(sp.id)}">` +
+                `<p class="section-text">Removes ${escapeHtml(sp.name)} so it can no longer use SAML SSO here.</p>` +
+                '<button class="button danger small" type="submit">Delete service provider</button></form></details>' +
+                '</div></li>',
+            )
+            .join('')}</ul>`) +
+      '<details class="panel"><summary class="panel-summary"><span>Add SAML service provider</span></summary><div class="panel-body">' +
+      '<form method="post" action="/admin/apps" class="stack-form">' +
+      '<input type="hidden" name="action" value="saml_idp_create">' +
+      '<label class="field"><span>Name</span>' +
+      '<input name="name" type="text" required maxlength="80" autocomplete="off" placeholder="e.g. Acme Dashboard"></label>' +
+      '<label class="field"><span>Entity ID</span>' +
+      '<input name="entity_id" type="text" required maxlength="256" autocomplete="off" spellcheck="false" placeholder="https://sp.example/saml/metadata"></label>' +
+      '<label class="field"><span>ACS URL (https, or http on localhost)</span>' +
+      '<input name="acs_url" type="url" required autocomplete="off" spellcheck="false" placeholder="https://sp.example/saml/acs"></label>' +
+      '<div class="action-row"><button class="button primary" type="submit">Add SAML service provider</button></div></form></div></details>' +
       '</section>' +
       scopePolicySection(params.scopePolicy) +
       '<section class="section" aria-labelledby="rs-heading">' +
@@ -1430,6 +1590,19 @@ const EVENT_LABEL: Record<AuditEvent, string> = {
   'authz.scope_policy_refused': 'An app asked for another app’s permissions (refused)',
   'admin.scope_policy_changed': 'First-party permissions rule changed',
   'service_account.used': 'Service account signed in',
+  'sts.token_exchanged': 'Token exchanged (STS)',
+  'sts.policy_created': 'STS delegation policy saved',
+  'sts.policy_deleted': 'STS delegation policy removed',
+  'oauth.token_revoked': 'OAuth token revoked',
+  'oauth.client_registered': 'OAuth client dynamically registered',
+  'oidc.backchannel_logout_sent': 'OIDC back-channel logout sent',
+  'saml_idp.app_created': 'SAML service provider added',
+  'saml_idp.app_deleted': 'SAML service provider removed',
+  'saml_idp.sso_issued': 'SAML assertion issued',
+  'iam.policy_created': 'IAM policy created',
+  'iam.policy_deleted': 'IAM policy deleted',
+  'iam.policy_attached': 'IAM policy attached',
+  'iam.policy_detached': 'IAM policy detached',
   'org.service_account_created': 'Service account created',
   'org.service_account_deleted': 'Service account deleted',
   'org.service_account_credential_added': 'Service account credential added',
@@ -1474,6 +1647,10 @@ const EVENT_LABEL: Record<AuditEvent, string> = {
   'admin.client_trusted': 'App marked verified',
   'admin.client_untrusted': 'App unmarked',
   'admin.client_registered': 'App registered',
+  'admin.service_registered': 'Service registered',
+  'admin.service_updated': 'Service updated',
+  'admin.service_deleted': 'Service deleted',
+  'admin.setting_changed': 'Setting changed',
   'admin.client_deleted': 'App removed',
   'admin.resource_server_created': 'Resource server credentials created',
   'admin.resource_server_deleted': 'Resource server credentials revoked',
@@ -1641,4 +1818,186 @@ export function adminNeedsFactorPage(): string {
       '<a class="button primary" href="/account/security">Set up a second factor</a>',
     { section: 'Admin' },
   );
+}
+
+/** The fields of one service, for registering it and for changing it. */
+function serviceFields(s: RegisteredServiceRecord | null): string {
+  const id = s?.id ?? '<id>';
+  const scopesText = s
+    ? Object.entries(s.scopes)
+        .map(([k, v]) => `${k} = ${v}`)
+        .join('\n')
+    : '';
+  const json = (value: unknown, empty: boolean) => (empty ? '' : JSON.stringify(value, null, 2));
+  return (
+    (s
+      ? `<input type="hidden" name="id" value="${escapeHtml(s.id)}">`
+      : '<label class="field"><span>Service ID (lowercase, e.g. billing; never changes)</span><input name="id" type="text" required pattern="[a-z][a-z0-9_-]{1,30}" maxlength="31" placeholder="billing" autocomplete="off" spellcheck="false"></label>') +
+    `<label class="field"><span>Display name</span><input name="name" type="text" required maxlength="80" value="${escapeHtml(s?.name ?? '')}" placeholder="2earl Billing" autocomplete="off"></label>` +
+    `<label class="field"><span>Canonical resource URL (https): the audience of its tokens</span><input name="resource" type="url" required value="${escapeHtml(s?.resource ?? '')}" placeholder="https://billing.2earl.com" autocomplete="off"></label>` +
+    `<label class="field"><span>Scopes (one per line: <code>${escapeHtml(id)}:&lt;scope&gt; = Consent description</code>)</span>` +
+    `<textarea name="scopes" rows="${String(Math.max(3, Object.keys(s?.scopes ?? {}).length + 1))}" required spellcheck="false" placeholder="billing:invoices.read = Read your organization’s invoices">${escapeHtml(scopesText)}</textarea></label>` +
+    '<label class="field"><span>Endpoints (optional JSON): narrower addresses of the service, each with some of its scopes</span>' +
+    `<textarea name="endpoints_json" rows="3" spellcheck="false" placeholder='[{"name":"Billing API","resource":"https://api.billing.2earl.com","scopes":["billing:invoices.read"]}]'>${escapeHtml(json(s?.endpoints, !s || s.endpoints.length === 0))}</textarea></label>` +
+    '<label class="field"><span>First-party clients (optional JSON): scopes only these client IDs may ask for, such as the app’s own sign-in. Organizations can’t give these scopes to service accounts</span>' +
+    `<textarea name="first_party_clients_json" rows="3" spellcheck="false" placeholder='{"billing:console":["https://billing.2earl.com/oauth/client.json"]}'>${escapeHtml(json(s?.firstPartyClients, !s || Object.keys(s.firstPartyClients).length === 0))}</textarea></label>` +
+    `<label class="field"><span>Account deletion and export: Service Binding name (optional; must exist in login’s wrangler.jsonc)</span><input name="deletion_binding" type="text" pattern="[A-Z][A-Z0-9_]{0,62}" value="${escapeHtml(s?.deletionBinding ?? '')}" placeholder="BILLING_EVENTS" autocomplete="off" spellcheck="false"></label>` +
+    `<label class="field"><span>Account deletion: webhook URL (optional, https; needs no deploy)</span><input name="deletion_webhook_url" type="url" value="${escapeHtml(s?.deletionWebhookUrl ?? '')}" placeholder="https://billing.2earl.com/webhooks/account-events" autocomplete="off"></label>` +
+    `<label class="confirm"><input type="checkbox" name="dpop" value="1"${s?.dpop ? ' checked' : ''}><span>The resource checks DPoP proofs</span></label>` +
+    `<label class="confirm"><input type="checkbox" name="organization_events" value="1"${s?.organizationEvents ? ' checked' : ''}><span>Keeps data for organizations: tell it when one is deleted</span></label>` +
+    '<label class="field"><span>Permissions and roles (optional JSON manifest: permissions, roles, orgDefaults, staffDefaults, teamDefaults, scopeGrants, customers, enrolPermission, enrolOnInvite, selfService, supportRole, exclusive, resourceTypes)</span>' +
+    `<textarea name="authz_json" rows="${s?.authz ? '12' : '6'}" spellcheck="false" placeholder='{"permissions":{"billing:invoices.read":"Read invoices"},"roles":{"billing:viewer":{"name":"Billing viewer","assignable":"org","permissions":["billing:invoices.read"]}},"orgDefaults":{"owner":"billing:viewer"},"scopeGrants":{"billing:invoices.read":["billing:invoices.read"]}}'>${escapeHtml(json(s?.authz, !s?.authz))}</textarea></label>`
+  );
+}
+
+export function adminServicesPage(
+  params: AdminView & {
+    services: (RegisteredServiceRecord & {
+      use: { organizations: number; serviceAccounts: number; team: boolean };
+    })[];
+  },
+): string {
+  const rows =
+    params.services.length === 0
+      ? '<p class="empty">No services yet.</p>'
+      : `<ul class="admin-list">${params.services
+          .map((s) => {
+            const inUse = s.use.organizations > 0 || s.use.serviceAccounts > 0 || s.use.team;
+            return (
+              '<li class="admin-row"><div class="app-main">' +
+              `<p class="app-name">${escapeHtml(s.name)} ${chip(s.enabled ? 'Enabled' : 'Disabled', s.enabled ? 'good' : 'alert')}` +
+              (s.authz?.customers ? ` ${chip('Customer app', 'good')}` : '') +
+              (s.authz ? ` ${chip('Roles', 'muted')}` : '') +
+              (s.dpop ? ` ${chip('DPoP', 'muted')}` : '') +
+              (s.organizationEvents ? ` ${chip('Org events', 'muted')}` : '') +
+              (s.endpoints.length > 0
+                ? ` ${chip(`Endpoints: ${String(s.endpoints.length)}`, 'muted')}`
+                : '') +
+              (s.use.team ? ` ${chip('Has a team', 'muted')}` : '') +
+              '</p>' +
+              `<p class="app-meta">ID <code>${escapeHtml(s.id)}</code> · <code>${escapeHtml(s.resource)}</code></p>` +
+              `<p class="app-meta">Organizations it is on for: ${String(s.use.organizations)} · Service accounts: ${String(s.use.serviceAccounts)}</p>` +
+              `<p class="app-meta">Scopes: ${Object.entries(s.scopes)
+                .map(
+                  ([sc, desc]) =>
+                    `<span class="scope-pill" translate="no"><code>${escapeHtml(sc)}</code> <span class="muted">— ${escapeHtml(desc)}</span></span>`,
+                )
+                .join(' ')}</p>` +
+              (s.deletionBinding
+                ? `<p class="app-meta">Deletion binding: <code>${escapeHtml(s.deletionBinding)}</code></p>`
+                : '') +
+              (s.deletionWebhookUrl
+                ? `<p class="app-meta">Deletion webhook: <code>${escapeHtml(s.deletionWebhookUrl)}</code></p>`
+                : '') +
+              '<details class="panel"><summary class="panel-summary"><span>Edit service</span></summary><div class="panel-body">' +
+              '<form method="post" action="/admin/services" class="stack-form">' +
+              '<input type="hidden" name="action" value="register">' +
+              serviceFields(s) +
+              '<button class="button primary small" type="submit">Save changes</button></form></div></details>' +
+              '</div><div class="row-actions">' +
+              actionForm(
+                '/admin/services',
+                { action: s.enabled ? 'disable' : 'enable', id: s.id },
+                s.enabled ? 'Disable' : 'Enable',
+              ) +
+              (inUse
+                ? ''
+                : '<details class="confirm-delete"><summary>Delete…</summary>' +
+                  '<form method="post" action="/admin/services" class="stack-form">' +
+                  '<input type="hidden" name="action" value="delete">' +
+                  `<input type="hidden" name="id" value="${escapeHtml(s.id)}">` +
+                  `<p class="section-text">Removes <strong>${escapeHtml(s.name)}</strong> (<code>${escapeHtml(s.id)}</code>) from the catalog. Tokens for it stop working.</p>` +
+                  '<button class="button danger small" type="submit">Delete service</button></form></details>') +
+              '</div></li>'
+            );
+          })
+          .join('')}</ul>`;
+
+  return adminPage(
+    'services',
+    'Services',
+    '<section class="section section-first" aria-labelledby="services-h">' +
+      `<h2 id="services-h">Services <span class="count">${String(params.services.length)}</span></h2>` +
+      '<p class="section-text">Every 2earl service is defined here, not in login’s code: its address, scopes, permissions and roles. A service is then turned on for each organization that uses it, on the organization’s page under Organizations. Disabling a service stops it for everyone at once and keeps what organizations set up.</p>' +
+      rows +
+      '<details class="panel"><summary class="panel-summary"><span>Register a new service</span></summary><div class="panel-body">' +
+      '<form method="post" action="/admin/services" class="stack-form">' +
+      '<input type="hidden" name="action" value="register">' +
+      serviceFields(null) +
+      '<button class="button primary" type="submit">Register service</button></form></div></details>' +
+      '</section>',
+    params,
+    {
+      lead: 'The catalog of 2earl services: resources, consent scopes, permissions and roles.',
+    },
+  );
+}
+
+/** The hint under a field: its unit, default and bounds, as one sentence. */
+function settingHint(unit: Unit, def: number, min: number, max: number): string {
+  const range = `Default ${String(def)}, from ${String(min)} to ${String(max)}.`;
+  switch (unit) {
+    case 'minutes':
+      return `In minutes. ${range}`;
+    case 'hours':
+      return `In hours. ${range}`;
+    case 'days':
+      return `In days. ${range}`;
+    default:
+      return range;
+  }
+}
+
+export interface AdminSetting {
+  key: SettingKey;
+  value: number;
+  /** The owner changed it; otherwise the default holds. */
+  set: boolean;
+}
+
+/** /admin/settings: the limits and lifetimes the owner changes without a deploy (§4.39). */
+export function adminSettingsPage(params: AdminView & { settings: AdminSetting[] }): string {
+  const can = staffCan.manageStaff(params.role);
+  const groups = (Object.keys(GROUPS) as GroupId[])
+    .map((groupId) => {
+      const group = GROUPS[groupId];
+      const fields = params.settings
+        .filter((s) => ITEMS[s.key].group === groupId)
+        .map((s) => {
+          const item = ITEMS[s.key];
+          const name = `v.${s.key}`;
+          const state = s.set ? chip('Changed', 'brand') : '';
+          if (item.unit === 'flag') {
+            return (
+              `<label class="field"><span>${escapeHtml(item.label)}${state}</span>` +
+              `<select name="${escapeHtml(name)}"${can ? '' : ' disabled'}>` +
+              `<option value="1"${s.value === 1 ? ' selected' : ''}>On</option>` +
+              `<option value="0"${s.value === 1 ? '' : ' selected'}>Off</option>` +
+              '</select></label>'
+            );
+          }
+          return (
+            `<label class="field"><span>${escapeHtml(item.label)}${state}</span>` +
+            `<input name="${escapeHtml(name)}" type="number" inputmode="numeric" required min="${String(item.min)}" max="${String(item.max)}" step="1" value="${String(s.value)}"${can ? '' : ' disabled'}>` +
+            `<span class="hint">${settingHint(item.unit, item.default, item.min, item.max)}</span></label>`
+          );
+        })
+        .join('');
+      return (
+        `<section class="section" aria-labelledby="set-${groupId}"><h2 id="set-${groupId}">${escapeHtml(group.name)}</h2>` +
+        `<p class="section-text">${escapeHtml(group.about)}</p>` +
+        '<form method="post" action="/admin/settings" class="stack-form">' +
+        `<input type="hidden" name="group" value="${groupId}">` +
+        fields +
+        (can
+          ? '<div class="row-actions"><button class="button primary" type="submit" name="action" value="save">Save</button>' +
+            '<button class="button small" type="submit" name="action" value="reset" formnovalidate>Back to defaults</button></div>'
+          : '') +
+        '</form></section>'
+      );
+    })
+    .join('');
+  return adminPage('settings', 'Settings', groups, params, {
+    lead: 'Limits and lifetimes for all of 2earl. A change counts from the next request; no deploy.',
+  });
 }

@@ -1,5 +1,5 @@
 import { audit } from './audit';
-import { serviceById } from './services';
+import { resolveDeletionWebhook, resolveService, resolveServiceNameDb } from './service-registry';
 
 /**
  * Delivers account-deletion notices to the services in src/services.ts (DESIGN §4.8). Each
@@ -38,6 +38,15 @@ export function accountEventsBinding(env: Env, name: string): AccountEventsBindi
     : null;
 }
 
+async function postDeletionWebhook(url: string, body: Record<string, unknown>): Promise<void> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`webhook_http_${String(res.status)}`);
+}
+
 export async function deliverDeletionNotices(env: Env, now: number): Promise<DeliveryResult> {
   const result: DeliveryResult = { delivered: 0, failed: 0, waiting: 0 };
   const { results } = await env.DB.prepare(
@@ -47,14 +56,26 @@ export async function deliverDeletionNotices(env: Env, now: number): Promise<Del
     .all<{ service: string; user_id: string }>();
 
   for (const notice of results) {
-    const service = serviceById(notice.service);
-    const binding = service ? accountEventsBinding(env, service.deletionBinding) : null;
-    if (!binding) {
+    const service = await resolveService(env, notice.service);
+    const binding = service?.deletionBinding
+      ? accountEventsBinding(env, service.deletionBinding)
+      : null;
+    const webhookUrl = !binding ? await resolveDeletionWebhook(env.DB, notice.service) : null;
+    if (!binding && !webhookUrl) {
       result.waiting += 1;
       continue;
     }
     try {
-      await binding.deleteUser(notice.user_id);
+      if (binding) {
+        await binding.deleteUser(notice.user_id);
+      } else if (webhookUrl) {
+        await postDeletionWebhook(webhookUrl, {
+          event: 'user.deleted',
+          service: notice.service,
+          userId: notice.user_id,
+          timestamp: now,
+        });
+      }
     } catch (error) {
       result.failed += 1;
       const name = error instanceof Error ? error.name : 'unknown';
@@ -90,14 +111,26 @@ async function deliverOrganizationNotices(
     .bind(BATCH)
     .all<{ service: string; org_id: string }>();
   for (const notice of results) {
-    const service = serviceById(notice.service);
-    const binding = service ? accountEventsBinding(env, service.deletionBinding) : null;
-    if (!binding?.deleteOrganization) {
+    const service = await resolveService(env, notice.service);
+    const binding = service?.deletionBinding
+      ? accountEventsBinding(env, service.deletionBinding)
+      : null;
+    const webhookUrl = !binding ? await resolveDeletionWebhook(env.DB, notice.service) : null;
+    if (!binding?.deleteOrganization && !webhookUrl) {
       result.waiting += 1;
       continue;
     }
     try {
-      await binding.deleteOrganization(notice.org_id);
+      if (binding?.deleteOrganization) {
+        await binding.deleteOrganization(notice.org_id);
+      } else if (webhookUrl) {
+        await postDeletionWebhook(webhookUrl, {
+          event: 'organization.deleted',
+          service: notice.service,
+          orgId: notice.org_id,
+          timestamp: now,
+        });
+      }
     } catch (error) {
       result.failed += 1;
       const name = error instanceof Error ? error.name : 'unknown';
@@ -149,12 +182,14 @@ export async function pendingNotices(db: D1Database): Promise<PendingNotices[]> 
       attempts: number;
       last_error: string | null;
     }>();
-  return results.map((row) => ({
-    service: row.service,
-    name: serviceById(row.service)?.name ?? row.service,
-    count: row.count,
-    oldest: row.oldest,
-    attempts: row.attempts,
-    lastError: row.last_error,
-  }));
+  return Promise.all(
+    results.map(async (row) => ({
+      service: row.service,
+      name: await resolveServiceNameDb(db, row.service),
+      count: row.count,
+      oldest: row.oldest,
+      attempts: row.attempts,
+      lastError: row.last_error,
+    })),
+  );
 }

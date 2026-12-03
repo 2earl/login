@@ -65,6 +65,13 @@ export interface ServiceAuthz {
    */
   enrolOnInvite?: true;
   /**
+   * Customers may sign up at the app by themselves (DESIGN §4.35; owner, 2026-11-28: KYC
+   * customers register and choose a plan): the app makes the organization with the signed-in
+   * account as its owner and is turned on for it, without an invitation or 2earl staff. Unset:
+   * organizations for this app come by invitation or from /admin only.
+   */
+  selfService?: true;
+  /**
    * The app's team (an internal organization, DESIGN §4.35): the platform role each of its base
    * roles implies across 2earl. Unlisted: none, until a role is given in the team.
    */

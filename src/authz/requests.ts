@@ -1,7 +1,8 @@
 import { randomToken } from '../crypto';
-import { authzOf, systemRole } from '../services';
+import { resolveAuthzOfDb, resolveSystemRoleDb } from '../service-registry';
 import { customRole } from './store';
 import { CUSTOM_ROLE_PATTERN, serviceOf } from './types';
+import { setting } from '../config';
 
 /**
  * Asking for a role for a while, and support access (DESIGN §4.32, phase 13e).
@@ -14,10 +15,7 @@ import { CUSTOM_ROLE_PATTERN, serviceOf } from './types';
  *   organization's activity shows each use as "2earl staff". The owner ends it at any time.
  */
 
-export const MAX_REQUEST_HOURS = 720;
 export const REQUEST_TTL = 7 * 24 * 60 * 60;
-export const MAX_OPEN_REQUESTS = 5;
-export const MAX_SUPPORT_HOURS = 72;
 /** Requests and support grants are kept this long after they end, like the activity log. */
 export const ACCESS_HISTORY_SECONDS = 90 * 24 * 60 * 60;
 // eslint-disable-next-line no-control-regex
@@ -65,10 +63,10 @@ const toRequest = (r: Row): AccessRequest => ({
 /** The service of a role that can be asked for in an organization, or null. */
 async function askable(db: D1Database, orgId: string, role: string): Promise<string | null> {
   if (CUSTOM_ROLE_PATTERN.test(role)) return (await customRole(db, orgId, role))?.service ?? null;
-  const system = systemRole(role);
+  const system = await resolveSystemRoleDb(db, role);
   if (system?.assignable !== 'org' || system.privileged) return null;
   const service = serviceOf(role);
-  return service !== 'login' && authzOf(service) ? service : null;
+  return service !== 'login' && (await resolveAuthzOfDb(db, service)) ? service : null;
 }
 
 export type RequestResult =
@@ -85,7 +83,11 @@ export async function createRequest(
 ): Promise<RequestResult> {
   const service = await askable(db, input.orgId, input.role);
   if (!service) return { ok: false, reason: 'unknown_role' };
-  if (!Number.isInteger(input.hours) || input.hours < 1 || input.hours > MAX_REQUEST_HOURS) {
+  if (
+    !Number.isInteger(input.hours) ||
+    input.hours < 1 ||
+    input.hours > setting('access.max_request_hours')
+  ) {
     return { ok: false, reason: 'invalid_hours' };
   }
   const reason = input.reason.replace(CONTROL, ' ').trim().slice(0, 300);
@@ -111,7 +113,7 @@ export async function createRequest(
       reason,
       now,
       now + REQUEST_TTL,
-      MAX_OPEN_REQUESTS,
+      setting('access.max_open_requests'),
     )
     .run();
   if (result.meta.changes === 0) {
@@ -201,8 +203,14 @@ export async function grantSupport(
   | { ok: true; id: string }
   | { ok: false; reason: 'unknown_service' | 'invalid_hours' | 'invalid_reason' }
 > {
-  if (!authzOf(input.service)?.supportRole) return { ok: false, reason: 'unknown_service' };
-  if (!Number.isInteger(input.hours) || input.hours < 1 || input.hours > MAX_SUPPORT_HOURS) {
+  if (!(await resolveAuthzOfDb(db, input.service))?.supportRole) {
+    return { ok: false, reason: 'unknown_service' };
+  }
+  if (
+    !Number.isInteger(input.hours) ||
+    input.hours < 1 ||
+    input.hours > setting('access.max_support_hours')
+  ) {
     return { ok: false, reason: 'invalid_hours' };
   }
   const reason = input.reason.trim().slice(0, 300);

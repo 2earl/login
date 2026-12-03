@@ -587,6 +587,35 @@ describe('where a passkey lives', () => {
     expect(html).toContain('data-passkey="authenticate"');
     expect(html).not.toContain('data-auto="1"');
   });
+
+  it('renders the MFA challenge card with account context and structured overview tiles in English and Turkish', async () => {
+    await addPasskey(SoftAuthenticator.of('apple'));
+    await enrolTotpExtra();
+
+    // Account landing page: Second factor tile shows concise status + detail without overflowing.
+    const accountEn = await (await call(app, '/account', { cookies: cookie() })).text();
+    expect(accountEn).toContain('tile-value tile-good">On<');
+    expect(accountEn).toContain('tile-note">1 passkey · Authenticator app<');
+
+    const accountTr = await (
+      await call(app, '/account', { cookies: { ...cookie(), '__Host-lang': 'tr' } })
+    ).text();
+    expect(accountTr).toContain('tile-value tile-good">Açık<');
+    expect(accountTr).toContain('tile-note">1 geçiş anahtarı · Doğrulama uygulaması<');
+
+    // MFA challenge page: renders inside .auth-card.mfa-card with signed-in account pill.
+    const fresh = await newSession();
+    const mfaEn = await (await call(app, '/mfa', { cookies: cookie(fresh) })).text();
+    expect(mfaEn).toContain('auth-card mfa-card');
+    expect(mfaEn).toContain('class="auth-account"');
+    expect(mfaEn).toContain('ffrhtd@gmail.com');
+    expect(mfaEn).toContain('Wrong account?');
+
+    const mfaTr = await (
+      await call(app, '/mfa', { cookies: { ...cookie(fresh), '__Host-lang': 'tr' } })
+    ).text();
+    expect(mfaTr).toContain('Yanlış hesap mı?');
+  });
 });
 
 /** Adds an authenticator app next to an existing factor (within the 5-minute step-up). */

@@ -8,7 +8,16 @@ import {
 } from './authz/reviews';
 import type { CredentialInput } from './machine-credentials';
 import { serviceAccountPage } from './service-account-pages';
-import { effective } from './authz/engine';
+import { effective, explainCheck } from './authz/engine';
+import {
+  attachIamPolicy,
+  createIamPolicy,
+  deleteIamPolicy,
+  detachIamPolicy,
+  listIamAttachments,
+  listIamPolicies,
+} from './authz/iam';
+import { orgIamPage, type IamPrincipalOption } from './iam-pages';
 import {
   closeRequest,
   createRequest,
@@ -26,7 +35,7 @@ import {
   listGroups as listOrgGroups,
   removeFromGroup,
 } from './authz/groups';
-import { ASSIGNABLE_SERVICES, mayDefineRole, mayGrant, mayRevoke } from './authz/grant';
+import { mayDefineRole, mayGrant, mayRevoke } from './authz/grant';
 import {
   assignRole,
   createCustomRole,
@@ -36,7 +45,7 @@ import {
   listCustomRoles,
   revokeAssignment,
 } from './authz/store';
-import { serviceForResource, systemRole } from './services';
+import { resolveAuthzServices, resolveServiceForResource } from './service-registry';
 import { activeServicesOf, teamOf } from './customers';
 import {
   addCredential,
@@ -47,9 +56,10 @@ import {
   updateServiceAccount,
   deleteServiceAccount,
   listServiceAccounts,
-  serviceAccountResources,
-  serviceAccountScopes,
+  orgServiceAccountResources,
+  serviceAccountScopesFor,
 } from './service-accounts';
+import { deleteStsPolicy, listStsPolicies, upsertStsPolicy } from './sts-policies';
 import type { Hono } from 'hono';
 import type { Deps } from './app';
 import { audit, type AuditEvent } from './audit';
@@ -139,7 +149,6 @@ import { isOpen as isSetupOpen, setupInvitation, useSetupInvitation } from './or
 import { staffCan, staffRoleOf } from './staff';
 import { dateField } from './sso-upkeep';
 import {
-  MAX_INVITATIONS_PER_DAY,
   acceptInvitation,
   accountHasAddress,
   canInvite,
@@ -167,6 +176,7 @@ import {
 } from './orgs';
 import { MESSAGES, messagePage, notFoundPage } from './pages';
 import type { Session } from './sessions';
+import { setting } from './config';
 
 /**
  * Organizations (DESIGN §4.14): creating one, its page, invitations, roles, leaving and deleting.
@@ -229,7 +239,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     c: AppContext,
     session: Session,
     orgId: string,
-    flash: { notice?: string; error?: string; email?: string } = {},
+    flash: { notice?: string; error?: string; email?: string; query?: string } = {},
     status: 200 | 400 | 403 | 409 | 429 = 200,
   ) {
     const found = await membership(c.env.DB, orgId, session.user.id);
@@ -439,7 +449,11 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const session = c.get('session');
     if (!session) return signIn(c);
     const done = DONE[c.req.query('done') ?? ''];
-    return showOrg(c, session, c.req.param('org'), done ? { notice: done } : {});
+    const query = (c.req.query('q') ?? '').trim().slice(0, 254);
+    return showOrg(c, session, c.req.param('org'), {
+      ...(done ? { notice: done } : {}),
+      ...(query ? { query } : {}),
+    });
   });
 
   app.get('/orgs/:org/settings', async (c) => {
@@ -479,11 +493,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         ...(found.role === 'owner'
           ? {
               serviceAccounts: await listServiceAccounts(c.env.DB, orgId),
-              serviceAccountResources: serviceAccountResources(c.env).map((resource) => ({
-                resource,
-                label: serviceForResource(c.env, resource)?.name ?? resource,
-                scopes: serviceAccountScopes(c.env, resource),
-              })),
+              serviceAccountResources: await orgServiceAccountResources(c.env, c.env.DB, orgId),
             }
           : {}),
         ...flash,
@@ -647,10 +657,10 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     // app team's, that app's roles across 2earl.
     const team = await teamOf(c.env.DB, orgId);
     const active = team === null ? await activeServicesOf(c.env.DB, orgId) : new Set<string>();
-    const visible = ASSIGNABLE_SERVICES.filter((s) =>
-      team !== null ? s.id === team : !s.authz.customers || active.has(s.id),
-    );
+    const assignable = (await resolveAuthzServices(c.env)).filter((s) => s.id !== 'login');
+    const visible = assignable.filter((s) => (team !== null ? s.id === team : active.has(s.id)));
     const scope = team === null ? 'org' : 'platform';
+    const sysRoles = new Map(assignable.flatMap((s) => Object.entries(s.authz.roles)));
     if (!orgRoleCan(found.role, 'login:access.read')) {
       // Members see what they may do, and ask for more (phase 13e).
       const [custom, mine] = await Promise.all([
@@ -658,7 +668,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         openRequests(c.env.DB, orgId, now, session.user.id),
       ]);
       const names = (id: string) =>
-        systemRole(id)?.name ?? custom.find((r) => r.id === id)?.name ?? id;
+        sysRoles.get(id)?.name ?? custom.find((r) => r.id === id)?.name ?? id;
       return c.html(
         orgAccessMinePage({
           org: found.org,
@@ -722,7 +732,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     ]);
     const accountLabel = new Map(accounts.map((a) => [a.id, a.name]));
     const roleName = (id: string) =>
-      systemRole(id)?.name ?? custom.find((r) => r.id === id)?.name ?? id;
+      sysRoles.get(id)?.name ?? custom.find((r) => r.id === id)?.name ?? id;
     return c.html(
       orgAccessPage({
         org: found.org,
@@ -788,7 +798,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         })),
         support: support.map((g) => ({
           id: g.id,
-          service: ASSIGNABLE_SERVICES.find((sv) => sv.id === g.service)?.name ?? g.service,
+          service: assignable.find((sv) => sv.id === g.service)?.name ?? g.service,
           reason: g.reason,
           expiresAt: g.expiresAt,
         })),
@@ -850,6 +860,225 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (Object.keys(raw).length === 0) return null;
     return parseCondition(raw) ?? false;
   }
+
+  async function showIam(
+    c: AppContext,
+    session: Session,
+    orgId: string,
+    extra: {
+      notice?: string;
+      error?: string;
+      simulation?: Parameters<typeof orgIamPage>[0]['simulation'];
+    } = {},
+    status: 200 | 400 | 409 = 200,
+  ) {
+    const found = await membership(c.env.DB, orgId, session.user.id);
+    if (!found || found.role !== 'owner') return c.html(notFoundPage(), 404);
+    const now = deps.now();
+    const [policies, attachments, membersRes, groups, serviceAccounts] = await Promise.all([
+      listIamPolicies(c.env.DB, orgId),
+      listIamAttachments(c.env.DB, orgId, now),
+      c.env.DB.prepare(
+        `SELECT u.id, u.primary_email, u.display_name FROM org_members m
+         JOIN users u ON u.id = m.user_id AND u.status = 'active'
+         WHERE m.org_id = ? ORDER BY u.primary_email`,
+      )
+        .bind(orgId)
+        .all<{ id: string; primary_email: string | null; display_name: string | null }>(),
+      listOrgGroups(c.env.DB, orgId),
+      listServiceAccounts(c.env.DB, orgId),
+    ]);
+    const principals: IamPrincipalOption[] = [
+      ...membersRes.results.map((m) => ({
+        value: `user:${m.id}`,
+        label: `User: ${m.display_name ?? m.primary_email ?? m.id}`,
+      })),
+      ...groups.map((g) => ({
+        value: `group:${g.id}`,
+        label: `Group: ${g.name}`,
+      })),
+      ...serviceAccounts.map((sa) => ({
+        value: `service_account:${sa.id}`,
+        label: `Service account: ${sa.name}`,
+      })),
+    ];
+    const team = await teamOf(c.env.DB, orgId);
+    const active = team === null ? await activeServicesOf(c.env.DB, orgId) : new Set<string>();
+    const authzServices = await resolveAuthzServices(c.env);
+    const visibleAuthz = authzServices.filter(
+      (s) => s.id === 'login' || (team !== null ? s.id === team : active.has(s.id)),
+    );
+    const actions = visibleAuthz.flatMap((s) => Object.keys(s.authz.permissions));
+    return c.html(
+      orgIamPage({
+        org: found.org,
+        role: found.role,
+        policies,
+        attachments,
+        principals,
+        actions,
+        ...extra,
+      }),
+      status,
+    );
+  }
+
+  app.get('/orgs/:org/iam', async (c) => {
+    const session = c.get('session');
+    if (!session) return signIn(c);
+    return showIam(c, session, c.req.param('org'));
+  });
+
+  app.post('/orgs/:org/iam', async (c) => {
+    const ctx = await ownerChange(c);
+    if (ctx instanceof Response) return ctx;
+    const now = deps.now();
+    const redirect = changeCheck(ctx.session, now, `/orgs/${ctx.orgId}/iam`);
+    if (redirect) return c.redirect(redirect, 303);
+    const what = text(ctx.form, 'action');
+
+    if (what === 'create_policy') {
+      const effectRaw = text(ctx.form, 'effect');
+      const effect = effectRaw === 'deny' ? 'deny' : 'allow';
+      const actions = text(ctx.form, 'actions')
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const resources = text(ctx.form, 'resources')
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const requireAal2 = ctx.form.get('require_aal2') === '1';
+      const created = await createIamPolicy(c.env.DB, now, {
+        orgId: ctx.orgId,
+        name: text(ctx.form, 'name'),
+        effect,
+        actions,
+        resources,
+        condition: requireAal2 ? { aal2Within: 900 } : null,
+        createdBy: ctx.session.user.id,
+      });
+      if (!created.ok) {
+        return showIam(
+          c,
+          ctx.session,
+          ctx.orgId,
+          { error: 'Enter a policy name, actions, and resources.' },
+          created.reason === 'too_many' ? 409 : 400,
+        );
+      }
+      await record(c, ctx.session, 'iam.policy_created', {
+        org: ctx.orgId,
+        policy: created.policy.id,
+        effect,
+      });
+      return showIam(c, ctx.session, ctx.orgId, { notice: 'IAM policy created.' });
+    }
+
+    if (what === 'delete_policy') {
+      const policyId = text(ctx.form, 'policy_id');
+      if (!(await deleteIamPolicy(c.env.DB, ctx.orgId, policyId))) {
+        return showIam(c, ctx.session, ctx.orgId, { error: 'Policy not found.' }, 400);
+      }
+      await record(c, ctx.session, 'iam.policy_deleted', { org: ctx.orgId, policy: policyId });
+      return showIam(c, ctx.session, ctx.orgId, { notice: 'IAM policy deleted.' });
+    }
+
+    if (what === 'attach_policy') {
+      const policyId = text(ctx.form, 'policy_id');
+      const principalRaw = text(ctx.form, 'principal');
+      const colon = principalRaw.indexOf(':');
+      const pType = colon > 0 ? principalRaw.slice(0, colon) : '';
+      const pId = colon > 0 ? principalRaw.slice(colon + 1) : '';
+      if (pType !== 'user' && pType !== 'group' && pType !== 'service_account') {
+        return showIam(c, ctx.session, ctx.orgId, { error: 'Choose a valid principal.' }, 400);
+      }
+      const ttlRaw = text(ctx.form, 'ttl_minutes');
+      const ttlMin = ttlRaw ? Number(ttlRaw) : null;
+      const expiresAt =
+        ttlMin !== null && Number.isFinite(ttlMin) && ttlMin > 0
+          ? now + Math.round(ttlMin * 60)
+          : null;
+      const isBoundary = ctx.form.get('is_boundary') === '1';
+      const attached = await attachIamPolicy(c.env.DB, now, {
+        policyId,
+        orgId: ctx.orgId,
+        principalType: pType,
+        principalId: pId,
+        isBoundary,
+        expiresAt,
+        createdBy: ctx.session.user.id,
+      });
+      if (!attached.ok) {
+        return showIam(
+          c,
+          ctx.session,
+          ctx.orgId,
+          { error: 'Could not attach policy (check that a boundary is an Allow policy).' },
+          400,
+        );
+      }
+      await record(c, ctx.session, 'iam.policy_attached', {
+        org: ctx.orgId,
+        policy: policyId,
+        principal: principalRaw,
+        boundary: isBoundary,
+      });
+      return showIam(c, ctx.session, ctx.orgId, { notice: 'IAM policy attached.' });
+    }
+
+    if (what === 'detach_policy') {
+      const attachmentId = text(ctx.form, 'attachment_id');
+      if (!(await detachIamPolicy(c.env.DB, ctx.orgId, attachmentId))) {
+        return showIam(c, ctx.session, ctx.orgId, { error: 'Attachment not found.' }, 400);
+      }
+      await record(c, ctx.session, 'iam.policy_detached', {
+        org: ctx.orgId,
+        attachment: attachmentId,
+      });
+      return showIam(c, ctx.session, ctx.orgId, { notice: 'IAM policy detached.' });
+    }
+
+    if (what === 'simulate') {
+      const principalRaw = text(ctx.form, 'principal');
+      const colon = principalRaw.indexOf(':');
+      const pType = colon > 0 ? principalRaw.slice(0, colon) : '';
+      const pId = colon > 0 ? principalRaw.slice(colon + 1) : '';
+      const simAction = text(ctx.form, 'sim_action');
+      const rType = text(ctx.form, 'resource_type');
+      const rId = text(ctx.form, 'resource_id');
+      if ((pType !== 'user' && pType !== 'service_account') || !pId || !simAction) {
+        return showIam(
+          c,
+          ctx.session,
+          ctx.orgId,
+          { error: 'Select a user or service account and an action to simulate.' },
+          400,
+        );
+      }
+      try {
+        const result = await explainCheck(c.env, {
+          subject: { type: pType, id: pId },
+          action: simAction,
+          orgId: ctx.orgId,
+          ...(rType && rId ? { resource: { type: rType, id: rId } } : {}),
+          context: { now, aal2At: ctx.session.aal2At, ip: clientIp(c) },
+        });
+        return await showIam(c, ctx.session, ctx.orgId, {
+          simulation: {
+            action: simAction,
+            principal: principalRaw,
+            resource: rType && rId ? `${rType}:${rId}` : '*',
+            result,
+          },
+        });
+      } catch {
+        return showIam(c, ctx.session, ctx.orgId, { error: 'Unknown action.' }, 400);
+      }
+    }
+
+    return showIam(c, ctx.session, ctx.orgId, { error: 'Unknown action.' }, 400);
+  });
 
   app.get('/orgs/:org/access', async (c) => {
     const session = c.get('session');
@@ -978,13 +1207,15 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
       ...localGroups.map((g) => [`group:${g.id}`, `${g.name} (group)`] as const),
       ...accounts.map((a) => [`service_account:${a.id}`, `${a.name} (service account)`] as const),
     ]);
+    const assignable = (await resolveAuthzServices(c.env)).filter((s) => s.id !== 'login');
+    const sysRoles = new Map(assignable.flatMap((s) => Object.entries(s.authz.roles)));
     const roleName = (id: string) =>
-      systemRole(id)?.name ?? custom.find((r) => r.id === id)?.name ?? id;
-    const serviceName = (id: string) => ASSIGNABLE_SERVICES.find((sv) => sv.id === id)?.name ?? id;
+      sysRoles.get(id)?.name ?? custom.find((r) => r.id === id)?.name ?? id;
+    const serviceName = (id: string) => assignable.find((sv) => sv.id === id)?.name ?? id;
     const whyUser = c.req.query('user');
     const whyService = c.req.query('service');
     const why =
-      whyUser && whyService && ASSIGNABLE_SERVICES.some((sv) => sv.id === whyService)
+      whyUser && whyService && assignable.some((sv) => sv.id === whyService)
         ? {
             who: label.get(`user:${whyUser}`) ?? whyUser,
             service: serviceName(whyService),
@@ -1010,7 +1241,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         canStart: orgRoleCan(found.role, 'login:access.review'),
         canDecide: orgRoleCan(found.role, 'login:access.assign'),
         members: members.map((m) => ({ id: m.userId, label: m.name ?? m.email ?? m.userId })),
-        services: ASSIGNABLE_SERVICES.map((sv) => ({ id: sv.id, name: sv.name })),
+        services: assignable.map((sv) => ({ id: sv.id, name: sv.name })),
         ...(why ? { why } : {}),
         ...flash,
       }),
@@ -1468,14 +1699,17 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!found || found.role !== 'owner' || account?.orgId !== orgId) {
       return c.html(notFoundPage(), 404);
     }
+    const svc = await resolveServiceForResource(c.env, account.resource);
     return c.html(
       serviceAccountPage({
         org: found.org,
         role: found.role,
         account,
-        scopes: serviceAccountScopes(c.env, account.resource),
-        serviceName: serviceForResource(c.env, account.resource)?.name ?? account.resource,
+        scopes: serviceAccountScopesFor(svc),
+        serviceName: svc?.name ?? account.resource,
         issuer: c.env.ISSUER,
+        policies: await listStsPolicies(c.env.DB, accountId),
+        allResources: await orgServiceAccountResources(c.env, c.env.DB, orgId),
         ...flash,
       }),
       status,
@@ -1577,6 +1811,60 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
               ? 'Enabled again.'
               : 'Saved.',
       });
+    }
+    if (what === 'add_sts_policy') {
+      const ticked = ctx.form
+        .getAll('scope')
+        .filter((v): v is string => typeof v === 'string')
+        .map((v) => v.split(' '));
+      const resources = [...new Set(ticked.map(([r]) => r ?? '').filter(Boolean))];
+      const ttlRaw = ctx.form.get('max_ttl_seconds');
+      const maxTtlSeconds = typeof ttlRaw === 'string' && ttlRaw.trim() ? Number(ttlRaw) : 300;
+      const requireAal2 = ctx.form.get('require_aal2') === '1';
+      if (resources.length !== 1) {
+        return show({ error: 'Pick scopes from one target service.' }, 400);
+      }
+      const saved = await upsertStsPolicy(c.env, now, {
+        orgId: ctx.orgId,
+        actorAccountId: id,
+        targetResource: resources[0] ?? '',
+        allowedScopes: ticked.map(([, scope]) => scope ?? '').filter(Boolean),
+        maxTtlSeconds,
+        requireAal2,
+        createdBy: ctx.session.user.id,
+      });
+      if (!saved.ok) {
+        const msg =
+          saved.reason === 'too_many_policies'
+            ? 'Too many delegation policies for this service account.'
+            : saved.reason === 'invalid_ttl'
+              ? 'Max token lifetime must be between 60 and 900 seconds.'
+              : 'Pick at least one valid scope for a target service.';
+        return show({ error: msg }, saved.reason === 'too_many_policies' ? 409 : 400);
+      }
+      await record(c, ctx.session, 'sts.policy_created', {
+        org: ctx.orgId,
+        service_account: id,
+        target_resource: saved.policy.targetResource,
+        scope: saved.policy.allowedScopes.join(' '),
+        max_ttl: saved.policy.maxTtlSeconds,
+        require_aal2: saved.policy.requireAal2,
+      });
+      return show({ notice: 'Delegation policy saved.' });
+    }
+    if (what === 'remove_sts_policy') {
+      const policyId = ctx.form.get('policy_id');
+      if (typeof policyId !== 'string' || !policyId) {
+        return show({ error: 'Policy not found.' }, 400);
+      }
+      const removed = await deleteStsPolicy(c.env.DB, ctx.orgId, id, policyId);
+      if (!removed) return show({ error: 'Policy not found.' }, 400);
+      await record(c, ctx.session, 'sts.policy_deleted', {
+        org: ctx.orgId,
+        service_account: id,
+        policy_id: policyId,
+      });
+      return show({ notice: 'Delegation policy removed.' });
     }
     return show({ error: 'Unknown action.' }, 400);
   });
@@ -1687,7 +1975,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     )
       .bind(session.user.id, now - 24 * 60 * 60)
       .first<{ n: number }>();
-    if ((sent?.n ?? 0) >= MAX_INVITATIONS_PER_DAY) {
+    if ((sent?.n ?? 0) >= setting('orgs.max_invitations_per_day')) {
       return showOrg(
         c,
         session,
@@ -2791,6 +3079,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
 const SA_ERRORS: Record<string, string> = {
   invalid_name: 'Give the service account a name.',
   invalid_resource: 'Choose a service.',
+  resource_not_granted: 'This organization is not enabled for that app.',
   invalid_scopes: 'Tick at least one permission, all for one service.',
   invalid_networks: 'Networks must be CIDR ranges (203.0.113.0/24) or addresses, at most 20.',
   invalid_keys:

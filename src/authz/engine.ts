@@ -1,6 +1,7 @@
 import { staffRoleOf } from '../staff';
-import { authzOf, systemRole } from '../services';
+import { resolveAuthzOf, resolveSystemRole } from '../service-registry';
 import { conditionHolds, parseCondition } from './conditions';
+import { evaluateIamDecision, type IamEffect } from './iam';
 import { CUSTOM_ROLE_PATTERN, serviceOf, type BaseOrgRole, type BaseStaffRole } from './types';
 
 /**
@@ -80,12 +81,12 @@ export function resourceKey(resource: Resource | undefined): string | null {
   return `${resource.type}:${resource.id}`;
 }
 
-/** Everything `subject` may do in `service`, in `orgId` or (without it) across 2earl. */
-export async function effective(
+/** Pure RBAC/ABAC effective permissions for `subject` in `service`. */
+async function effectiveRbac(
   env: Env,
   query: { subject: Subject; service: string; orgId?: string | null; context?: Context },
 ): Promise<Effective> {
-  const manifest = authzOf(query.service);
+  const manifest = await resolveAuthzOf(env, query.service);
   if (!manifest) throw new AuthzError(`unknown service: ${query.service}`);
   const { subject } = query;
   const orgId = query.orgId ?? null;
@@ -96,7 +97,8 @@ export async function effective(
   // The app's team the subject acts through, across 2earl (DESIGN §4.35).
   let team: string | null = null;
 
-  if (orgId !== null && manifest.customers) {
+  // Every service but login itself is used by an organization only once it is turned on there.
+  if (orgId !== null && query.service !== 'login') {
     const enrolled = await db
       .prepare(
         "SELECT 1 AS ok FROM org_services WHERE org_id = ? AND service = ? AND status = 'active'",
@@ -290,7 +292,7 @@ export async function effective(
     if (CUSTOM_ROLE_PATTERN.test(role)) {
       permissions = custom.get(role);
     } else if (serviceOf(role) === query.service) {
-      const system = systemRole(role);
+      const system = await resolveSystemRole(env, role);
       // A role held in the wrong kind of scope gives nothing.
       if (system && system.assignable === (orgId === null ? 'platform' : 'org')) {
         permissions = system.permissions;
@@ -315,6 +317,56 @@ export async function effective(
   return limitToScopes(result, manifest.scopeGrants, query.context);
 }
 
+/** Everything `subject` may do in `service` (RBAC/ABAC + IAM policies/boundaries), in `orgId` or across 2earl. */
+export async function effective(
+  env: Env,
+  query: { subject: Subject; service: string; orgId?: string | null; context?: Context },
+): Promise<Effective> {
+  const rbac = await effectiveRbac(env, query);
+  const orgId = query.orgId ?? null;
+  if (orgId === null) return rbac;
+  const hasIam = await env.DB.prepare(
+    'SELECT 1 AS ok FROM iam_policy_attachments WHERE org_id = ? LIMIT 1',
+  )
+    .bind(orgId)
+    .first<{ ok: number }>();
+  if (!hasIam) return rbac;
+
+  const manifest = await resolveAuthzOf(env, query.service);
+  if (!manifest) return rbac;
+  const now = query.context?.now ?? Math.floor(Date.now() / 1000);
+  let managed = false;
+  if (query.subject.type === 'user') {
+    const row = await env.DB.prepare('SELECT 1 AS ok FROM users WHERE id = ? AND managed_by = ?')
+      .bind(query.subject.id, orgId)
+      .first<{ ok: number }>();
+    managed = row !== null;
+  }
+  const iamCtx = {
+    now,
+    aal2At: query.context?.aal2At ?? null,
+    ip: query.context?.ip ?? null,
+    managed,
+  };
+  for (const permission of Object.keys(manifest.permissions)) {
+    const iam = await evaluateIamDecision(env.DB, {
+      subject: query.subject,
+      orgId,
+      action: permission,
+      resourceKey: '*',
+      context: iamCtx,
+    });
+    if (iam.decision === 'deny' || iam.boundaryBlocked) {
+      rbac.permissions.delete(permission);
+      rbac.scoped.delete(permission);
+    } else if (iam.decision === 'allow') {
+      rbac.permissions.add(permission);
+      rbac.scoped.delete(permission);
+    }
+  }
+  return limitToScopes(rbac, manifest.scopeGrants, query.context);
+}
+
 /** The answer, limited to what the token's scopes allow, when the caller passed them. */
 function limitToScopes(
   result: Effective,
@@ -337,6 +389,155 @@ function limitToScopes(
   return result;
 }
 
+export interface CheckExplanation {
+  allowed: boolean;
+  reason:
+    | 'explicit_deny'
+    | 'boundary_blocked'
+    | 'scope_limited'
+    | 'rbac_allow'
+    | 'iam_allow'
+    | 'not_granted';
+  rbacAllowed: boolean;
+  iamDecision: 'allow' | 'deny' | 'neutral';
+  boundaryBlocked: boolean;
+  matchedPolicies: { id: string; name: string; effect: IamEffect; isBoundary: boolean }[];
+  roles: string[];
+}
+
+async function scopesAllowAction(
+  env: Env,
+  service: string,
+  scopes: readonly string[] | undefined,
+  action: string,
+): Promise<boolean> {
+  if (!scopes) return true;
+  const manifest = await resolveAuthzOf(env, service);
+  if (!manifest) return false;
+  for (const s of scopes) {
+    const granted = manifest.scopeGrants[s];
+    if (granted === '*') return true;
+    if (granted?.includes(action)) return true;
+  }
+  return false;
+}
+
+/** Evaluates RBAC/ABAC + IAM policies/boundaries and returns the decision with explanation. */
+export async function explainCheck(
+  env: Env,
+  query: {
+    subject: Subject;
+    action: string;
+    orgId?: string | null;
+    resource?: Resource;
+    context?: Context;
+  },
+): Promise<CheckExplanation> {
+  const service = serviceOf(query.action);
+  const manifest = await resolveAuthzOf(env, service);
+  if (!Object.hasOwn(manifest?.permissions ?? {}, query.action)) {
+    throw new AuthzError(`unknown permission: ${query.action}`);
+  }
+  const now = query.context?.now ?? Math.floor(Date.now() / 1000);
+  const orgId = query.orgId ?? null;
+  const found = await effectiveRbac(env, {
+    subject: query.subject,
+    service,
+    orgId,
+    ...(query.context ? { context: query.context } : {}),
+  });
+  const key = resourceKey(query.resource);
+  const rbacAllowed =
+    found.permissions.has(query.action) ||
+    (key !== null && (found.scoped.get(query.action)?.has(key) ?? false));
+
+  let managed = false;
+  if (orgId !== null && query.subject.type === 'user') {
+    const row = await env.DB.prepare('SELECT 1 AS ok FROM users WHERE id = ? AND managed_by = ?')
+      .bind(query.subject.id, orgId)
+      .first<{ ok: number }>();
+    managed = row !== null;
+  }
+
+  const iam = await evaluateIamDecision(env.DB, {
+    subject: query.subject,
+    orgId,
+    action: query.action,
+    resourceKey: key ?? '*',
+    context: {
+      now,
+      aal2At: query.context?.aal2At ?? null,
+      ip: query.context?.ip ?? null,
+      managed,
+    },
+  });
+
+  if (iam.decision === 'deny') {
+    return {
+      allowed: false,
+      reason: 'explicit_deny',
+      rbacAllowed,
+      iamDecision: iam.decision,
+      boundaryBlocked: iam.boundaryBlocked,
+      matchedPolicies: iam.matchedPolicies,
+      roles: found.roles,
+    };
+  }
+  if (iam.boundaryBlocked) {
+    return {
+      allowed: false,
+      reason: 'boundary_blocked',
+      rbacAllowed,
+      iamDecision: iam.decision,
+      boundaryBlocked: true,
+      matchedPolicies: iam.matchedPolicies,
+      roles: found.roles,
+    };
+  }
+  if (!(await scopesAllowAction(env, service, query.context?.scopes, query.action))) {
+    return {
+      allowed: false,
+      reason: 'scope_limited',
+      rbacAllowed,
+      iamDecision: iam.decision,
+      boundaryBlocked: false,
+      matchedPolicies: iam.matchedPolicies,
+      roles: found.roles,
+    };
+  }
+  if (rbacAllowed) {
+    return {
+      allowed: true,
+      reason: 'rbac_allow',
+      rbacAllowed: true,
+      iamDecision: iam.decision,
+      boundaryBlocked: false,
+      matchedPolicies: iam.matchedPolicies,
+      roles: found.roles,
+    };
+  }
+  if (iam.decision === 'allow') {
+    return {
+      allowed: true,
+      reason: 'iam_allow',
+      rbacAllowed: false,
+      iamDecision: 'allow',
+      boundaryBlocked: false,
+      matchedPolicies: iam.matchedPolicies,
+      roles: found.roles,
+    };
+  }
+  return {
+    allowed: false,
+    reason: 'not_granted',
+    rbacAllowed: false,
+    iamDecision: 'neutral',
+    boundaryBlocked: false,
+    matchedPolicies: iam.matchedPolicies,
+    roles: found.roles,
+  };
+}
+
 /** Whether `subject` may do `action` (for `resource`, if given). Unknown permissions throw. */
 export async function check(
   env: Env,
@@ -348,19 +549,7 @@ export async function check(
     context?: Context;
   },
 ): Promise<boolean> {
-  const service = serviceOf(query.action);
-  if (!Object.hasOwn(authzOf(service)?.permissions ?? {}, query.action)) {
-    throw new AuthzError(`unknown permission: ${query.action}`);
-  }
-  const found = await effective(env, {
-    subject: query.subject,
-    service,
-    orgId: query.orgId ?? null,
-    ...(query.context ? { context: query.context } : {}),
-  });
-  if (found.permissions.has(query.action)) return true;
-  const key = resourceKey(query.resource);
-  return key !== null && (found.scoped.get(query.action)?.has(key) ?? false);
+  return (await explainCheck(env, query)).allowed;
 }
 
 /**
@@ -372,12 +561,13 @@ export async function subjectsWith(
   query: { action: string; orgId: string; context?: Context },
 ): Promise<Subject[]> {
   const service = serviceOf(query.action);
-  const manifest = authzOf(service);
+  const manifest = await resolveAuthzOf(env, service);
   if (!manifest || !Object.hasOwn(manifest.permissions, query.action)) {
     throw new AuthzError(`unknown permission: ${query.action}`);
   }
   const now = query.context?.now ?? Math.floor(Date.now() / 1000);
-  const holding = (role: string) => systemRole(role)?.permissions.includes(query.action) ?? false;
+  const holding = (role: string) =>
+    manifest.roles[role]?.permissions.includes(query.action) ?? false;
   const baseRoles = Object.entries(manifest.orgDefaults ?? {})
     .filter(([, role]) => holding(role))
     .map(([base]) => base);
