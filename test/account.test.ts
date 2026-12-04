@@ -245,9 +245,9 @@ describe('data export', () => {
         data: { service: '2earl MCP gateway', securityLog: [], stand_in_for: userId },
       },
       promptshare: {
-        service: 'Prompt share',
+        service: 'Prompt Share',
         status: 'included',
-        data: { service: 'Prompt share', securityLog: [], stand_in_for: userId },
+        data: { service: 'Prompt Share', securityLog: [], stand_in_for: userId },
       },
       emanet: {
         service: 'Emanet',

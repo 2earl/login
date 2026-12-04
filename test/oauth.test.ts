@@ -319,7 +319,7 @@ describe('consent page', () => {
     expect(html).toContain('This app named itself');
     expect(html).toContain('2earl MCP gateway (mcp.2earl.com)');
     expect(html).toContain('See which tools are available to you');
-    expect(html).toContain('Read your prompts and public prompts in Prompt share');
+    expect(html).toContain('Read your prompts and public prompts in Prompt Share');
   });
 
   it('cannot be framed and lets the approval redirect leave the site', async () => {

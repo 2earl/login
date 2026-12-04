@@ -361,14 +361,14 @@ Decided by the owner on 2026-11-09:
 - **Adding a service:** an entry on `/admin/services` (§4.38), then, if it takes deletions over a
   Service Binding and not at a webhook, its binding in `wrangler.jsonc`
   (docs/GATEWAY_INTEGRATION.md §5).
-- **Looking an account up by email (Prompt share only).** Decided by the owner on 2026-11-09, so
-  a prompt can be shared with someone by their address (Prompt share DESIGN §4.1). The named
+- **Looking an account up by email (Prompt Share only).** Decided by the owner on 2026-11-09, so
+  a prompt can be shared with someone by their address (Prompt Share DESIGN §4.1). The named
   entrypoint `PromptshareDirectory` (`src/directory.ts`) has one method, `uidForEmail(email)`:
   - it returns the user ID of the one **active** account with that **Google-verified** address;
   - it returns nothing for an unknown, unverified, suspended or ambiguous address;
   - it never returns the address itself, a name or anything else.
 
-  Only Prompt share's `wrangler.jsonc` binds it. Prompt share limits how often an author may
+  Only Prompt Share's `wrangler.jsonc` binds it. Prompt Share limits how often an author may
   try addresses that have no account, because the answer shows whether an address has one.
 
 ### 4.8a People lookup for 2earl KYC
@@ -380,7 +380,7 @@ entrypoint `KycDirectory` (`src/kyc-directory.ts`), bound only by KYC's `wrangle
 - `search(query)`: active accounts whose address or display name contains the query (3 to 254
   characters, wildcards literal), at most 10;
 - `findByEmail(email)`: the one active account with that verified address, or nothing (same rule
-  as Prompt share's lookup);
+  as Prompt Share's lookup);
 - `profiles(userIds)`: for up to 100 IDs KYC already holds, address, name and whether active.
 - `searchOrganizations(query)` (owner, 2026-11-28: typing an `org_…` ID to connect a customer
   was poor UX): active customer organizations (never an app's team) whose name contains the
@@ -390,7 +390,7 @@ entrypoint `KycDirectory` (`src/kyc-directory.ts`), bound only by KYC's `wrangle
   (SQLite `LIKE`).
 
 The people methods return account ID, address (primary, else a verified sign-in address),
-display name and active, nothing else. This is wider than Prompt share's lookup: `search` lets a KYC operator
+display name and active, nothing else. This is wider than Prompt Share's lookup: `search` lets a KYC operator
 administrator see the addresses of any 2earl account. KYC limits it to its `platform_admin`
 staff, who work for 2earl's operator, and logs each search without the query; KYC customers'
 members can't search.
@@ -1518,7 +1518,7 @@ answers as the code it replaces (`test/authz-parity.test.ts`); no runtime shadow
 **First-party scopes** (phase 13c, `firstPartyClients` in `src/services.ts`,
 `src/authz/client-policy.ts`). An app's own sign-in scope belongs to that app: `emanet:partner`,
 `emanet:field` and `emanet:control` to the three Emanet apps' metadata documents,
-`promptshare:account` to Prompt share's website. Before this, any client could ask for them and
+`promptshare:account` to Prompt Share's website. Before this, any client could ask for them and
 only the person's consent stood in the way. Checked at `/authorize` and at every code exchange
 and refresh (which covers the device flow and pushed requests). The owner turns it on in two
 steps on `/admin/apps`, without a deploy: **reporting** (the default) refuses nothing and lists
@@ -1703,7 +1703,7 @@ Decided by the owner on 2026-12-03: login defines services as data, and a servic
 organization only once an admin turned it on for that organization. Until then five services
 (mcp, promptshare, emanet, kyc, hr) were written in `src/services.ts`, later ones were rows of
 `registered_services` (migration 0041), and an organization was offered every service that had
-no customers of its own (its service-account page listed the MCP gateway and Prompt share's
+no customers of its own (its service-account page listed the MCP gateway and Prompt Share's
 endpoint whether it used them or not).
 
 **The catalog.** Every service is a row of `registered_services`: ID, name, resource, endpoints,
@@ -1850,7 +1850,7 @@ There is **no registration endpoint** (`clientRegistrationEndpoint` unset).
 |---|---|---|
 | `mcp:tools.read` | List tools and resources on the gateway | any client |
 | `mcp:<service>.<permission>` | Use one service behind the gateway, e.g. `mcp:promptshare.read`, `.write`, `.state` | any client |
-| `promptshare:account` | Sign in to Prompt share's website (its own resource, `https://promptshare.cc`) | Prompt share's website |
+| `promptshare:account` | Sign in to Prompt Share's website (its own resource, `https://promptshare.cc`) | Prompt Share's website |
 | `emanet:partner` | Sign in to Emanet Kurumsal for one's organization (`https://kurumsal.emanet.dev`) | Emanet Kurumsal |
 | `emanet:field` | Sign in to Emanet Saha as a field agent (`https://saha.emanet.dev`) | Emanet Saha |
 | `emanet:control` | Sign in to Emanet Merkez as 2earl staff (`https://merkez.emanet.dev`) | Emanet Merkez |

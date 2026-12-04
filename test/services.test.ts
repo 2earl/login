@@ -114,9 +114,9 @@ describe('service registry', () => {
     }
   });
 
-  it('finds Prompt share’s own MCP address, named and scoped as that address', () => {
+  it('finds Prompt Share’s own MCP address, named and scoped as that address', () => {
     const endpoint = serviceForResource(env, 'https://mcp.2earl.com/promptshare');
-    expect(endpoint).toMatchObject({ id: 'mcp', name: 'Prompt share' });
+    expect(endpoint).toMatchObject({ id: 'mcp', name: 'Prompt Share' });
     expect(Object.keys(endpoint?.scopes ?? {})).toEqual([
       'mcp:promptshare.read',
       'mcp:promptshare.write',
@@ -259,7 +259,7 @@ describe('account-deletion notices', () => {
     expect(result.delivered).toBe(1);
     expect(gateway.deleted).toEqual([userId]);
     expect(await count('deletion_notices', "service = 'mcp'")).toBe(0);
-    // Prompt share's and Emanet's notices wait for their bindings.
+    // Prompt Share's and Emanet's notices wait for their bindings.
     expect(await count('deletion_notices', "service = 'promptshare'")).toBe(1);
     expect(await count('deletion_notices', "service = 'emanet'")).toBe(1);
     expect(await count('audit_events', "event = 'user.deletion_delivered'")).toBe(1);

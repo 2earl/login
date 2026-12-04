@@ -1396,7 +1396,7 @@ export function adminAppsPage(
     '<form method="post" action="/admin/apps" class="stack-form">' +
     '<input type="hidden" name="action" value="rs_create">' +
     '<label class="field"><span>Name</span>' +
-    '<input name="name" type="text" required maxlength="100" autocomplete="off" placeholder="e.g. Prompt share backup server"></label>' +
+    '<input name="name" type="text" required maxlength="100" autocomplete="off" placeholder="e.g. Prompt Share backup server"></label>' +
     '<label class="field"><span>Checks tokens for</span><select name="resource" required>' +
     (params.resources ?? [])
       .map(

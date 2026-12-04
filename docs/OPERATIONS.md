@@ -124,7 +124,7 @@ be tried before production, so this is the plan when the owner decides on it:
   then wait for the owner's approval for production.
 - Terraform: a second HCP workspace `2earl-login-staging` from the same `infra/`, with the
   hostname and names as variables.
-- Services (gateway, Prompt share) get staging bindings the same way when they need one.
+- Services (gateway, Prompt Share) get staging bindings the same way when they need one.
 - Cost on Workers Paid: small (a second D1 and KV within the included limits) **[verify]**.
 
 ## 7. Routine

@@ -58,7 +58,7 @@ async function authorize(scope: string, resource: string, verifier = randomToken
 }
 
 describe('which client may ask for which scope', () => {
-  it('names each Emanet app and Prompt share’s website as the only client of its scope', () => {
+  it('names each Emanet app and Prompt Share’s website as the only client of its scope', () => {
     const emanet = serviceById('emanet');
     const promptshare = serviceById('promptshare');
     if (!emanet || !promptshare) throw new Error('missing service');

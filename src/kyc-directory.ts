@@ -81,7 +81,7 @@ export class KycDirectory extends WorkerEntrypoint<Env> {
 
   /**
    * The one active account with this verified address, or null for an unknown, unverified,
-   * suspended or ambiguous one (same rule as Prompt share's lookup).
+   * suspended or ambiguous one (same rule as Prompt Share's lookup).
    */
   async findByEmail(email: string): Promise<DirectoryPerson | null> {
     await ready(this.env.DB);

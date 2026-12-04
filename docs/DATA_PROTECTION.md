@@ -29,7 +29,7 @@ with German law on telemedia: TDDDG for cookies, DDG for the imprint **[verify]*
 | Data | Where | Source | Purpose |
 |---|---|---|---|
 | Google subject ID (`sub`) | D1 `identities` | Google ID token | Identify the account |
-| Email, `email_verified` | D1 `identities`, `users.primary_email` | Google | Show the account; contact on security issues; let Prompt share find the account when someone shares a prompt with that address (only the user ID is returned) |
+| Email, `email_verified` | D1 `identities`, `users.primary_email` | Google | Show the account; contact on security issues; let Prompt Share find the account when someone shares a prompt with that address (only the user ID is returned) |
 | Display name | D1 `users` | Google, or the user (`/welcome`, `/account/name`) | Show the account |
 | Email address of an email sign-in method | D1 `identities` (provider `email`), `users.primary_email` | User, verified with a code | Sign in; security notices |
 | Email codes in progress (address, HMACs of code, link and cookie, purpose, tries, IP prefix, times) | D1 `email_codes` | System | Verify the address; enforce send limits. Deleted 2 days after creation, and with the account |
