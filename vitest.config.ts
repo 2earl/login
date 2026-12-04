@@ -52,7 +52,7 @@ export default defineConfig(async () => {
           },
           workers: [
             standIn('mcp', '2earl MCP gateway'),
-            standIn('promptshare', 'Prompt share'),
+            standIn('promptshare', 'Prompt Share'),
             standIn('emanet-core', 'Emanet'),
             standIn('kyc', '2earl KYC'),
             standIn('hr', '2earl HR'),

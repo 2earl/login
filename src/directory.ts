@@ -2,8 +2,8 @@ import { WorkerEntrypoint } from 'cloudflare:workers';
 import { ready } from './runtime';
 
 /**
- * Prompt share's lookup of an account by email address, for sharing a prompt with someone
- * (DESIGN §4.8). A named entrypoint bound only by Prompt share (its wrangler.jsonc); the MCP
+ * Prompt Share's lookup of an account by email address, for sharing a prompt with someone
+ * (DESIGN §4.8). A named entrypoint bound only by Prompt Share (its wrangler.jsonc); the MCP
  * gateway and the public Internet can't reach it.
  *
  * Only active accounts and only addresses Google verified count. An address shared by more than

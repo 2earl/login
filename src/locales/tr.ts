@@ -385,8 +385,8 @@ export const tr: Catalog = {
     'Create one yourself': 'Kendiniz oluşturun',
     'Create organization': 'Kurumu oluştur',
     'Create the stream': 'Akışı oluştur',
-    'Create, change and delete your prompts in Prompt share':
-      'Prompt share’de prompt’larınızı oluşturma, değiştirme ve silme',
+    'Create, change and delete your prompts in Prompt Share':
+      'Prompt Share’de prompt’larınızı oluşturma, değiştirme ve silme',
     'Created new recovery codes': 'Yeni kurtarma kodları oluşturdu',
     'Created when you add your first passkey or app.':
       'İlk geçiş anahtarınızı veya uygulamanızı eklediğinizde oluşturulur.',
@@ -961,7 +961,7 @@ export const tr: Catalog = {
     'Phishing-resistant. Authenticator-app codes stop counting once someone has a passkey; recovery codes still work.':
       'Oltalamaya dayanıklı. Biri geçiş anahtarı eklediğinde doğrulama uygulaması kodları sayılmaz; kurtarma kodları çalışmaya devam eder.',
     Privacy: 'Gizlilik',
-    'Prompt share ({0})': 'Prompt share ({0})',
+    'Prompt Share ({0})': 'Prompt Share ({0})',
     'Protect your account': 'Hesabınızı koruyun',
     'Prove your company controls it, with a DNS record.':
       'Şirketinizin onu kontrol ettiğini bir DNS kaydıyla kanıtlayın.',
@@ -971,8 +971,8 @@ export const tr: Catalog = {
     Reactivate: 'Yeniden etkinleştir',
     Read: 'Okuma',
     'Read and write': 'Okuma ve yazma',
-    'Read your prompts and public prompts in Prompt share':
-      'Prompt share’deki prompt’larınızı ve herkese açık prompt’ları okuma',
+    'Read your prompts and public prompts in Prompt Share':
+      'Prompt Share’deki prompt’larınızı ve herkese açık prompt’ları okuma',
     'Recent activity': 'Son etkinlikler',
     'Recovery code': 'Kurtarma kodu',
     'Recovery code used': 'Kurtarma kodu kullanıldı',
@@ -1043,8 +1043,8 @@ export const tr: Catalog = {
     Save: 'Kaydet',
     'Save rules': 'Kuralları kaydet',
     'Save single sign-on': 'Çoklu oturum açmayı kaydet',
-    'Save to and read your shared sessions in Prompt share, including ones other people can see':
-      'Prompt share’deki paylaşılan oturumlarınıza kaydetme ve onları okuma (başkalarının da görebildikleri dahil)',
+    'Save to and read your shared sessions in Prompt Share, including ones other people can see':
+      'Prompt Share’deki paylaşılan oturumlarınıza kaydetme ve onları okuma (başkalarının da görebildikleri dahil)',
     'Save your recovery codes': 'Kurtarma kodlarınızı kaydedin',
     'Saved: leave empty to keep it': 'Kaydedildi: korumak için boş bırakın',
     'Scan this code with your authenticator app. It adds 2earl and starts showing six-digit codes.':
@@ -1124,7 +1124,7 @@ export const tr: Catalog = {
     'Sign in once. Decide which apps may act for you, and take it back at any time.':
       'Bir kez giriş yapın. Hangi uygulamaların sizin adınıza işlem yapabileceğine karar verin ve istediğiniz zaman geri alın.',
     'Sign in or create your account': 'Giriş yapın ya da hesabınızı oluşturun',
-    'Sign in to Prompt share': 'Prompt share’e giriş yapın',
+    'Sign in to Prompt Share': 'Prompt Share’e giriş yapın',
     'Sign in to Emanet Kurumsal for your organization':
       'Kuruluşunuz adına Emanet Kurumsal’a giriş yapın',
     'Sign in to Emanet Saha as a field agent': 'Emanet Saha’ya saha görevlisi olarak giriş yapın',
@@ -1814,7 +1814,7 @@ export const tr: Catalog = {
     'downloaded {0} days of the audit log': 'denetim kaydının {0} günlük kısmını indirdi',
     'e.g. Checked with the publisher on …': 'ör. Yayıncıyla … tarihinde kontrol edildi',
     'e.g. MacBook, YubiKey': 'ör. MacBook, YubiKey',
-    'e.g. Prompt share backup server': 'ör. Prompt share yedek sunucusu',
+    'e.g. Prompt Share backup server': 'ör. Prompt Share yedek sunucusu',
     'email code': 'e-posta kodu',
     'ended a session': 'bir oturumu sonlandırdı',
     'entered a wrong second-factor code': 'yanlış bir ikinci adım kodu girdi',
@@ -2666,8 +2666,8 @@ export const tr: Catalog = {
     'Good to know': 'Bilmekte fayda var',
     'Open this page': 'Bu sayfayı aç',
     'Your 2earl account': '2earl hesabınız',
-    'One account signs you in to every 2earl service: Emanet, KYC, Prompt share and the apps you connect. You never get a password from 2earl.':
-      'Tek bir hesap, tüm 2earl hizmetlerine giriş yapmanızı sağlar: Emanet, KYC, Prompt share ve bağladığınız uygulamalar. 2earl size asla parola vermez.',
+    'One account signs you in to every 2earl service: Emanet, KYC, Prompt Share and the apps you connect. You never get a password from 2earl.':
+      'Tek bir hesap, tüm 2earl hizmetlerine giriş yapmanızı sağlar: Emanet, KYC, Prompt Share ve bağladığınız uygulamalar. 2earl size asla parola vermez.',
     'Sign in with Google, with a code we email you, or with a passkey once you’ve added one.':
       'Google ile, e-postayla gönderdiğimiz bir kodla ya da eklediğiniz bir geçiş anahtarıyla giriş yapın.',
     'Type your work address on the sign-in page: if your organization connected its own sign-in, you go straight there.':

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { normaliseEmail } from '../src/directory';
 import { resetDatabase } from './helpers';
 
-/** Prompt share's lookup by email (DESIGN §4.8), called on the real named entrypoint. */
+/** Prompt Share's lookup by email (DESIGN §4.8), called on the real named entrypoint. */
 
 async function user(id: string, email: string, verified = 1, status = 'active') {
   await env.DB.batch([
