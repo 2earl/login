@@ -106,6 +106,13 @@ describe('icons', () => {
     expect(fetched).toHaveLength(2);
   });
 
+  it('of 2earl Books is the one its site serves', async () => {
+    const row = await env.DB.prepare(
+      "SELECT icon_url FROM registered_services WHERE id = 'books'",
+    ).first<{ icon_url: string }>();
+    expect(row?.icon_url).toBe('https://books.2earl.com/icon.svg');
+  });
+
   it('fall back to a letter, and a site that sends no image is asked again only a day later', async () => {
     const app = makeIconApp();
     sites['https://billing.example/'] = () => new Response('nope', { status: 500 });
