@@ -23,7 +23,18 @@ import { authorizationServer } from './oauth';
 import { logoutEverywhere } from './backchannel-logout';
 import { listDomains } from './org-domains';
 import { orgAuditEvents, publicRecord } from './org-audit';
-import { listMembers, removeMember, setRole } from './orgs';
+import {
+  createInvitation,
+  deleteInvitation,
+  listInvitations,
+  listMembers,
+  removeMember,
+  setRole,
+} from './orgs';
+import { deleteUser } from './deletion';
+import { normaliseEmail } from './directory';
+import { invitationMail, sendMail } from './mail';
+import { openApiDocument } from './openapi';
 import { setting } from './config';
 
 /**
@@ -476,6 +487,145 @@ export function registerOrgApiRoutes(app: Hono<AppEnv>, deps: Deps): void {
     return json({ id: member.userId, removed: true });
   });
 
+  // ---- The organization, invitations, managed accounts (DESIGN §4.49) --------------------------
+
+  app.get('/api/v1/organization', async (c) => {
+    const auth = await authenticate(c, 'read');
+    if (auth instanceof Response) return auth;
+    const org = await c.env.DB.prepare(
+      `SELECT o.id, o.name, o.status, o.created_at,
+              (SELECT COUNT(*) FROM org_members m WHERE m.org_id = o.id) AS members
+       FROM organizations o WHERE o.id = ?`,
+    )
+      .bind(auth.orgId)
+      .first<{ id: string; name: string; status: string; created_at: number; members: number }>();
+    if (!org) return problem(404, 'not_found', 'No such organization.');
+    const { results: services } = await c.env.DB.prepare(
+      'SELECT service, status FROM org_services WHERE org_id = ? ORDER BY service',
+    )
+      .bind(auth.orgId)
+      .all<{ service: string; status: string }>();
+    return json({
+      id: org.id,
+      name: org.name,
+      status: org.status,
+      members: org.members,
+      services,
+      created_at: new Date(org.created_at * 1000).toISOString(),
+    });
+  });
+
+  app.get('/api/v1/invitations', async (c) => {
+    const auth = await authenticate(c, 'read');
+    if (auth instanceof Response) return auth;
+    const open = await listInvitations(c.env.DB, auth.orgId, deps.now());
+    return json({
+      data: open.map((i) => ({
+        id: i.id,
+        email: i.email,
+        role: i.role,
+        created_at: new Date(i.createdAt * 1000).toISOString(),
+        expires_at: new Date(i.expiresAt * 1000).toISOString(),
+      })),
+    });
+  });
+
+  app.post('/api/v1/invitations', async (c) => {
+    const auth = await authenticate(c, 'write');
+    if (auth instanceof Response) return auth;
+    const body = (await c.req.json().catch(() => null)) as {
+      email?: unknown;
+      role?: unknown;
+    } | null;
+    const email = typeof body?.email === 'string' ? normaliseEmail(body.email) : null;
+    const role = body?.role ?? 'member';
+    if (!email) return problem(400, 'invalid_email', 'Give a valid `email`.');
+    if (role !== 'member' && role !== 'admin' && role !== 'auditor') {
+      return problem(400, 'invalid_role', '`role` is "member", "admin" or "auditor".');
+    }
+    // The invitation names whoever made the key; the email says it came from the organization.
+    const key = await c.env.DB.prepare(
+      `SELECT COALESCE(k.created_by,
+                (SELECT user_id FROM org_members WHERE org_id = k.org_id AND role = 'owner' LIMIT 1))
+                AS inviter
+       FROM org_api_keys k WHERE k.id = ?`,
+    )
+      .bind(auth.keyId)
+      .first<{ inviter: string | null }>();
+    if (!key?.inviter) return problem(409, 'no_owner', 'The organization has no owner.');
+    const now = deps.now();
+    const result = await createInvitation(c.env, now, {
+      orgId: auth.orgId,
+      email,
+      role,
+      invitedBy: key.inviter,
+    });
+    if (!result.ok) {
+      return problem(
+        409,
+        result.reason,
+        {
+          member: 'That address already belongs to a member.',
+          invited: 'That address already has an open invitation.',
+          full: 'The organization has reached its limit of members and invitations.',
+        }[result.reason],
+      );
+    }
+    const org = await c.env.DB.prepare('SELECT name FROM organizations WHERE id = ?')
+      .bind(auth.orgId)
+      .first<{ name: string }>();
+    workerCtx(c).waitUntil(
+      sendMail(
+        c.env,
+        email,
+        invitationMail({
+          org: org?.name ?? '',
+          inviter: org?.name ?? null,
+          role,
+          link: `${c.env.ISSUER}/invite/${result.token}`,
+        }),
+      ),
+    );
+    await record(auth.orgId, auth.keyId, 'org.invited', { invitation: result.id, role })(c);
+    return json({ id: result.id, email, role }, 201);
+  });
+
+  app.post('/api/v1/invitations/:id/revoke', async (c) => {
+    const auth = await authenticate(c, 'write');
+    if (auth instanceof Response) return auth;
+    const id = c.req.param('id');
+    if (!(await deleteInvitation(c.env.DB, auth.orgId, id))) {
+      return problem(404, 'not_found', 'No such invitation.');
+    }
+    await record(auth.orgId, auth.keyId, 'org.invitation_revoked', { invitation: id })(c);
+    return json({ id, revoked: true });
+  });
+
+  // Deletes an account the organization manages, with its data in every service (§4.45).
+  app.post('/api/v1/members/:id/delete', async (c) => {
+    const auth = await authenticate(c, 'write');
+    if (auth instanceof Response) return auth;
+    const member = await memberFor(c, auth.orgId, c.req.param('id'));
+    if (member instanceof Response) return member;
+    if (!(await isManagedBy(c.env.DB, member.userId, auth.orgId))) {
+      return problem(409, 'not_managed', 'Only accounts the organization manages can be deleted.');
+    }
+    const result = await deleteUser(c.env, deps.now(), {
+      userId: member.userId,
+      reason: 'organization',
+      actor: auth.orgId,
+      ipPrefix: clientIp(c),
+    });
+    if (!result.ok) {
+      return json(
+        { error: 'deletion_pending', message: 'Access was taken away; the deletion is retried.' },
+        202,
+      );
+    }
+    await record(auth.orgId, auth.keyId, 'org.account_deleted', {})(c);
+    return json({ deleted: true });
+  });
+
   // The reference, for customers, from docs/API.md (scripts/api-docs.mjs).
   app.get('/docs/api', (c) =>
     c.html(
@@ -483,6 +633,11 @@ export function registerOrgApiRoutes(app: Hono<AppEnv>, deps: Deps): void {
         section: 'Developers',
       }),
     ),
+  );
+
+  // OpenAPI 3.1 for both APIs (DESIGN §4.49).
+  app.get('/docs/openapi.json', (c) =>
+    c.json(openApiDocument(c.env.ISSUER), 200, { 'Cache-Control': 'public, max-age=300' }),
   );
 
   app.all('/api/v1/*', () => problem(404, 'not_found', 'No such endpoint.'));

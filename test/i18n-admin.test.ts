@@ -86,6 +86,7 @@ describe('account, admin and organization pages in Turkish', () => {
       '/admin/settings',
       '/admin/deletions',
       '/admin/temporary',
+      '/admin/api-keys',
       '/admin/log',
       '/admin/team',
       `/orgs/${orgId}`,

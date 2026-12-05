@@ -3260,6 +3260,30 @@ export const tr: Catalog = {
     '“{0}” must be a whole number from {1} to {2}. Nothing was saved.':
       '“{0}” {1} ile {2} arasında bir tam sayı olmalıdır. Hiçbir şey kaydedilmedi.',
     'Setting changed': 'Ayar değiştirildi',
+    // Platform API (DESIGN §4.49).
+    'Platform API': 'Platform API’si',
+    'Keys for scripts that do what staff do here. A key acts with its role, never on the owner or staff, and never changes settings or staff.':
+      'Personelin burada yaptıklarını yapan betikler için anahtarlar. Bir anahtar kendi rolüyle davranır; sahip ya da personel üzerinde hiçbir zaman işlem yapmaz, ayarları ya da personeli hiçbir zaman değiştirmez.',
+    'New key': 'Yeni anahtar',
+    'e.g. Support desk sync': 'ör. Destek masası eşitlemesi',
+    'Support: read, and sign people out': 'Destek: okur ve kişilerin oturumunu kapatır',
+    'Admin: users, organizations, sign-up, apps':
+      'Yönetici: kullanıcılar, kurumlar, kayıt, uygulamalar',
+    'Days until it expires': 'Süresi dolana kadar gün',
+    Never: 'Hiçbir zaman',
+    'Make key': 'Anahtar oluştur',
+    Keys: 'Anahtarlar',
+    'No keys.': 'Anahtar yok.',
+    'Key made.': 'Anahtar oluşturuldu.',
+    'Key revoked.': 'Anahtar iptal edildi.',
+    'Copy the key now: it isn’t shown again.': 'Anahtarı şimdi kopyalayın: bir daha gösterilmez.',
+    'There are already ten keys. Revoke one first.':
+      'Zaten on anahtar var. Önce birini iptal edin.',
+    'Doesn’t expire': 'Süresi dolmaz',
+    'Base URL <0/>, with <1/> and the key. The reference is at <2>/docs/api</2>, the OpenAPI document at <3>/docs/openapi.json</3>.':
+      'Temel URL <0/>; <1/> ve anahtarla. Başvuru <2>/docs/api</2> adresinde, OpenAPI belgesi <3>/docs/openapi.json</3> adresinde.',
+    'Platform API key made': 'Platform API anahtarı oluşturuldu',
+    'Platform API key revoked': 'Platform API anahtarı iptal edildi',
     // Configurable for other companies (DESIGN §4.48).
     'People directory (the <0>Directory</0> entrypoint)':
       'Kişi dizini (<0>Directory</0> giriş noktası)',

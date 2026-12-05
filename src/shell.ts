@@ -132,6 +132,7 @@ export type AdminNavKey =
   | 'settings'
   | 'deletions'
   | 'temporary'
+  | 'apikeys'
   | 'log'
   | 'team'
   | 'guide';
@@ -196,6 +197,13 @@ export const ADMIN_NAV: {
     group: 'Platform',
     icon: 'trash',
   },
+  {
+    key: 'apikeys',
+    label: 'Platform API',
+    href: '/admin/api-keys',
+    group: 'Platform',
+    icon: 'key',
+  },
   { key: 'log', label: 'Security log', href: '/admin/log', group: 'Platform', icon: 'log' },
   { key: 'guide', label: 'Admin guide', href: '/admin/guide', group: 'Help', icon: 'book' },
 ];
@@ -222,6 +230,7 @@ export function guideHref(path: string): string {
       settings: 'settings',
       deletions: 'deletions',
       temporary: 'temporary',
+      'api-keys': 'apikeys',
       log: 'log',
     };
     return `/admin/guide#${map[key] ?? 'overview'}`;

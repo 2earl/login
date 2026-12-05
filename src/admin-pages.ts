@@ -9,6 +9,7 @@ import { icon, type IconName } from './icons';
 import { serviceName, type Team } from './customers';
 import type { DeletionRow } from './deletion';
 import type { TemporaryPurpose, TemporaryUser } from './temporary-users';
+import type { PlatformKey } from './platform-api';
 import {
   GROUPS,
   ITEMS,
@@ -36,6 +37,7 @@ export type AdminTab =
   | 'settings'
   | 'deletions'
   | 'temporary'
+  | 'apikeys'
   | 'log'
   | 'team';
 
@@ -1726,6 +1728,8 @@ const EVENT_LABEL: Record<AuditEvent, string> = {
   'admin.temp_user_extended': 'Temporary user extended',
   'admin.temp_user_deleted': 'Temporary user deleted',
   'user.temporary_expired': 'Temporary user expired',
+  'admin.api_key_created': 'Platform API key made',
+  'admin.api_key_revoked': 'Platform API key revoked',
   'admin.invitation_removed': 'Invitation removed',
   'admin.user_suspended': 'User suspended',
   'admin.user_reactivated': 'User reactivated',
@@ -2438,6 +2442,58 @@ export function adminTemporaryPage(
     params,
     {
       lead: 'Accounts for an app directory’s reviewers, a demo or a pilot: a generated address and password, deleted with their data when they expire.',
+    },
+  );
+}
+
+// ---- Platform API keys (DESIGN §4.49) -----------------------------------------------------------
+
+/** /admin/api-keys: keys for the platform API, made by the owner. */
+export function adminApiKeysPage(
+  params: AdminView & {
+    keys: PlatformKey[];
+    now: number;
+    issuer: string;
+    made?: { name: string; key: string } | null;
+  },
+): string {
+  const rows = params.keys
+    .map(
+      (k) =>
+        '<li class="admin-row"><div class="app-main">' +
+        `<p class="app-name">${escapeHtml(k.name)}${chip(k.role === 'admin' ? 'Admin' : 'Support', 'brand')}${k.expiresAt !== null && k.expiresAt <= params.now ? chip('Expired', 'alert') : ''}</p>` +
+        facts([
+          `Made ${formatDate(k.createdAt)}`,
+          k.expiresAt ? `Expires ${formatDate(k.expiresAt)}` : 'Doesn’t expire',
+          k.lastUsedAt ? `Last used ${dateTime(k.lastUsedAt)} UTC` : 'Never used',
+        ]) +
+        '</div><div class="row-actions">' +
+        actionForm('/admin/api-keys', { action: 'revoke', id: k.id }, 'Revoke', 'danger') +
+        '</div></li>',
+    )
+    .join('');
+  return adminPage(
+    'apikeys',
+    'Platform API',
+    (params.made
+      ? '<div class="secret-once" role="status"><p class="section-text">Copy the key now: it isn’t shown again.</p>' +
+        `<p><code class="secret">${escapeHtml(params.made.key)}</code></p></div>`
+      : '') +
+      '<section class="section" aria-labelledby="key-new"><h2 id="key-new">New key</h2>' +
+      '<form method="post" action="/admin/api-keys" class="stack-form">' +
+      '<input type="hidden" name="action" value="create">' +
+      '<label class="field"><span>Name</span><input name="name" type="text" required maxlength="80" autocomplete="off" placeholder="e.g. Support desk sync"></label>' +
+      '<label class="field"><span>Role</span><select name="role"><option value="support">Support: read, and sign people out</option><option value="admin">Admin: users, organizations, sign-up, apps</option></select></label>' +
+      '<label class="field"><span>Days until it expires</span><input name="days" type="number" min="1" max="730" placeholder="Never"></label>' +
+      '<button class="button primary" type="submit">Make key</button></form></section>' +
+      '<section class="section" aria-labelledby="key-list">' +
+      `<h2 id="key-list">Keys <span class="count">${String(params.keys.length)}</span></h2>` +
+      (rows ? `<ul class="admin-list">${rows}</ul>` : '<p class="empty">No keys.</p>') +
+      `<p class="hint">Base URL <code>${escapeHtml(params.issuer)}/api/v1/admin</code>, with <code>Authorization: Bearer</code> and the key. The reference is at <a href="/docs/api">/docs/api</a>, the OpenAPI document at <a href="/docs/openapi.json">/docs/openapi.json</a>.</p>` +
+      '</section>',
+    params,
+    {
+      lead: 'Keys for scripts that do what staff do here. A key acts with its role, never on the owner or staff, and never changes settings or staff.',
     },
   );
 }

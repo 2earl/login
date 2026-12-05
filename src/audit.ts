@@ -57,6 +57,8 @@ export type AuditEvent =
   | 'admin.temp_user_extended'
   | 'admin.temp_user_deleted'
   | 'user.temporary_expired'
+  | 'admin.api_key_created'
+  | 'admin.api_key_revoked'
   | 'admin.invitation_removed'
   | 'admin.user_suspended'
   | 'admin.user_reactivated'
