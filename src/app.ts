@@ -476,9 +476,11 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     await withShell({ viewer, path: c.req.path }, () => next());
   });
 
-  // Search engines: nothing here to index (DESIGN §4.31); 2earl.com is the public site.
+  // Search engines: nothing here to index (DESIGN §4.31); 2earl.com is the public site. Crawling
+  // stays allowed so crawlers can read `X-Robots-Tag: noindex` on every answer: a robots.txt
+  // block hides that header, and a blocked address linked from elsewhere can still be indexed.
   app.get('/robots.txt', (c) =>
-    c.text('User-agent: *\nDisallow: /\n', 200, { 'Cache-Control': 'public, max-age=86400' }),
+    c.text('User-agent: *\nAllow: /\n', 200, { 'Cache-Control': 'public, max-age=86400' }),
   );
 
   app.get('/', async (c) =>

@@ -22,6 +22,12 @@ describe('placeholder worker', () => {
     expect(await res.json()).toEqual({ status: 'ok', d1: true, kv: true });
   });
 
+  it('lets crawlers in so they see noindex', async () => {
+    const robots = await get('/robots.txt');
+    expect(await robots.text()).toBe('User-agent: *\nAllow: /\n');
+    expect((await get('/')).headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
+  });
+
   it('returns a JSON 404 for unknown paths', async () => {
     const res = await get('/no-such-page');
     expect(res.status).toBe(404);
