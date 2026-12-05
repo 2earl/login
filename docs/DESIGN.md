@@ -519,7 +519,8 @@ authorization code flow (with PKCE). Discovery is at `/.well-known/openid-config
 
 **Request.**
 - `scope=openid`, optionally `profile` (the name) and `email` (the address, always verified).
-- `openid` can't be combined with a 2earl service's scopes. The token is for the account's
+- `profile` and `email` can't be combined with a 2earl service's scopes; `openid` alone can
+  (§4.57). Without a service, the token is for the account's
   UserInfo endpoint (`${ISSUER}/userinfo`), which is the library's `defaultResource`, so an
   OpenID Connect client may leave out `resource`. Every other request must still name its
   resource (RFC 8707, MCP).
@@ -2201,6 +2202,20 @@ service the access is for with its icon.
   day; a site that fails keeps its last good icon. Served with `nosniff` and a sandboxing CSP.
 - **Without an icon**, a letter drawn by login. Only signed-in people may ask, so the routes can't
   be used to make login fetch arbitrary sites.
+
+### 4.57 A service's app signs the person in too (2026-12-05)
+
+`openid` may be asked beside a service's own scopes, with that service as `resource`: the access
+token is for the service, as always, and an ID token comes beside it with `sub` (pairwise per
+site), `sid`, `nonce`, `auth_time`, `acr` and `amr`, so the app can match OpenID Connect
+back-channel logout to its sessions. `profile`, `email` and `organizations` stay login's own and
+are refused with a service's scopes (`invalid_scope`); the access token, being for the service,
+can't read UserInfo. `openid` alone with a service's resource is offered that service's scopes, like
+a request naming none of them (§4.41).
+
+Before, `openid` with a service's scopes was refused outright. Emanet's three apps ask for
+`openid emanet:…` since their back-channel logout (2026-12-02), and every sign-in there failed
+with `invalid_scope` from then until this change.
 
 ## 5. Protocol surface
 

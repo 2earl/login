@@ -295,6 +295,17 @@ async function grantProps(
   return props;
 }
 
+/**
+ * What a grant may hold: the service's scopes asked for, and `openid` when asked, so a service's
+ * app gets an ID token beside its access token (DESIGN §4.57). `openid` alone is no grant.
+ */
+function grantable(service: Service, scope: readonly string[]): string[] {
+  const own = scopesFor(service, scope);
+  return scope.includes('openid') && !own.includes('openid') && own.length > 0
+    ? ['openid', ...own]
+    : own;
+}
+
 /** How a service reads on the consent page: what it is, then the host it lives on. */
 function resourceLabel(service: Service, resource: string): string {
   return `${service.name} (${new URL(resource).host})`;
@@ -1095,20 +1106,22 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       );
     }
 
-    if (openid && !request.scope.every((s) => Object.hasOwn(service.scopes, s))) {
-      // An OpenID Connect request is for the account alone: never mixed with a service's scopes.
+    if (openid && !request.scope.every((s) => s === 'openid' || Object.hasOwn(service.scopes, s))) {
+      // A service's app may sign the person in too (`openid` beside its scopes, for an ID token
+      // with `sid` and back-channel logout, DESIGN §4.57); the account's details (`profile`,
+      // `email`, `organizations`) stay login's own.
       return c.redirect(
         authorizationErrorRedirect(
           request,
           'invalid_scope',
-          'openid can’t be combined with service scopes',
+          'Only openid can be combined with a service’s scopes',
         ),
         302,
       );
     }
     // A client that asks for none of the service's permissions (no `scope`, or only others')
     // is offered all it may have; the person still chooses on the consent page (§4.41).
-    if (!openid && scopesFor(service, request.scope).length === 0) {
+    if ((!openid || service.id !== IDENTITY.id) && scopesFor(service, request.scope).length === 0) {
       const all = Object.keys(service.scopes);
       const refusedAll = new Set(refusedScopes(c.env, service, request.clientId, all));
       request.scope = [...request.scope, ...all.filter((s) => !refusedAll.has(s))];
@@ -1271,7 +1284,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
 
     const remember = { secret: c.env.CONSENT_REMEMBER_SECRET, subject: session.user.id };
     if (!prompt.has('consent') && (await oauth.isConsentRemembered(c.req.raw, request, remember))) {
-      const scope = scopesFor(service, request.scope);
+      const scope = grantable(service, request.scope);
       const { redirectTo } = await oauth.completeAuthorization({
         request,
         userId: session.user.id,
@@ -1302,7 +1315,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       .bind(request.clientId)
       .first<{ t: number }>();
 
-    const offered = scopesFor(service, details.scope);
+    const offered = grantable(service, details.scope);
     const html = consentPage({
       handle: consent.handle,
       offeredMac: await offeredScopesMac(c.env, consent.handle, offered),
@@ -1323,7 +1336,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       redirectIsLoopback: details.redirectIsLoopback,
       resource: resourceLabel(service, request.resource),
       scopes: await Promise.all(
-        scopesFor(service, details.scope).map(async (scope) => ({
+        grantable(service, details.scope).map(async (scope) => ({
           scope,
           label: await resolveScopeLabel(c.env, scope),
         })),
@@ -1415,7 +1428,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       // The resource comes from server-side storage; a scope of another service never passes.
       const approvedService = await resolveServiceForResource(c.env, approved.request.resource);
       const approvedScope = approvedService
-        ? scopesFor(approvedService, approved.request.scope)
+        ? grantable(approvedService, approved.request.scope)
         : [];
       if (approvedScope.length === 0) {
         return c.html(messagePage(MESSAGES.consentExpired, 'Approval stopped'), 400);
