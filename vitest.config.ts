@@ -56,6 +56,7 @@ export default defineConfig(async () => {
             standIn('emanet-core', 'Emanet'),
             standIn('kyc', '2earl KYC'),
             standIn('hr', '2earl HR'),
+            standIn('books', '2earl Books'),
           ],
         },
       }),

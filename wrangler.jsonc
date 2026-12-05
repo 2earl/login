@@ -71,6 +71,7 @@
     { "binding": "EMANET_EVENTS", "service": "emanet-core", "entrypoint": "AccountEvents" },
     { "binding": "KYC_EVENTS", "service": "kyc", "entrypoint": "AccountEvents" },
     { "binding": "HR_EVENTS", "service": "hr", "entrypoint": "AccountEvents" },
+    { "binding": "BOOKS_EVENTS", "service": "books", "entrypoint": "AccountEvents" },
   ],
 
   // Sign-in codes and security notices (src/mail.ts), from noreply@2earl.com only. Sending to

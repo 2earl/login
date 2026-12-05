@@ -2270,6 +2270,12 @@ export const tr: Catalog = {
       'İK müşteri kurumlarını kaydetme ve yönetme (platform)',
     'Inspect tenant status for platform support': 'Platform desteği için kurum durumunu inceleme',
     '2earl HR': '2earl İK',
+    '2earl Books': '2earl Books',
+    'Search and read the books in 2earl Books':
+      '2earl Books’taki eserlerde arama yapma ve onları okuma',
+    'Save, change and delete your notes in 2earl Books':
+      '2earl Books’taki notlarınızı kaydetme, değiştirme ve silme',
+    'Sign in to 2earl Books': '2earl Books’ta oturum açma',
     'HR Organization Owner': 'İK Kurum Sahibi',
     'People and Compliance Admin': 'İnsan ve Uyum Yöneticisi',
     Recruiter: 'İşe Alım Uzmanı',
