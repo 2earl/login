@@ -239,7 +239,8 @@ describe('signing in with a password', () => {
     expect(locked.status).toBe(429);
     now += 16 * 60;
     expect((await post('/login/password', { email: ADDRESS, password: GOOD })).status).toBe(303);
-  });
+    // A dozen scrypt hashes: slow on a busy CI runner.
+  }, 30_000);
 
   it('follows the second-factor rules like every other way in', () => {
     const required = envOverride({ MFA_REQUIRED: 'true' });
