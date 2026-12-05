@@ -27,6 +27,10 @@ export interface EmailCodeRow {
   returnTo: string | null;
   attempts: number;
   expiresAt: number;
+  /** sign_up, reset_password (DESIGN §4.46): the password's hash, waiting for the address. */
+  pendingHash: string | null;
+  /** sign_up: the name given with it. */
+  pendingName: string | null;
 }
 
 interface Row {
@@ -38,6 +42,8 @@ interface Row {
   attempts: number;
   expires_at: number;
   code_hash: string;
+  pending_hash: string | null;
+  pending_name: string | null;
 }
 
 function toRow(row: Row): EmailCodeRow {
@@ -49,6 +55,8 @@ function toRow(row: Row): EmailCodeRow {
     returnTo: row.return_to,
     attempts: row.attempts,
     expiresAt: row.expires_at,
+    pendingHash: row.pending_hash,
+    pendingName: row.pending_name,
   };
 }
 
@@ -106,6 +114,8 @@ export async function createEmailCode(
     userId?: string | null;
     returnTo?: string | null;
     ipPrefix: string | null;
+    pendingHash?: string | null;
+    pendingName?: string | null;
   },
 ): Promise<{ cookieValue: string; code: string; linkToken: string }> {
   const cookieValue = randomToken(32);
@@ -118,8 +128,9 @@ export async function createEmailCode(
     db
       .prepare(
         `INSERT INTO email_codes
-           (id_hash, email, code_hash, link_hash, purpose, user_id, return_to, ip_prefix, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id_hash, email, code_hash, link_hash, purpose, user_id, return_to, ip_prefix, created_at,
+            expires_at, pending_hash, pending_name)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         idHash,
@@ -132,6 +143,8 @@ export async function createEmailCode(
         input.ipPrefix,
         now,
         now + setting('signin.email_code_minutes'),
+        input.pendingHash ?? null,
+        input.pendingName ?? null,
       ),
   ]);
   return { cookieValue, code, linkToken };

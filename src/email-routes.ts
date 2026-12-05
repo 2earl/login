@@ -51,6 +51,11 @@ import {
   userForEmail,
 } from './users';
 import { setting } from './config';
+import { logoutEverywhere } from './backchannel-logout';
+import { captchaFor, captchaPassed, verifyCaptcha } from './captcha';
+import { instance } from './instance';
+import { accountForPassword, passwordState, setPasswordStatement } from './passwords';
+import { captchaHtml } from './security-headers';
 
 /**
  * Sign-in with a code sent by email (DESIGN §4.9), and everything else a code confirms: deleting
@@ -61,7 +66,15 @@ import { setting } from './config';
 export async function sendCode(
   c: AppContext,
   now: number,
-  input: { email: string; purpose: CodePurpose; userId?: string | null; returnTo?: string | null },
+  input: {
+    email: string;
+    purpose: CodePurpose;
+    userId?: string | null;
+    returnTo?: string | null;
+    /** sign_up, reset_password: the new password's hash, applied once the code is confirmed. */
+    pendingHash?: string | null;
+    pendingName?: string | null;
+  },
   page: { resent?: boolean } = {},
 ): Promise<Response> {
   const ip = clientIp(c);
@@ -110,6 +123,22 @@ export function registerEmailRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const session = c.get('session');
     if (session && form.get('reauth') !== '1') return c.redirect(safeReturnTo(returnTo), 303);
     const typed = typeof form.get('email') === 'string' ? (form.get('email') as string) : '';
+    // A captcha before a code is emailed (DESIGN §4.46); not to confirm it's you when signed in.
+    if (!session) {
+      const captcha = await verifyCaptcha(c.env, deps.fetch, 'email_code', form, clientIp(c));
+      if (!captchaPassed(captcha)) {
+        const siteKey = await captchaFor(c.env, 'email_code');
+        const html = signInPage({
+          returnTo,
+          mode: await signupMode(c.env),
+          methods: await enabledMethods(c.env),
+          error: 'Confirm you’re a person, then try again.',
+          email: typed.slice(0, 254),
+          captcha: siteKey,
+        });
+        return siteKey ? captchaHtml(html, 400) : mfaHtml(html, 400);
+      }
+    }
     const email = normaliseEmail(typed);
     if (!email) {
       return mfaHtml(
@@ -246,6 +275,8 @@ export function registerEmailRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const row = result.row;
     if (row.purpose === 'delete_account') return completeDeletion(c, now, row);
     if (row.purpose === 'link_email') return completeLink(c, now, row);
+    if (row.purpose === 'sign_up') return completeSignUp(c, now, row);
+    if (row.purpose === 'reset_password') return completeReset(c, now, row);
 
     let userId = await userForEmail(c.env.DB, row.email);
     let created = false;
@@ -334,6 +365,79 @@ export function registerEmailRoutes(app: Hono<AppEnv>, deps: Deps): void {
       });
     }
     return c.redirect('/account?added=email', 303);
+  }
+
+  /**
+   * Sign-up with a password (DESIGN §4.46), once the address is proven: the account, its email
+   * method, its password and the terms it accepted, in one batch.
+   */
+  async function completeSignUp(c: AppContext, now: number, row: EmailCodeRow) {
+    const ip = clientIp(c);
+    if (!row.pendingHash) return c.html(messagePage(MESSAGES.codeExpired), 400);
+    // An address that already has an account isn't given a second one (THREAT_MODEL B3).
+    if (await accountWithEmail(c.env.DB, row.email)) {
+      await audit(c.env.DB, now, 'login.denied', {
+        ipPrefix: ip,
+        detail: { reason: 'has_account' },
+      });
+      return c.html(messagePage(MESSAGES.alreadyHasAccount), 409);
+    }
+    if ((await signupMode(c.env)) === 'invite' && !(await emailInvited(c.env.DB, row.email))) {
+      await audit(c.env.DB, now, 'login.denied', {
+        ipPrefix: ip,
+        detail: { reason: 'not_allowlisted' },
+      });
+      return c.html(messagePage(MESSAGES.notInvited), 403);
+    }
+    const userId = await createEmailUser(c.env.DB, now, row.email);
+    const terms = instance(c.env).links.terms;
+    await c.env.DB.batch([
+      setPasswordStatement(c.env.DB, now, userId, row.pendingHash),
+      c.env.DB.prepare(
+        `INSERT INTO terms_acceptances (user_id, version, accepted_at) VALUES (?, ?, ?)
+         ON CONFLICT DO NOTHING`,
+      ).bind(userId, terms || 'none', now),
+    ]);
+    if (row.pendingName) await setDisplayName(c.env.DB, now, userId, row.pendingName);
+    await audit(c.env.DB, now, 'user.created', {
+      actorUserId: userId,
+      ipPrefix: ip,
+      detail: { method: 'password' },
+    });
+    await adoptNewAccount(c.env.DB, now, userId, row.email);
+    const refusal = await signInRefusal(c, userId, 'password');
+    if (refusal) return c.html(messagePage(refusal), 403);
+    return startSession(c, now, userId, row.returnTo, { welcome: true, method: 'password' });
+  }
+
+  /**
+   * A new password through a code to the address (DESIGN §4.46). Only for an account that has a
+   * password already: an account that signs in another way doesn't get one this way (B3).
+   */
+  async function completeReset(c: AppContext, now: number, row: EmailCodeRow) {
+    const ip = clientIp(c);
+    const userId = await accountForPassword(c.env.DB, row.email);
+    if (!row.pendingHash || !userId || !(await passwordState(c.env.DB, userId)).set) {
+      await audit(c.env.DB, now, 'login.denied', {
+        ipPrefix: ip,
+        detail: { reason: 'no_password' },
+      });
+      return c.html(messagePage(MESSAGES.noPassword), 404);
+    }
+    await c.env.DB.batch([
+      setPasswordStatement(c.env.DB, now, userId, row.pendingHash),
+      // Whoever knew the old password is signed out everywhere.
+      c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
+    ]);
+    await logoutEverywhere(c.env, deps.fetch, now, userId);
+    await audit(c.env.DB, now, 'password.reset', { actorUserId: userId, ipPrefix: ip });
+    notifyLater(c, userId, { kind: 'password_changed' });
+    if (!(await isUserActive(c.env.DB, userId))) {
+      return c.html(messagePage(MESSAGES.accountSuspended), 403);
+    }
+    const refusal = await signInRefusal(c, userId, 'password');
+    if (refusal) return c.html(messagePage(refusal), 403);
+    return startSession(c, now, userId, row.returnTo, { method: 'password' });
   }
 
   // ---- After sign-up -------------------------------------------------------------------------

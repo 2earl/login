@@ -104,6 +104,10 @@ import { registerManagedRoutes } from './managed-routes';
 import { registerOrgApiRoutes } from './org-api';
 import { registerPasskeyRoutes } from './passkey-routes';
 import { registerTestAccountRoutes } from './test-account-routes';
+import { registerPasswordRoutes } from './password-routes';
+import { passwordState } from './passwords';
+import { captchaFor } from './captcha';
+import { captchaHtml } from './security-headers';
 import { anyTestAccount, isTestAccount } from './test-accounts';
 import { signupMode } from './settings';
 import {
@@ -486,13 +490,16 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     c.text('User-agent: *\nAllow: /\n', 200, { 'Cache-Control': 'public, max-age=86400' }),
   );
 
-  app.get('/', async (c) =>
-    c.get('session')
-      ? c.redirect('/account', 303)
-      : mfaHtml(
-          signInPage({ mode: await signupMode(c.env), methods: await enabledMethods(c.env) }),
-        ),
-  );
+  app.get('/', async (c) => {
+    if (c.get('session')) return c.redirect('/account', 303);
+    const captcha = await captchaFor(c.env, 'email_code');
+    const html = signInPage({
+      mode: await signupMode(c.env),
+      methods: await enabledMethods(c.env),
+      captcha,
+    });
+    return captcha ? captchaHtml(html) : mfaHtml(html);
+  });
 
   // Also reaches D1 and KV, so the uptime check (.github/workflows/uptime.yml) sees what users
   // would: a page needs both.
@@ -526,6 +533,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       email: string | null;
       passkey: boolean;
       password: boolean;
+      test: boolean;
     } | null = null;
     if (session && reauth) {
       const identities = await listIdentities(c.env, session.user.id);
@@ -533,18 +541,21 @@ export function createApp(deps: Deps): Hono<AppEnv> {
         google: identities.some((i) => i.provider === 'google'),
         email: identities.find((i) => i.provider === 'email')?.email ?? null,
         passkey: (await listPasskeys(c.env.DB, session.user.id)).length > 0,
-        password: await isTestAccount(c.env.DB, session.user.id),
+        password: (await passwordState(c.env.DB, session.user.id)).set,
+        test: await isTestAccount(c.env.DB, session.user.id),
       };
     }
-    return mfaHtml(
-      signInPage({
-        returnTo,
-        mode: await signupMode(c.env),
-        reauth: methods,
-        methods: await enabledMethods(c.env),
-        testAccounts: !methods && (await anyTestAccount(c.env.DB)),
-      }),
-    );
+    // A captcha before a code is emailed (DESIGN §4.46), when the owner turned it on.
+    const captcha = methods ? null : await captchaFor(c.env, 'email_code');
+    const html = signInPage({
+      returnTo,
+      mode: await signupMode(c.env),
+      reauth: methods,
+      methods: await enabledMethods(c.env),
+      testAccounts: !methods && (await anyTestAccount(c.env.DB)),
+      captcha,
+    });
+    return captcha ? captchaHtml(html) : mfaHtml(html);
   });
 
   app.get('/login/google', async (c) => {
@@ -978,6 +989,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   registerMfaRoutes(app, deps);
   registerPasskeyRoutes(app, deps);
   registerTestAccountRoutes(app, deps);
+  registerPasswordRoutes(app, deps);
   registerAdminRoutes(app, deps);
   registerOrgRoutes(app, deps);
   registerScimRoutes(app, deps);

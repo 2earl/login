@@ -6,7 +6,7 @@
  * organization (Domains & SSO), and addresses at its domains are sent to it.
  */
 
-export type MethodId = 'google' | 'email' | 'passkey' | 'microsoft' | 'apple';
+export type MethodId = 'google' | 'email' | 'passkey' | 'password' | 'microsoft' | 'apple';
 
 export interface SignInMethod {
   id: MethodId;
@@ -41,6 +41,12 @@ export const SIGN_IN_METHODS: readonly SignInMethod[] = [
     ready: () => true,
   },
   {
+    id: 'password',
+    name: 'Email and password',
+    what: 'An address and a password, with sign-up by a code to the address and password reset by email.',
+    ready: () => true,
+  },
+  {
     id: 'microsoft',
     name: 'Microsoft',
     what: 'Personal Microsoft accounts and work accounts from any Entra ID tenant.',
@@ -59,7 +65,7 @@ export const SIGN_IN_METHODS: readonly SignInMethod[] = [
 ];
 
 /** The methods people can switch: built and with their credentials in place. */
-export const SWITCHABLE: readonly MethodId[] = ['google', 'email', 'passkey'];
+export const SWITCHABLE: readonly MethodId[] = ['google', 'email', 'passkey', 'password'];
 
 const key = (id: MethodId) => `method.${id}`;
 
@@ -106,12 +112,15 @@ export async function ownerWays(env: Env): Promise<Set<MethodId>> {
   if (!owner) return new Set(['google']);
   const { results } = await env.DB.prepare(
     `SELECT DISTINCT provider AS way FROM identities WHERE user_id = ?1
-     UNION SELECT 'passkey' FROM mfa_factors WHERE user_id = ?1 AND kind = 'webauthn'`,
+     UNION SELECT 'passkey' FROM mfa_factors WHERE user_id = ?1 AND kind = 'webauthn'
+     UNION SELECT 'password' FROM password_credentials WHERE user_id = ?1`,
   )
     .bind(owner.user_id)
     .all<{ way: string }>();
   for (const { way } of results) {
-    if (way === 'google' || way === 'email' || way === 'passkey') ways.add(way);
+    if (way === 'google' || way === 'email' || way === 'passkey' || way === 'password') {
+      ways.add(way);
+    }
   }
   return ways;
 }
@@ -138,6 +147,7 @@ export async function onlyWayCounts(db: D1Database): Promise<Partial<Record<Meth
        WHERE u.status = 'active'
          AND (SELECT COUNT(*) FROM identities j WHERE j.user_id = u.id) = 1
          AND NOT EXISTS (SELECT 1 FROM mfa_factors f WHERE f.user_id = u.id AND f.kind = 'webauthn')
+         AND NOT EXISTS (SELECT 1 FROM password_credentials pc WHERE pc.user_id = u.id)
        GROUP BY i.provider`,
     )
     .all<{ way: string; n: number }>();

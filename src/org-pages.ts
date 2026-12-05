@@ -1767,6 +1767,7 @@ function policySection(base: string, policy: OrgPolicy, managing: boolean): stri
     google: 'Google',
     email: 'A code by email',
     passkey: 'A passkey',
+    password: 'Email and password',
   };
   const hours = (h: number) => (h < 24 ? `${String(h)} hours` : `${String(h / 24)} days`);
   return (

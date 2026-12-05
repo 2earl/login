@@ -44,6 +44,31 @@ export const MFA_CSP = [
   "base-uri 'none'",
 ].join('; ');
 
+/**
+ * CSP for pages with Cloudflare Turnstile (DESIGN §4.46): the second-factor policy (passkey.js
+ * may be on the sign-in page too) plus Turnstile's script and frame, from Cloudflare only.
+ */
+export const CAPTCHA_CSP = [
+  "default-src 'none'",
+  "script-src 'self' https://challenges.cloudflare.com",
+  'frame-src https://challenges.cloudflare.com',
+  "connect-src 'self'",
+  "style-src 'self'",
+  "img-src 'self'",
+  "font-src 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+].join('; ');
+
+/** An HTML response with the captcha CSP. */
+export function captchaHtml(html: string, status = 200): Response {
+  return new Response(html, {
+    status,
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': CAPTCHA_CSP },
+  });
+}
+
 export const BASE_HEADERS: Readonly<Record<string, string>> = {
   'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
   // same-origin, not no-referrer: under no-referrer browsers send `Origin: null` on same-site

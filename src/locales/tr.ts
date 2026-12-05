@@ -3260,6 +3260,137 @@ export const tr: Catalog = {
     '“{0}” must be a whole number from {1} to {2}. Nothing was saved.':
       '“{0}” {1} ile {2} arasında bir tam sayı olmalıdır. Hiçbir şey kaydedilmedi.',
     'Setting changed': 'Ayar değiştirildi',
+    // Email and password, sign-up, captcha (DESIGN §4.46).
+    'Add a password': 'Parola ekleyin',
+    'Add password': 'Parola ekle',
+    'Change your password': 'Parolanızı değiştirin',
+    'Change password': 'Parolayı değiştir',
+    'Current password': 'Mevcut parola',
+    'Remove password': 'Parolayı kaldır',
+    'Remove the password…': 'Parolayı kaldır…',
+    'You then sign in only the other ways your account has.':
+      'Bundan sonra yalnızca hesabınızın diğer yollarıyla giriş yaparsınız.',
+    'Then you can sign in with your email address and this password, as well as the ways you have now.':
+      'Böylece şimdiki yollarınızın yanı sıra e-posta adresiniz ve bu parolayla da giriş yapabilirsiniz.',
+    'Your new password replaces the old one and signs you out on your other devices.':
+      'Yeni parolanız eskisinin yerini alır ve diğer cihazlarınızda oturumunuzu kapatır.',
+    'Choose a new password to continue.': 'Devam etmek için yeni bir parola seçin.',
+    'At least {0} characters. A few unrelated words make a good one.':
+      'En az {0} karakter. Birbiriyle ilgisiz birkaç kelime iyi bir parola olur.',
+    'At least {0} characters.': 'En az {0} karakter.',
+    'Back to security': 'Güvenliğe dön',
+    'Sign in with a password': 'Parolayla giriş yapın',
+    'Enter your password': 'Parolanızı girin',
+    'Forgot your password?': 'Parolanızı mı unuttunuz?',
+    'No account yet? <0>Create one</0>': 'Hesabınız yok mu? <0>Oluşturun</0>',
+    'No account yet? <0>Create one with a password</0>':
+      'Hesabınız yok mu? <0>Parolayla oluşturun</0>',
+    'Create an account': 'Hesap oluşturun',
+    'Create account': 'Hesap oluştur',
+    'We’ll email you a code to confirm the address.':
+      'Adresi doğrulamak için size e-postayla bir kod göndereceğiz.',
+    'Sign-up is by invitation for now: use the address you were invited with.':
+      'Kayıt şimdilik davetle: davet edildiğiniz adresi kullanın.',
+    'By creating an account, you agree to the <0>Terms of service</0> and acknowledge the <1>Privacy policy</1>.':
+      'Hesap oluşturarak <0>Hizmet koşullarını</0> kabul etmiş ve <1>Gizlilik politikasını</1> okumuş olursunuz.',
+    'I already have an account': 'Zaten bir hesabım var',
+    'Reset your password': 'Parolanızı sıfırlayın',
+    'Choose a new password; we’ll email a code to confirm it’s you.':
+      'Yeni bir parola seçin; sizin olduğunuzu doğrulamak için e-postayla bir kod göndereceğiz.',
+    'Email me a code': 'Bana kod gönder',
+    'Setting a new password signs you out on every device.':
+      'Yeni parola belirlemek tüm cihazlarda oturumunuzu kapatır.',
+    'Create my account': 'Hesabımı oluştur',
+    'Set my new password': 'Yeni parolamı belirle',
+    'This form needs JavaScript to show a short check that you’re a person.':
+      'Bu form, sizin bir insan olduğunuzu doğrulayan kısa bir kontrolü göstermek için JavaScript gerektirir.',
+    'Confirm you’re a person, then try again.':
+      'Bir insan olduğunuzu doğrulayın ve yeniden deneyin.',
+    'That email address and password don’t match.': 'Bu e-posta adresi ve parola eşleşmiyor.',
+    'Too many wrong passwords: this password is locked for a while. Sign in another way, or reset it.':
+      'Çok fazla yanlış parola: bu parola bir süreliğine kilitlendi. Başka bir yolla giriş yapın ya da parolayı sıfırlayın.',
+    'Sign in with the account you’re already using.': 'Zaten kullandığınız hesapla giriş yapın.',
+    'That password is too short.': 'Bu parola çok kısa.',
+    'That password is too long: at most 128 characters.':
+      'Bu parola çok uzun: en fazla 128 karakter.',
+    'Choose a password that isn’t your address or the name of this service.':
+      'Adresiniz ya da bu hizmetin adı olmayan bir parola seçin.',
+    'That password appears in known data breaches, so attackers try it first. Choose another one.':
+      'Bu parola bilinen veri sızıntılarında geçiyor, bu yüzden saldırganlar önce onu dener. Başka bir parola seçin.',
+    'Your current password isn’t right.': 'Mevcut parolanız doğru değil.',
+    'The password is your only way in: it stays.': 'Parola tek giriş yolunuz: kalır.',
+    'Password added. You can now sign in with your email address and it.':
+      'Parola eklendi. Artık e-posta adresiniz ve bu parolayla giriş yapabilirsiniz.',
+    'Password changed. Your other devices were signed out.':
+      'Parola değiştirildi. Diğer cihazlarınızda oturum kapatıldı.',
+    'Password removed.': 'Parola kaldırıldı.',
+    'You can also sign in with your email address and your password.':
+      'E-posta adresiniz ve parolanızla da giriş yapabilirsiniz.',
+    'You already have an account': 'Zaten bir hesabınız var',
+    'An account already uses this address. Sign in with it the way you usually do; you can add a password on its Security page.':
+      'Bu adresi zaten bir hesap kullanıyor. Her zamanki gibi onunla giriş yapın; Güvenlik sayfasından bir parola ekleyebilirsiniz.',
+    'No password to reset': 'Sıfırlanacak parola yok',
+    'No account with this address signs in with a password. Sign in the way you usually do, or create an account.':
+      'Bu adresle parolayla giriş yapan bir hesap yok. Her zamanki gibi giriş yapın ya da bir hesap oluşturun.',
+    'Enter this code to finish creating your 2earl account:':
+      '2earl hesabınızı oluşturmayı tamamlamak için bu kodu girin:',
+    'Enter this code to set your new 2earl password:':
+      'Yeni 2earl parolanızı belirlemek için bu kodu girin:',
+    'Create my account in the same browser': 'Hesabımı aynı tarayıcıda oluştur',
+    'Set my new password in the same browser': 'Yeni parolamı aynı tarayıcıda belirle',
+    'Enter this code to finish creating your 2earl account. It works once, for 10 minutes.':
+      '2earl hesabınızı oluşturmayı tamamlamak için bu kodu girin. Bir kez, 10 dakika boyunca geçerlidir.',
+    'Enter this code to set your new 2earl password. It works once, for 10 minutes.':
+      'Yeni 2earl parolanızı belirlemek için bu kodu girin. Bir kez, 10 dakika boyunca geçerlidir.',
+    'Your 2earl password was changed': '2earl parolanız değiştirildi',
+    'You were signed out on your other devices.': 'Diğer cihazlarınızda oturumunuz kapatıldı.',
+    'Your password was changed': 'Parolanız değiştirildi',
+    'The password of your 2earl account was changed, and every other device was signed out.':
+      '2earl hesabınızın parolası değiştirildi ve diğer tüm cihazlarda oturum kapatıldı.',
+    'Email and password': 'E-posta ve parola',
+    'An address and a password, with sign-up by a code to the address and password reset by email.':
+      'Bir adres ve bir parola; adrese gönderilen kodla kayıt ve e-postayla parola sıfırlama.',
+    'your email and password': 'e-postanız ve parolanız',
+    'your email and a password': 'e-postanız ve bir parola',
+    'Must change': 'Değiştirilmeli',
+    Unlock: 'Kilidi aç',
+    'Require a new password': 'Yeni parola iste',
+    'Never used': 'Hiç kullanılmadı',
+    'Password unlocked.': 'Parolanın kilidi açıldı.',
+    'They choose a new password at their next sign-in with it.':
+      'Parolayla bir sonraki girişlerinde yeni bir parola seçecekler.',
+    'Password added': 'Parola eklendi',
+    'Password changed': 'Parola değiştirildi',
+    'Password reset by email': 'Parola e-postayla sıfırlandı',
+    'Password unlocked by staff': 'Parolanın kilidi personel tarafından açıldı',
+    'New password required by staff': 'Personel yeni parola istedi',
+    'Passwords and sign-up': 'Parolalar ve kayıt',
+    'For people who sign in with an email address and a password. Passwords are never stored, only a hash; there are no rules about kinds of characters.':
+      'E-posta adresi ve parolayla giriş yapan kişiler için. Parolalar hiçbir zaman saklanmaz, yalnızca özetleri; karakter türleriyle ilgili kural yoktur.',
+    'Shortest password allowed': 'İzin verilen en kısa parola',
+    'Wrong passwords in a row before the password is locked':
+      'Parola kilitlenmeden önce art arda yanlış parola sayısı',
+    'Refuse passwords that appear in known data breaches (Pwned Passwords)':
+      'Bilinen veri sızıntılarında geçen parolaları reddet (Pwned Passwords)',
+    Captcha: 'Captcha',
+    'Cloudflare Turnstile on the forms bots abuse. It needs a site key and a secret key from the Cloudflare dashboard (Turnstile → Add widget, for this host name); until both are set, no form asks.':
+      'Botların kötüye kullandığı formlarda Cloudflare Turnstile. Cloudflare panelinden bir site anahtarı ve gizli anahtar gerekir (Turnstile → Add widget, bu ana makine adı için); ikisi de ayarlanana kadar hiçbir form sormaz.',
+    'Turnstile site key': 'Turnstile site anahtarı',
+    'Public. The secret key is set below and never shown again.':
+      'Herkese açık. Gizli anahtar aşağıda ayarlanır ve bir daha gösterilmez.',
+    'Turnstile secret key': 'Turnstile gizli anahtarı',
+    'Leave empty to keep it. It is stored encrypted and never shown again.':
+      'Korumak için boş bırakın. Şifrelenmiş olarak saklanır ve bir daha gösterilmez.',
+    'Remove the secret key: no form asks for a captcha until a new one is set.':
+      'Gizli anahtarı kaldır: yenisi ayarlanana kadar hiçbir form captcha istemez.',
+    'Ask on the sign-up form': 'Kayıt formunda sor',
+    'Ask on the password sign-in form': 'Parolayla giriş formunda sor',
+    'Ask before emailing a sign-in code': 'Giriş kodunu e-postayla göndermeden önce sor',
+    'Ask on the forgotten-password form': 'Unutulan parola formunda sor',
+    'Let the form through when Cloudflare can’t be reached (otherwise it is refused)':
+      'Cloudflare’e ulaşılamadığında formu geçir (aksi halde reddedilir)',
+    'That doesn’t look like a Turnstile secret key. The rest was saved.':
+      'Bu bir Turnstile gizli anahtarına benzemiyor. Geri kalanı kaydedildi.',
     // Deletions (DESIGN §4.45).
     Deletions: 'Silmeler',
     Deletion: 'Silme',

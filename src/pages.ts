@@ -6,6 +6,8 @@
 
 import { ASSET_URLS } from './assets.generated';
 import type { SignupMode } from './settings';
+import type { CodePurpose } from './mail';
+import { TURNSTILE_SCRIPT, captchaWidget } from './captcha';
 import type { DeviceSession } from './sessions';
 import type { Identity } from './users';
 import {
@@ -75,6 +77,8 @@ export function page(
   main: string,
   options: {
     passkeyScript?: boolean;
+    /** Cloudflare Turnstile's script, for a form that asks (DESIGN §4.46). */
+    captchaScript?: boolean;
     /** Wider content column (admin tables). */
     wide?: boolean;
     /** Label next to the logo. */
@@ -92,6 +96,7 @@ export function page(
     `<link rel="preload" href="${ASSET_URLS.font}" as="font" type="font/woff2" crossorigin>` +
     `<link rel="stylesheet" href="${ASSET_URLS.appCss}">` +
     (options.passkeyScript ? `<script type="module" src="${ASSET_URLS.passkeyJs}"></script>` : '') +
+    (options.captchaScript ? `<script src="${TURNSTILE_SCRIPT}" async defer></script>` : '') +
     '</head>';
   const shell = shellContext();
   if (shell && isShellPath(shell.path)) return head + appShell(shell, main) + '</html>';
@@ -260,11 +265,11 @@ function adminLinks(path: string, role: StaffRole): string {
 }
 
 /** Hidden return_to, so each way of signing in comes back to where the user was going. */
-function returnField(returnTo: string | null): string {
+export function returnField(returnTo: string | null): string {
   return returnTo ? `<input type="hidden" name="return_to" value="${escapeHtml(returnTo)}">` : '';
 }
 
-function withReturn(path: string, returnTo: string | null, extra = ''): string {
+export function withReturn(path: string, returnTo: string | null, extra = ''): string {
   const query = [returnTo ? `return_to=${encodeURIComponent(returnTo)}` : '', extra]
     .filter(Boolean)
     .join('&');
@@ -283,8 +288,10 @@ export function signInPage(
       google: boolean;
       email: string | null;
       passkey?: boolean;
-      /** A test account (DESIGN §4.42): its password. */
+      /** The account has a password (DESIGN §4.46). */
       password?: boolean;
+      /** A test account (DESIGN §4.42): its own password page. */
+      test?: boolean;
     } | null;
     error?: string;
     email?: string;
@@ -292,6 +299,8 @@ export function signInPage(
     methods?: ReadonlySet<string>;
     /** Test accounts for app reviewers exist (DESIGN §4.42): link to their sign-in. */
     testAccounts?: boolean;
+    /** The site key when sending a code asks for a captcha (DESIGN §4.46). */
+    captcha?: string | null;
   } = {},
 ): string {
   const returnTo = params.returnTo ?? null;
@@ -312,6 +321,7 @@ export function signInPage(
           (params.error
             ? `<p class="field-error" id="email-error">${escapeHtml(params.error)}</p>`
             : '')) +
+      (reauth ? '' : captchaWidget(params.captcha ?? null, 'email_code')) +
       `<button class="button ${google ? 'secondary' : 'primary'} wide" type="submit">${fixedEmail ? 'Send me a code' : 'Continue with email'}</button>` +
       '</form>'
     : '';
@@ -320,10 +330,20 @@ export function signInPage(
     : '';
   // A passkey signs in with one step (DESIGN §4.10). Without JavaScript the button stays hidden.
   const passkey = (!reauth || reauth.passkey === true) && on('passkey');
-  const testLink = (reauth ? reauth.password === true : params.testAccounts === true)
+  const testLink = (reauth ? reauth.test === true : params.testAccounts === true)
     ? `<p class="note"><a href="${escapeHtml(withReturn('/login/test', returnTo, reauth ? 'reauth=1' : ''))}">${reauth ? 'Sign in with your test account’s password' : 'App reviewers: sign in with a test account'}</a></p>`
     : '';
-  const none = !google && !showEmail && !passkey && !testLink;
+  // Email and password (DESIGN §4.46): its own page, so a code stays one step away.
+  const passwordOn = on('password') && params.methods !== undefined;
+  const passwordLink =
+    passwordOn && (!reauth || reauth.password === true)
+      ? `<a class="button secondary wide" href="${escapeHtml(withReturn('/login/password', returnTo, reauth ? 'reauth=1' : ''))}">${reauth ? 'Enter your password' : 'Sign in with a password'}</a>`
+      : '';
+  const signupLink =
+    passwordOn && !reauth && params.mode === 'open'
+      ? `<p class="note">No account yet? <a href="${escapeHtml(withReturn('/signup', returnTo))}">Create one with a password</a></p>`
+      : '';
+  const none = !google && !showEmail && !passkey && !testLink && !passwordLink;
   const passkeyButton = passkey
     ? `<button class="button secondary wide passkey-button" type="button" hidden data-passkey="sign-in" data-status="passkey-status" data-return-to="${escapeHtml(returnTo ?? '')}"${reauth ? ' data-reauth="1"' : ''}>Sign in with a passkey</button>` +
       '<p class="passkey-status" id="passkey-status" role="status" aria-live="polite"></p>'
@@ -348,7 +368,9 @@ export function signInPage(
       googleButton +
       (googleButton && emailForm ? '<p class="or" role="separator"><span>or</span></p>' : '') +
       emailForm +
+      passwordLink +
       passkeyButton +
+      signupLink +
       testLink +
       (reauth
         ? ''
@@ -365,7 +387,7 @@ export function signInPage(
         ? ''
         : `<div class="auth-foot"><a href="${escapeHtml(withReturn('/login/sso', returnTo))}">Sign in with your organization (SSO)</a></div>`) +
       '</div>',
-    { passkeyScript: passkey },
+    { passkeyScript: passkey, captchaScript: Boolean(params.captcha) && !reauth && showEmail },
   );
 }
 
@@ -411,20 +433,30 @@ export function testSignInPage(params: {
 /** "Check your email": the code field, and what to do if it doesn't arrive. */
 export function emailCodePage(params: {
   email: string;
-  purpose: 'sign_in' | 'delete_account' | 'link_email';
+  purpose: CodePurpose;
   error?: string;
   resent?: boolean;
 }): string {
   const title =
     params.purpose === 'delete_account'
       ? 'Confirm deleting your account'
-      : params.purpose === 'link_email'
+      : params.purpose === 'link_email' || params.purpose === 'sign_up'
         ? 'Confirm your address'
-        : 'Check your email';
+        : params.purpose === 'reset_password'
+          ? 'Reset your password'
+          : 'Check your email';
+  const label =
+    params.purpose === 'link_email'
+      ? 'Add this address'
+      : params.purpose === 'sign_up'
+        ? 'Create my account'
+        : params.purpose === 'reset_password'
+          ? 'Set my new password'
+          : 'Continue';
   const button =
     params.purpose === 'delete_account'
       ? '<button class="button danger wide" type="submit">Delete my account</button>'
-      : `<button class="button primary wide" type="submit">${params.purpose === 'link_email' ? 'Add this address' : 'Continue'}</button>`;
+      : `<button class="button primary wide" type="submit">${label}</button>`;
   return page(
     title,
     `<h1>${escapeHtml(title)}</h1>` +
@@ -457,7 +489,11 @@ export function emailLinkPage(token: string, purpose: string): string {
       ? 'Delete my account'
       : purpose === 'link_email'
         ? 'Add this address'
-        : 'Continue to 2earl';
+        : purpose === 'sign_up'
+          ? 'Create my account'
+          : purpose === 'reset_password'
+            ? 'Set my new password'
+            : 'Continue to 2earl';
   return page(
     'Continue',
     '<h1>One more step</h1>' +
@@ -1333,6 +1369,8 @@ export function securityPage(params: {
   factors: FactorView[];
   /** How the account signs in (not shown while a first factor must be added). */
   methods?: Identity[];
+  /** Email and password (DESIGN §4.46): null when that way in is off. */
+  password?: { set: boolean } | null;
   hasGoogle?: boolean;
   /** The account's recent security events, newest first. */
   activity?: SecurityEvent[];
@@ -1384,12 +1422,19 @@ export function securityPage(params: {
               'muted',
             ),
           ) +
-          `<div class="card-body">${methodsList(params.methods)}</div>` +
+          `<div class="card-body">${methodsList(params.methods)}` +
+          (params.password?.set
+            ? '<p class="section-text">You can also sign in with your email address and your password.</p>'
+            : '') +
+          '</div>' +
           '<footer class="card-foot">' +
           (params.methods.some((m) => m.provider === 'google')
             ? ''
             : '<form method="post" action="/account/methods/google"><button class="button secondary small" type="submit">Add Google</button></form>') +
           '<a class="button secondary small" href="/account/methods/email">Add an email address</a>' +
+          (params.password
+            ? `<a class="button secondary small" href="/account/security/password">${params.password.set ? 'Change password' : 'Add a password'}</a>`
+            : '') +
           '</footer>' +
           '</section>' +
           '<h2 class="group-title">Second factor ' +
@@ -1668,6 +1713,16 @@ export const MESSAGES = {
     title: 'This address already has an account',
     body: 'An account that signs in with Google uses this address. Continue with Google, then add email sign-in on your account page if you like.',
     action: { href: '/login/google', label: 'Continue with Google' },
+  },
+  alreadyHasAccount: {
+    title: 'You already have an account',
+    body: 'An account already uses this address. Sign in with it the way you usually do; you can add a password on its Security page.',
+    action: { href: '/login', label: 'Sign in' },
+  },
+  noPassword: {
+    title: 'No password to reset',
+    body: 'No account with this address signs in with a password. Sign in the way you usually do, or create an account.',
+    action: { href: '/login', label: 'Back to sign-in' },
   },
   codeExpired: {
     title: 'That code no longer works',

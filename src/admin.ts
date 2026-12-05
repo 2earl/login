@@ -109,6 +109,8 @@ import {
   type SettingKey,
 } from './config';
 import { notFoundPage } from './pages';
+import { passwordState, requirePasswordChange, unlockPassword } from './passwords';
+import { captchaSecretSet, clearCaptchaSecret, saveCaptchaSecret } from './captcha';
 import { listSessions, type Session } from './sessions';
 import { removeAccount } from './sign-in';
 import { ssoOnSql } from './managed';
@@ -166,6 +168,8 @@ const NOTICES: Record<string, string> = {
   org_suspended: 'Organization suspended.',
   org_reactivated: 'Organization reactivated.',
   org_deleted: 'Organization deleted.',
+  password_unlocked: 'Password unlocked.',
+  password_change_required: 'They choose a new password at their next sign-in with it.',
   org_scheduled:
     'Organization scheduled for deletion. Access ended now; its data goes after the grace period, and it can be restored until then.',
   org_restored: 'Organization restored as it was.',
@@ -523,6 +527,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           email: i.email,
           lastLoginAt: i.last_login_at,
         })),
+        password: await passwordState(c.env.DB, user.id),
         factors: factors.map((f) => ({
           kind: f.kind,
           label: f.label,
@@ -617,6 +622,20 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           .run();
         await record(c, session, 'admin.user_reactivated', { target: userId });
         return c.redirect('/admin/users?done=reactivated', 303);
+      // Email and password (DESIGN §4.46). Staff never see or set a password.
+      case 'unlock_password':
+        if (await unlockPassword(c.env.DB, userId)) {
+          await record(c, session, 'admin.password_unlocked', { target: userId });
+        }
+        return c.redirect(`/admin/users/${encodeURIComponent(userId)}?done=password_unlocked`, 303);
+      case 'require_password_change':
+        if (await requirePasswordChange(c.env.DB, userId)) {
+          await record(c, session, 'admin.password_change_required', { target: userId });
+        }
+        return c.redirect(
+          `/admin/users/${encodeURIComponent(userId)}?done=password_change_required`,
+          303,
+        );
       case 'reset_mfa':
         // For a user who lost every factor and every recovery code (DESIGN §4.7). Their sessions
         // end, so the next sign-in starts from Google and, if required, a new enrolment.
@@ -2156,8 +2175,9 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     list: 'one valid entry per line.',
   };
 
-  const settingsHtml = (view: AdminView, env: Env) =>
+  const settingsHtml = async (view: AdminView, env: Env) =>
     adminSettingsPage({
+      captchaSecret: await captchaSecretSet(env),
       settings: (Object.keys(ITEMS) as SettingKey[]).map((key) => ({
         key,
         // The second-factor flag's default is the Worker's variable until the owner chooses.
@@ -2175,7 +2195,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
   app.get('/admin/settings', async (c) => {
     const who = await staff(c, staffCan.manageStaff);
     if (who instanceof Response) return who;
-    return c.html(settingsHtml(flash(c, who.role), c.env));
+    return c.html(await settingsHtml(flash(c, who.role), c.env));
   });
 
   app.post('/admin/settings', async (c) => {
@@ -2190,7 +2210,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       (key) => TEXT_ITEMS[key].group === group,
     );
     if (keys.length + textKeys.length === 0 || (action !== 'save' && action !== 'reset')) {
-      return c.html(settingsHtml({ role, error: 'Unknown action.' }, c.env), 400);
+      return c.html(await settingsHtml({ role, error: 'Unknown action.' }, c.env), 400);
     }
     const now = deps.now();
     const before = new Map(keys.map((key) => [key, settingValue(key)]));
@@ -2215,7 +2235,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           });
         }
       }
-      return c.html(settingsHtml({ role, notice: 'Back to the defaults.' }, c.env));
+      return c.html(await settingsHtml({ role, notice: 'Back to the defaults.' }, c.env));
     }
 
     // All or nothing: one value out of bounds and none of the group is saved.
@@ -2227,7 +2247,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       const value = /^\d{1,9}$/.test(text) ? Number(text) : NaN;
       if (!(value >= item.min && value <= item.max)) {
         return c.html(
-          settingsHtml(
+          await settingsHtml(
             {
               role,
               error: `“${item.label}” must be a whole number from ${String(item.min)} to ${String(item.max)}. Nothing was saved.`,
@@ -2246,7 +2266,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       const item = TEXT_ITEMS[key];
       if (validText(key, text) === null) {
         return c.html(
-          settingsHtml(
+          await settingsHtml(
             {
               role,
               error: `“${item.label}” isn’t valid: ${TEXT_KIND_RULE[item.kind]} Nothing was saved.`,
@@ -2289,8 +2309,42 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         });
       }
     }
+    // Turnstile's secret key (DESIGN §4.46): set, kept, or removed; never shown.
+    if (group === 'captcha') {
+      const raw = form.get('captcha_secret');
+      const secret = typeof raw === 'string' ? raw.trim() : '';
+      if (form.get('captcha_secret_clear') === '1') {
+        if (await clearCaptchaSecret(c.env)) {
+          changes += 1;
+          await record(c, session, 'admin.setting_changed', {
+            setting: 'captcha.secret',
+            from: 'set',
+            to: 'removed',
+          });
+        }
+      } else if (secret) {
+        if (!(await saveCaptchaSecret(c.env, now, secret))) {
+          return c.html(
+            await settingsHtml(
+              { role, error: 'That doesn’t look like a Turnstile secret key. The rest was saved.' },
+              c.env,
+            ),
+            400,
+          );
+        }
+        changes += 1;
+        await record(c, session, 'admin.setting_changed', {
+          setting: 'captcha.secret',
+          from: null,
+          to: 'set',
+        });
+      }
+    }
     return c.html(
-      settingsHtml({ role, notice: changes > 0 ? 'Settings saved.' : 'Nothing changed.' }, c.env),
+      await settingsHtml(
+        { role, notice: changes > 0 ? 'Settings saved.' : 'Nothing changed.' },
+        c.env,
+      ),
     );
   });
 }
