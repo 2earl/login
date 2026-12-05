@@ -30,6 +30,7 @@ const NO_BINDINGS = {
   EMANET_EVENTS: undefined,
   KYC_EVENTS: undefined,
   HR_EVENTS: undefined,
+  BOOKS_EVENTS: undefined,
 };
 
 let userId: string;

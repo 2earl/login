@@ -33,7 +33,7 @@ beforeEach(async () => {
 
 /** DESIGN §4.38: the catalog is data, and every service is turned on per organization. */
 describe('the service catalog', () => {
-  it('holds the five services the migration seeded, as the code defined them', async () => {
+  it('holds the services the migrations seeded', async () => {
     const seeded = (await listServices(env.DB, true)).filter((s) => s.createdBy === null);
     expect(seeded.map((s) => [s.id, s.resource, s.deletionBinding, s.enabled])).toEqual([
       ['mcp', RES.MCP_RESOURCE, 'MCP_GATEWAY_EVENTS', true],
@@ -41,6 +41,7 @@ describe('the service catalog', () => {
       ['emanet', RES.EMANET_KURUMSAL_RESOURCE, 'EMANET_EVENTS', true],
       ['kyc', RES.KYC_RESOURCE, 'KYC_EVENTS', true],
       ['hr', RES.HR_RESOURCE, 'HR_EVENTS', true],
+      ['books', 'https://books.2earl.com', 'BOOKS_EVENTS', true],
     ]);
     const emanet = seeded.find((s) => s.id === 'emanet');
     expect(emanet?.endpoints.map((e) => e.resource)).toEqual([
@@ -88,6 +89,7 @@ describe('the service catalog', () => {
     expect((await orgServiceAccountResources(env, env.DB, orgId)).map((r) => r.resource)).toEqual([
       RES.MCP_RESOURCE,
       `${new URL(RES.MCP_RESOURCE).origin}/promptshare`,
+      `${new URL(RES.MCP_RESOURCE).origin}/books`,
     ]);
     expect((await createServiceAccount(env, NOW, input)).ok).toBe(true);
 
@@ -119,7 +121,7 @@ describe('the service catalog', () => {
 
     expect(await setServiceEnabled(env.DB, NOW, 'mcp', true)).toBe(true);
     expect((await resolveService(env, 'mcp'))?.name).toBe('2earl MCP gateway');
-    expect((await orgServiceAccountResources(env, env.DB, orgId)).length).toBe(2);
+    expect((await orgServiceAccountResources(env, env.DB, orgId)).length).toBe(3);
   });
 
   it('notices a change another isolate made', async () => {
