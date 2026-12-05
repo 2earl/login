@@ -1,7 +1,7 @@
 import { env, exports } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { assignRole } from '../src/authz/store';
-import { T0, member, org, owner, resetAuthz, staff, user } from './authz-fixtures';
+import { T0, member, org, owner, resetAuthz, staff, staffSide, user } from './authz-fixtures';
 
 /** What Merkez admins hold: review and the six areas. */
 const MERKEZ_ADMIN = [
@@ -135,6 +135,7 @@ describe('Authorization.permissionsOf', () => {
   });
 
   it('answers staff permissions across 2earl without an organization', async () => {
+    await staffSide('emanet', false);
     await owner('boss');
     await user('help');
     await staff('help', 'support');

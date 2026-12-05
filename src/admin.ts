@@ -33,6 +33,7 @@ import {
   adminApiKeysPage,
   adminOrgsPage,
   adminOverviewPage,
+  adminServicePeoplePage,
   adminServicesPage,
   adminSettingsPage,
   adminTeamPage,
@@ -44,6 +45,7 @@ import {
   type AdminRegisteredApp,
   type AdminUser,
 } from './admin-pages';
+import { servicePeople, servicePeopleCounts } from './service-people';
 import type { Deps } from './app';
 import { untrustAllStatement } from './known-devices';
 import { audit, type AuditEvent } from './audit';
@@ -73,6 +75,7 @@ import {
   resolveServiceForResource,
   resolveSystemRole,
   resolveTeamServices,
+  getService,
   serviceUse,
   setServiceEnabled,
   upsertService,
@@ -1519,21 +1522,37 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       resolveAuthzServices(c.env),
     ]);
     const assignable = authzServices.filter((s) => s.id !== 'login');
+    const catalog = await listServices(c.env.DB, true);
+    const closedIds = new Set(
+      catalog.filter((s) => s.teamOnly || s.staffTeamOnly).map((s) => s.id),
+    );
+    const closedTeams = await Promise.all(
+      catalog
+        .filter((s) => closedIds.has(s.id) && s.enabled)
+        .map(async (s) => ({
+          name: s.name,
+          teamId: (await serviceUse(c.env.DB, s.id)).teamId,
+        })),
+    );
     const roleMap = new Map(assignable.flatMap((s) => Object.entries(s.authz.roles)));
     return adminTeamPage({
       staff: members,
       platform: {
-        roles: assignable.flatMap((service) =>
-          Object.entries(service.authz.roles)
-            .filter(([, r]) => r.assignable === 'platform')
-            .filter(([, r]) => !r.permissions.some((p) => NEVER_ASSIGNABLE.has(p)))
-            .map(([id, r]) => ({
-              id,
-              name: r.name,
-              service: service.name,
-              permissions: [...r.permissions],
-            })),
-        ),
+        // Apps whose staff side is only for their team (DESIGN §4.58) give their roles there.
+        teams: closedTeams,
+        roles: assignable
+          .filter((service) => !closedIds.has(service.id))
+          .flatMap((service) =>
+            Object.entries(service.authz.roles)
+              .filter(([, r]) => r.assignable === 'platform')
+              .filter(([, r]) => !r.permissions.some((p) => NEVER_ASSIGNABLE.has(p)))
+              .map(([id, r]) => ({
+                id,
+                name: r.name,
+                service: service.name,
+                permissions: [...r.permissions],
+              })),
+          ),
         held: held.map((a) => ({
           id: a.id,
           person: label.get(a.principal.id) ?? a.principal.id,
@@ -1651,6 +1670,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
             duplicate: 'They already have that role.',
             exclusive: 'They hold a role that can’t be combined with this one.',
             not_assignable: 'That role can’t be given.',
+            team_only: 'That app’s roles are given in its team, to the people on it.',
           }[result.reason as string] ?? 'Nothing changed.';
         return fail(error, 409);
       }
@@ -1910,6 +1930,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
   ) => {
     const services = await listServices(c.env.DB, true);
     const backlog = await eventBacklog(c.env.DB);
+    const people = await servicePeopleCounts(c.env.DB);
     return adminServicesPage({
       services: await Promise.all(
         services.map(async (s) => {
@@ -1917,6 +1938,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           return {
             ...s,
             use: await serviceUse(c.env.DB, s.id),
+            people: people.get(s.id) ?? 0,
             signed: await hasWebhookSecret(c.env.DB, s.id),
             ...(waiting ? { backlog: waiting } : {}),
           };
@@ -1931,6 +1953,21 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const who = await staff(c, staffCan.manageStaff);
     if (who instanceof Response) return who;
     return c.html(await servicesHtml(c, flash(c, who.role)));
+  });
+
+  app.get('/admin/services/:id/people', async (c) => {
+    const who = await staff(c, staffCan.manageStaff);
+    if (who instanceof Response) return who;
+    const service = await getService(c.env.DB, c.req.param('id'));
+    if (!service) return c.notFound();
+    return c.html(
+      adminServicePeoplePage({
+        role: who.role,
+        service,
+        use: await serviceUse(c.env.DB, service.id),
+        ...(await servicePeople(c.env.DB, service.id)),
+      }),
+    );
   });
 
   app.post('/admin/services', async (c) => {
@@ -2001,7 +2038,9 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           scopes,
           dpop: form.get('dpop') === '1',
           organizationEvents: form.get('organization_events') === '1',
-          teamOnly: form.get('team_only') === '1',
+          // Who may use it (DESIGN §4.58): everyone, everyone but its staff side, or its team.
+          teamOnly: form.get('access') === 'team',
+          staffTeamOnly: form.get('access') === 'staff',
           deletionBinding: field('deletion_binding'),
           deletionWebhookUrl: field('deletion_webhook_url') || null,
           // Its icon on consent and in lists (DESIGN §4.56); empty: its site's.

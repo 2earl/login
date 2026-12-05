@@ -2,7 +2,8 @@ import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { effective } from '../src/authz/engine';
 import { ensureCatalog, resolveService, upsertService } from '../src/service-registry';
-import { onTeam, teamOnlyBlocked } from '../src/team-only';
+import { recordServicePerson, servicePeople, servicePeopleCounts } from '../src/service-people';
+import { onTeam, staffScopes, teamOnlyBlocked } from '../src/team-only';
 import { FakeGoogle, NOW, makeApp, resetDatabase, signIn } from './helpers';
 
 /** DESIGN §4.58: a service only its team may use. */
@@ -145,5 +146,91 @@ describe('a service only its team may use', () => {
     const billing = await resolveService(env, 'billing');
     if (!billing) throw new Error('no billing');
     expect((await teamOnlyBlocked(env, OUTSIDER, billing, ['billing:read'])).blocked).toEqual([]);
+  });
+});
+
+describe('a service whose staff side only its team may use', () => {
+  it('knows its staff side by its scopes: the ones that carry only staff permissions', async () => {
+    const emanet = await resolveService(env, 'emanet');
+    const kyc = await resolveService(env, 'kyc');
+    if (!emanet || !kyc) throw new Error('no emanet or kyc');
+    expect(emanet.staffTeamOnly).toBe(true);
+    expect(kyc.staffTeamOnly).toBe(true);
+    // Emanet Merkez signs in with a scope of its own; the customers' and agents' are not it.
+    expect(staffScopes(emanet)).toEqual(['emanet:control']);
+    // KYC's back office shares the console's sign-in: no scope to refuse, the engine decides.
+    expect(staffScopes(kyc)).toEqual([]);
+  });
+
+  it('refuses Merkez’s sign-in to someone off Emanet’s team, and nothing else of Emanet', async () => {
+    await team('emanet', [[MEMBER, 'admin']]);
+    const emanet = await resolveService(env, 'emanet');
+    if (!emanet) throw new Error('no emanet');
+    const outsider = await teamOnlyBlocked(env, OUTSIDER, emanet, ['emanet:control']);
+    expect(outsider.blocked).toEqual(['emanet:control']);
+    expect(outsider.service?.id).toBe('emanet');
+    expect((await teamOnlyBlocked(env, MEMBER, emanet, ['emanet:control'])).blocked).toEqual([]);
+    expect((await teamOnlyBlocked(env, owner, emanet, ['emanet:control'])).blocked).toEqual([]);
+    // A customer's and a field agent's sign-in stay open to everyone.
+    for (const scope of ['emanet:partner', 'emanet:field', 'emanet:cases.read']) {
+      expect((await teamOnlyBlocked(env, OUTSIDER, emanet, [scope])).blocked).toEqual([]);
+    }
+  });
+
+  it('is one of three choices staff make for a service, kept when a change doesn’t mention it', async () => {
+    const base = {
+      id: 'billing',
+      name: 'Billing',
+      resource: 'https://billing.2earl.com',
+      scopes: { 'billing:read': 'Read invoices' },
+    };
+    expect((await upsertService(env.DB, NOW, { ...base, staffTeamOnly: true }, owner)).ok).toBe(
+      true,
+    );
+    expect((await resolveService(env, 'billing'))?.staffTeamOnly).toBe(true);
+    expect((await upsertService(env.DB, NOW, base, owner)).ok).toBe(true);
+    expect((await resolveService(env, 'billing'))?.staffTeamOnly).toBe(true);
+    await upsertService(env.DB, NOW, { ...base, staffTeamOnly: false, teamOnly: true }, owner);
+    const billing = await resolveService(env, 'billing');
+    expect(billing?.staffTeamOnly).toBeUndefined();
+    expect(billing?.teamOnly).toBe(true);
+  });
+});
+
+describe('a service’s people', () => {
+  it('are added by login the first time, and noted again at most once a day', async () => {
+    await recordServicePerson(env.DB, 'promptshare', OUTSIDER, NOW);
+    await recordServicePerson(env.DB, 'promptshare', OUTSIDER, NOW + 3600);
+    await recordServicePerson(env.DB, 'promptshare', MEMBER, NOW + 60);
+    // Someone who is not an account is nobody's person.
+    await recordServicePerson(env.DB, 'promptshare', 'no-such-user', NOW);
+    let found = await servicePeople(env.DB, 'promptshare');
+    expect(found.total).toBe(2);
+    expect(found.people.map((p) => [p.userId, p.firstAt, p.lastAt])).toEqual([
+      [MEMBER, NOW + 60, NOW + 60],
+      [OUTSIDER, NOW, NOW],
+    ]);
+    await recordServicePerson(env.DB, 'promptshare', OUTSIDER, NOW + 2 * 86400);
+    found = await servicePeople(env.DB, 'promptshare');
+    expect(found.people[0]).toMatchObject({
+      userId: OUTSIDER,
+      firstAt: NOW,
+      lastAt: NOW + 2 * 86400,
+    });
+    expect((await servicePeopleCounts(env.DB)).get('promptshare')).toBe(2);
+    // They go with the account.
+    await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(OUTSIDER).run();
+    expect((await servicePeople(env.DB, 'promptshare')).total).toBe(1);
+  });
+
+  it('say who of them is on the service’s team', async () => {
+    await team('books', [[MEMBER, 'member']]);
+    await recordServicePerson(env.DB, 'books', MEMBER, NOW);
+    await recordServicePerson(env.DB, 'books', owner, NOW);
+    const found = await servicePeople(env.DB, 'books');
+    expect(Object.fromEntries(found.people.map((p) => [p.userId, p.team]))).toEqual({
+      [MEMBER]: true,
+      [owner]: false,
+    });
   });
 });

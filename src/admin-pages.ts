@@ -1304,11 +1304,37 @@ export interface PlatformRoleView {
   /** Staff who can be given one: the owner and everyone on staff. */
   people: { id: string; label: string }[];
   permissionLabels?: Record<string, string>;
+  /** Apps whose staff roles are given in their own team, with the team if it exists. */
+  teams?: { name: string; teamId: string | null }[];
 }
 
 /** Platform roles in 2earl's apps for staff (DESIGN §4.32, phase 13b). */
 function platformRolesSection(view: PlatformRoleView | undefined): string {
-  if (!view || view.roles.length === 0) return '';
+  if (!view) return '';
+  const teams = view.teams ?? [];
+  const inTeams =
+    teams.length > 0
+      ? '<p class="section-text">These apps are run by their own team, not by 2earl staff: a staff role gives nothing there. To let someone work in one, add them to its team.</p>' +
+        `<ul class="admin-list">${teams
+          .map(
+            (t) =>
+              '<li class="admin-row"><div class="app-main">' +
+              `<p class="app-name">${escapeHtml(t.name)}</p></div><div class="row-actions">` +
+              (t.teamId !== null
+                ? `<a class="button small" href="/admin/orgs/${escapeHtml(t.teamId)}">Open its team</a>`
+                : '<a class="button small" href="/admin/orgs">Make its team</a>') +
+              '</div></li>',
+          )
+          .join('')}</ul>`
+      : '';
+  if (view.roles.length === 0) {
+    return inTeams
+      ? '<section class="section" aria-labelledby="platform-heading">' +
+          '<h2 id="platform-heading">Roles in 2earl’s apps</h2>' +
+          inTeams +
+          '</section>'
+      : '';
+  }
   const permissionLabel = (permission: string) =>
     view.permissionLabels?.[permission] ??
     authzOf(permission.slice(0, permission.indexOf(':')))?.permissions[permission] ??
@@ -1334,6 +1360,7 @@ function platformRolesSection(view: PlatformRoleView | undefined): string {
     '<section class="section" aria-labelledby="platform-heading">' +
     '<h2 id="platform-heading">Roles in 2earl’s apps</h2>' +
     '<p class="section-text">Admins and support get each app’s default staff role. Give more here, for one app. A role ends when it runs out, when you take it back, or when the person leaves staff.</p>' +
+    inTeams +
     held +
     '<details class="panel"><summary class="panel-summary"><span>Give an app role</span></summary><div class="panel-body">' +
     '<form method="post" action="/admin/team" class="stack-form">' +
@@ -2001,6 +2028,41 @@ export function adminNeedsFactorPage(): string {
   );
 }
 
+/** Who may use a service (DESIGN §4.58): everyone, everyone but its staff side, or its team. */
+function serviceAccess(
+  s: Pick<RegisteredServiceRecord, 'teamOnly' | 'staffTeamOnly'> | null,
+): 'open' | 'staff' | 'team' {
+  return s?.teamOnly ? 'team' : s?.staffTeamOnly ? 'staff' : 'open';
+}
+
+const ACCESS_LABEL = {
+  open: 'Anyone with a 2earl account',
+  staff: 'Anyone, but its staff side only its team',
+  team: 'Only its team',
+} as const;
+
+/**
+ * Who may use the service and who does: the rule, its team, its people. Where the rule needs a
+ * team and there is none, it says who is left: only the 2earl owner.
+ */
+function serviceAccessLine(
+  s: RegisteredServiceRecord,
+  use: { teamId: string | null; teamMembers: number },
+  people: number,
+): string {
+  const access = serviceAccess(s);
+  const team =
+    use.teamId !== null
+      ? `<a href="/admin/orgs/${escapeHtml(use.teamId)}">Its team</a> (${String(use.teamMembers)})`
+      : access === 'open'
+        ? ''
+        : `${chip('No team yet: only the 2earl owner gets in', 'alert')} <a href="/admin/orgs">Make its team</a>`;
+  return (
+    `<p class="app-meta">Who may use it: ${chip(ACCESS_LABEL[access], access === 'open' ? 'muted' : 'brand')}</p>` +
+    `<p class="app-meta">${team ? `${team} · ` : ''}<a href="/admin/services/${escapeHtml(s.id)}/people">Its people</a> (${String(people)})</p>`
+  );
+}
+
 /** The fields of one service, for registering it and for changing it. */
 function serviceFields(s: RegisteredServiceRecord | null): string {
   const id = s?.id ?? '<id>';
@@ -2056,16 +2118,122 @@ function serviceFields(s: RegisteredServiceRecord | null): string {
     `<label class="field"><span>Account deletion: webhook URL (optional, https; needs no deploy)</span><input name="deletion_webhook_url" type="url" value="${escapeHtml(s?.deletionWebhookUrl ?? '')}" placeholder="https://billing.2earl.com/webhooks/account-events" autocomplete="off"></label>` +
     `<label class="confirm"><input type="checkbox" name="dpop" value="1"${s?.dpop ? ' checked' : ''}><span>The resource checks DPoP proofs</span></label>` +
     `<label class="confirm"><input type="checkbox" name="organization_events" value="1"${s?.organizationEvents ? ' checked' : ''}><span>Keeps data for organizations: tell it when one is deleted</span></label>` +
-    `<label class="confirm"><input type="checkbox" name="team_only" value="1"${s?.teamOnly ? ' checked' : ''}><span>Only its team may use it: nobody else can sign in to it or connect an app to it</span></label>` +
+    '<fieldset class="field"><legend>Who may use it</legend>' +
+    (
+      [
+        [
+          'open',
+          'Anyone with a 2earl account',
+          'People sign up by themselves and are added to its people the first time they sign in.',
+        ],
+        [
+          'staff',
+          'Anyone, but its staff side only its team',
+          'Customers sign up as above. Its back office (what its staff roles let someone do) is for the people on its team and the 2earl owner; 2earl staff roles give nothing there.',
+        ],
+        [
+          'team',
+          'Only its team',
+          'Nobody else can sign in to it or connect an app to it. There is no sign-up: you add people on its team’s page.',
+        ],
+      ] as const
+    )
+      .map(
+        ([value, label, help]) =>
+          `<label class="confirm"><input type="radio" name="access" value="${value}"${serviceAccess(s) === value ? ' checked' : ''}><span><strong>${label}</strong><br><span class="muted">${help}</span></span></label>`,
+      )
+      .join('') +
+    '</fieldset>' +
     '<label class="field"><span>Permissions and roles (optional JSON manifest: permissions, roles, orgDefaults, staffDefaults, teamDefaults, scopeGrants, customers, enrolPermission, enrolOnInvite, selfService, supportRole, exclusive, resourceTypes)</span>' +
     `<textarea name="authz_json" rows="${s?.authz ? '12' : '6'}" spellcheck="false" placeholder='{"permissions":{"billing:invoices.read":"Read invoices"},"roles":{"billing:viewer":{"name":"Billing viewer","assignable":"org","permissions":["billing:invoices.read"]}},"orgDefaults":{"owner":"billing:viewer"},"scopeGrants":{"billing:invoices.read":["billing:invoices.read"]}}'>${escapeHtml(json(s?.authz, !s?.authz))}</textarea></label>`
+  );
+}
+
+/** A service's people: who has used it, and who may. */
+export function adminServicePeoplePage(
+  params: AdminView & {
+    service: RegisteredServiceRecord;
+    use: { teamId: string | null; teamMembers: number };
+    total: number;
+    people: {
+      userId: string;
+      email: string | null;
+      name: string | null;
+      firstAt: number;
+      lastAt: number;
+      team: boolean;
+    }[];
+  },
+): string {
+  const { service, use } = params;
+  const access = serviceAccess(service);
+  const lead = {
+    open: 'Anyone with a 2earl account may use it. Each person is added here the first time they sign in to it or connect an app to it; nobody is added by hand.',
+    staff:
+      'Anyone may use it as a customer and is added here the first time they sign in. Its staff side is only for the people on its team and the 2earl owner.',
+    team: 'Only the people on its team and the 2earl owner may use it. This list shows who of them has, and when.',
+  }[access];
+  const teamCard =
+    access === 'open'
+      ? ''
+      : '<section class="section"><h2>Who may get in</h2>' +
+        (use.teamId !== null
+          ? `<p class="section-text">People on its team: ${String(use.teamMembers)}</p>` +
+            `<p class="section-text">${
+              access === 'staff'
+                ? 'They, and the 2earl owner, may use its staff side. To let someone in or take someone out, change the team.'
+                : 'They, and the 2earl owner, may use it. To let someone in or take someone out, change the team.'
+            }</p>` +
+            `<a class="button primary small" href="/admin/orgs/${escapeHtml(use.teamId)}">Open its team</a>`
+          : '<p class="message message-alert" role="status">It has no team yet, so only the 2earl owner gets in.</p>' +
+            '<a class="button primary small" href="/admin/orgs">Make its team</a>') +
+        '</section>';
+  const rows = params.people
+    .map(
+      (p) =>
+        `<tr><td data-label="Person"><a href="/admin/users/${escapeHtml(p.userId)}">${escapeHtml(p.name ?? p.email ?? p.userId)}</a>` +
+        (p.name && p.email ? `<br><span class="muted">${escapeHtml(p.email)}</span>` : '') +
+        `</td><td data-label="Team">${p.team ? chip('On its team', 'good') : ''}</td>` +
+        `<td data-label="First used">${dateTime(p.firstAt)}</td><td data-label="Last used">${dateTime(p.lastAt)}</td></tr>`,
+    )
+    .join('');
+  return adminPage(
+    'services',
+    'Its people',
+    teamCard +
+      '<section class="section"><h2>People who have used it</h2>' +
+      (params.people.length === 0
+        ? '<p class="empty">Nobody has used it since this list began (5 December 2026).</p>'
+        : '<div class="table-wrap"><table class="log log-cards"><thead><tr>' +
+          '<th scope="col">Person</th><th scope="col">Team</th><th scope="col">First used (UTC)</th><th scope="col">Last used (UTC)</th>' +
+          `</tr></thead><tbody>${rows}</tbody></table></div>` +
+          (params.total > params.people.length
+            ? `<p class="section-text">The ${String(params.people.length)} most recent of ${String(params.total)}.</p>`
+            : '')) +
+      '</section>',
+    params,
+    {
+      lead,
+      crumb: { href: '/admin/services', label: 'Services' },
+      chips:
+        chip(service.name, 'muted') +
+        chip(ACCESS_LABEL[access], access === 'open' ? 'muted' : 'brand'),
+    },
   );
 }
 
 export function adminServicesPage(
   params: AdminView & {
     services: (RegisteredServiceRecord & {
-      use: { organizations: number; serviceAccounts: number; team: boolean };
+      use: {
+        organizations: number;
+        serviceAccounts: number;
+        team: boolean;
+        teamId: string | null;
+        teamMembers: number;
+      };
+      /** How many accounts have used it (DESIGN §4.58). */
+      people: number;
       /** The webhook has a signing secret (DESIGN §4.45). */
       signed?: boolean;
       /** Account events waiting and given up (DESIGN §4.51). */
@@ -2090,13 +2258,13 @@ export function adminServicesPage(
               (s.authz ? ` ${chip('Roles', 'muted')}` : '') +
               (s.dpop ? ` ${chip('DPoP', 'muted')}` : '') +
               (s.organizationEvents ? ` ${chip('Org events', 'muted')}` : '') +
-              (s.teamOnly ? ` ${chip('Team only', 'muted')}` : '') +
               (s.endpoints.length > 0
                 ? ` ${chip(`Endpoints: ${String(s.endpoints.length)}`, 'muted')}`
                 : '') +
               (s.use.team ? ` ${chip('Has a team', 'muted')}` : '') +
               '</p>' +
               `<p class="app-meta">ID <code>${escapeHtml(s.id)}</code> · <code>${escapeHtml(s.resource)}</code></p>` +
+              serviceAccessLine(s, s.use, s.people) +
               `<p class="app-meta">Organizations it is on for: ${String(s.use.organizations)} · Service accounts: ${String(s.use.serviceAccounts)}</p>` +
               `<p class="app-meta">Scopes: ${Object.entries(s.scopes)
                 .map(

@@ -46,6 +46,12 @@ export interface Service {
    */
   teamOnly?: boolean;
   /**
+   * Anyone may use the service, but its staff side is only for its team (DESIGN §4.58): what
+   * 2earl staff roles and roles given across 2earl would carry counts only for members of its
+   * app team and the 2earl owner, and a scope that carries nothing else is refused to the rest.
+   */
+  staffTeamOnly?: boolean;
+  /**
    * Narrower addresses of the same service, each its own resource with a subset of its scopes.
    * The MCP gateway serves every 2earl service at `/mcp` and each one alone at `/<service>`
    * (2earl/mcp docs/DESIGN.md §3): a token for one address is useless at another.
@@ -136,6 +142,7 @@ function asEndpoint(
     deletionBinding: service.deletionBinding,
     ...(service.dpop ? { dpop: true } : {}),
     ...(service.teamOnly ? { teamOnly: true } : {}),
+    ...(service.staffTeamOnly ? { staffTeamOnly: true } : {}),
     ...(service.authz ? { authz: service.authz } : {}),
     ...(service.firstPartyClients ? { firstPartyClients: service.firstPartyClients } : {}),
   };

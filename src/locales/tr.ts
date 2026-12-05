@@ -1772,6 +1772,47 @@ export const tr: Catalog = {
     'Only its team may use it: nobody else can sign in to it or connect an app to it':
       'Yalnızca ekibi kullanabilir: başka kimse oturum açamaz ya da uygulama bağlayamaz',
     'Team only': 'Yalnızca ekip',
+    'Who may use it: <0>{0}</0>': 'Kimler kullanabilir: <0>{0}</0>',
+    'Anyone with a 2earl account': '2earl hesabı olan herkes',
+    'Anyone, but its staff side only its team': 'Herkes; ancak yönetim tarafı yalnızca kendi ekibi',
+    'Only its team': 'Yalnızca kendi ekibi',
+    'People sign up by themselves and are added to its people the first time they sign in.':
+      'Kişiler kendileri kaydolur ve ilk oturum açtıklarında kişilerine eklenir.',
+    'Customers sign up as above. Its back office (what its staff roles let someone do) is for the people on its team and the 2earl owner; 2earl staff roles give nothing there.':
+      'Müşteriler yukarıdaki gibi kaydolur. Yönetim tarafı (personel rollerinin yaptırdıkları) ekibindeki kişiler ve 2earl sahibi içindir; 2earl personel rolleri orada hiçbir şey vermez.',
+    'Nobody else can sign in to it or connect an app to it. There is no sign-up: you add people on its team’s page.':
+      'Başka kimse oturum açamaz ya da uygulama bağlayamaz. Kayıt yoktur: kişileri ekibinin sayfasından eklersiniz.',
+    'No team yet: only the 2earl owner gets in': 'Henüz ekip yok: yalnızca 2earl sahibi girebilir',
+    'Its people': 'Kişileri',
+    'Make its team': 'Ekibini oluştur',
+    'Open its team': 'Ekibini aç',
+    'Anyone with a 2earl account may use it. Each person is added here the first time they sign in to it or connect an app to it; nobody is added by hand.':
+      '2earl hesabı olan herkes kullanabilir. Her kişi, ilk kez oturum açtığında ya da bir uygulama bağladığında buraya eklenir; kimse elle eklenmez.',
+    'Anyone may use it as a customer and is added here the first time they sign in. Its staff side is only for the people on its team and the 2earl owner.':
+      'Herkes müşteri olarak kullanabilir ve ilk oturum açtığında buraya eklenir. Yönetim tarafı yalnızca ekibindeki kişiler ve 2earl sahibi içindir.',
+    'Only the people on its team and the 2earl owner may use it. This list shows who of them has, and when.':
+      'Yalnızca ekibindeki kişiler ve 2earl sahibi kullanabilir. Bu liste, onlardan kimin ne zaman kullandığını gösterir.',
+    'Who may get in': 'Kimler girebilir',
+    'People on its team: {0}': 'Ekibindeki kişi sayısı: {0}',
+    'They, and the 2earl owner, may use its staff side. To let someone in or take someone out, change the team.':
+      'Onlar ve 2earl sahibi yönetim tarafını kullanabilir. Birini içeri almak ya da çıkarmak için ekibi değiştirin.',
+    'They, and the 2earl owner, may use it. To let someone in or take someone out, change the team.':
+      'Onlar ve 2earl sahibi kullanabilir. Birini içeri almak ya da çıkarmak için ekibi değiştirin.',
+    'It has no team yet, so only the 2earl owner gets in.':
+      'Henüz ekibi yok; bu yüzden yalnızca 2earl sahibi girebilir.',
+    'People who have used it': 'Kullanmış olan kişiler',
+    'Nobody has used it since this list began (5 December 2026).':
+      'Bu liste başladığından (5 Aralık 2026) beri kimse kullanmadı.',
+    'On its team': 'Ekibinde',
+    'First used (UTC)': 'İlk kullanım (UTC)',
+    'Last used (UTC)': 'Son kullanım (UTC)',
+    'First used': 'İlk kullanım',
+    'Last used': 'Son kullanım',
+    'The {0} most recent of {1}.': '{1} kişiden en son {0} kişi.',
+    'These apps are run by their own team, not by 2earl staff: a staff role gives nothing there. To let someone work in one, add them to its team.':
+      'Bu uygulamaları 2earl personeli değil, kendi ekipleri yürütür: personel rolü orada hiçbir şey vermez. Birinin orada çalışması için onu uygulamanın ekibine ekleyin.',
+    'That app’s roles are given in its team, to the people on it.':
+      'Bu uygulamanın rolleri kendi ekibinde, ekipteki kişilere verilir.',
     'Search and read the books': 'Eserlerde arama yapma ve onları okuma',
     'Add, reprocess and remove books': 'Eser ekleme, yeniden işleme ve kaldırma',
     Reader: 'Okur',
@@ -2859,8 +2900,8 @@ export const tr: Catalog = {
       '2earl’ü sizinle birlikte kimlerin yönettiği ve her birinin neler yapabileceği.',
     'Make an existing account Admin or Support, or take that back.':
       'Var olan bir hesabı Yönetici ya da Destek yapın veya bunu geri alın.',
-    'Give a staff member an app role (for example KYC finance), for good or for some days.':
-      'Bir personele kalıcı olarak ya da birkaç günlüğüne bir uygulama rolü verin (örneğin KYC finans).',
+    'See which apps are run by their own team, and open each team.':
+      'Hangi uygulamaları kendi ekibinin yürüttüğünü görün ve her ekibi açın.',
     'Only the owner changes who is staff, and staff need a second factor.':
       'Kimin personel olduğunu yalnızca sahip değiştirir ve personelin ikinci doğrulama adımı olmalıdır.',
     'An app’s own staff (KYC’s reviewers, say) don’t need to be 2earl staff: put them in the app’s team instead (Organizations → App teams).':

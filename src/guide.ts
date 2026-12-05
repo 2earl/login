@@ -219,7 +219,7 @@ const ADMIN: Guide = {
       intro: 'Who runs 2earl with you, and what each of them may do.',
       can: [
         'Make an existing account Admin or Support, or take that back.',
-        'Give a staff member an app role (for example KYC finance), for good or for some days.',
+        'See which apps are run by their own team, and open each team.',
       ],
       know: [
         'Only the owner changes who is staff, and staff need a second factor.',

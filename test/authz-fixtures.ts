@@ -95,3 +95,15 @@ export async function group(
   }
   return groupId;
 }
+
+/**
+ * Whether an app's staff side is only for its team (DESIGN §4.58), as Emanet's, KYC's and HR's
+ * are. Tests of what 2earl staff roles give in general open it first.
+ */
+export async function staffSide(service: string, teamOnly: boolean): Promise<void> {
+  await env.DB.prepare(
+    'UPDATE registered_services SET staff_team_only = ?2, version = version + 1 WHERE id = ?1',
+  )
+    .bind(service, teamOnly ? 1 : 0)
+    .run();
+}
