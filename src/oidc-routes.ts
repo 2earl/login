@@ -21,6 +21,7 @@ import {
 } from './oidc';
 import { checkAccessToken, challenge } from './token-check';
 import { DPOP_ALGS } from './dpop';
+import { agentAuthMetadata, CLAIM_GRANT } from './agent-registration';
 import { DEVICE_GRANT } from './device';
 import { signedOutPage, signOutPage } from './pages';
 import { deleteSession } from './sessions';
@@ -150,6 +151,7 @@ async function serverMetadata(c: AppContext): Promise<Record<string, unknown>> {
         ? (meta.grant_types_supported as string[])
         : ['authorization_code', 'refresh_token']),
       DEVICE_GRANT,
+      CLAIM_GRANT,
       // Service accounts (DESIGN §4.33): a key or secret, or another issuer's token (RFC 8693).
       'client_credentials',
       'urn:ietf:params:oauth:grant-type:token-exchange',
@@ -166,6 +168,8 @@ async function serverMetadata(c: AppContext): Promise<Record<string, unknown>> {
       ]),
     ],
     token_endpoint_auth_signing_alg_values_supported: ['ES256', 'EdDSA', 'RS256'],
+    // auth.md agent registration (DESIGN §4.43).
+    agent_auth: agentAuthMetadata(c.env),
   };
 }
 

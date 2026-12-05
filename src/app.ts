@@ -60,6 +60,7 @@ import { ACR_AAL2, resolveAuthorizationServer, type GrantProps } from './oauth';
 import { pairwiseSubject, sectorFor } from './oidc';
 import { registerOidcRoutes, withIdToken } from './oidc-routes';
 import { registerIntrospection } from './introspection';
+import { CLAIM_GRANT, claimTokenResponse, registerAgentRoutes } from './agent-registration';
 import { DEVICE_GRANT, deviceTokenResponse, registerDeviceRoutes } from './device';
 import { resolveScopeLabel, resolveServiceForResource } from './service-registry';
 import { catalogLoaded, scopesFor, type Service } from './services';
@@ -1478,20 +1479,23 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     const response =
       grantType === DEVICE_GRANT && form
         ? await deviceTokenResponse(c, now, form, exchangeEnv)
-        : grantType === CLIENT_CREDENTIALS && form
-          ? await clientCredentialsResponse(c, now, form, exchangeEnv)
-          : // Security Token Service (RFC 8693): federation, downscoping & on-behalf-of delegation.
-            grantType === TOKEN_EXCHANGE && form
-            ? await stsTokenExchangeResponse(c, now, form, exchangeEnv)
-            : await withIdToken(
-                c.env,
-                now,
-                typeof grantType === 'string' ? grantType : null,
-                // OpenID Connect: an ID token beside the access token when the grant includes `openid`.
-                await (
-                  await resolveAuthorizationServer(c.env)
-                ).fetch(tokenRequest, exchangeEnv, workerCtx(c)),
-              );
+        : // An agent's claim (auth.md, §4.43): the device grant without a client ID.
+          grantType === CLAIM_GRANT && form
+          ? await claimTokenResponse(c, now, form, exchangeEnv)
+          : grantType === CLIENT_CREDENTIALS && form
+            ? await clientCredentialsResponse(c, now, form, exchangeEnv)
+            : // Security Token Service (RFC 8693): federation, downscoping & on-behalf-of delegation.
+              grantType === TOKEN_EXCHANGE && form
+              ? await stsTokenExchangeResponse(c, now, form, exchangeEnv)
+              : await withIdToken(
+                  c.env,
+                  now,
+                  typeof grantType === 'string' ? grantType : null,
+                  // OpenID Connect: an ID token beside the access token when the grant includes `openid`.
+                  await (
+                    await resolveAuthorizationServer(c.env)
+                  ).fetch(tokenRequest, exchangeEnv, workerCtx(c)),
+                );
     return dpopOf(exchangeEnv)?.accessTokenBound ? asDpopTokenType(response) : response;
   });
   registerIntrospection(app, deps);
@@ -1500,6 +1504,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   registerAuthzen(app, deps);
   registerParRoute(app, deps);
   registerDeviceRoutes(app, deps);
+  registerAgentRoutes(app, deps);
   app.all('/oauth/*', async (c) =>
     (await resolveAuthorizationServer(c.env)).fetch(c.req.raw, c.env, workerCtx(c)),
   );

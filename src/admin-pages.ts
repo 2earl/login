@@ -1645,6 +1645,7 @@ const EVENT_LABEL: Record<AuditEvent, string> = {
   'user.created': 'Account created',
   logout: 'Signed out',
   'device.approved': 'Signed in on a device',
+  'agent.registered': 'AI agent asked for access',
   'session.ended': 'Signed out other devices',
   'consent.approved': 'App allowed',
   'consent.denied': 'App refused by the user',

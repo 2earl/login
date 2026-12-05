@@ -16,6 +16,7 @@ export type AuditEvent =
   | 'user.created'
   | 'logout'
   | 'device.approved'
+  | 'agent.registered'
   | 'session.ended'
   | 'consent.approved'
   | 'consent.denied'
