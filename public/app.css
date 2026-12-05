@@ -1208,9 +1208,13 @@ code {
 
 /* ---- Sign in with a passkey (DESIGN §4.10) ------------------------------------------------ */
 
-.button.wide.passkey-button {
-  margin-top: 0.75rem;
+/* Every other way to sign in under the email form (password, passkey) is as wide as Google's
+   button, and spaced like it: an <a> and a <button> alike. */
+.auth-body > .button.wide {
   max-width: none;
+}
+.auth-body > .button.wide:not(:first-child) {
+  margin-top: 0.75rem;
 }
 .passkey-status {
   margin: 0.5rem 0 0;
