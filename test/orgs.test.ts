@@ -211,6 +211,72 @@ describe('organizations', () => {
   });
 });
 
+describe('inviting many at once (DESIGN §4.53)', () => {
+  it('invites a pasted list and a CSV file, and says which lines it skipped', async () => {
+    const ada = people.ada as Person;
+    const bob = people.bob as Person;
+    const orgId = await createOrg(ada);
+    await join(bob, orgId);
+    const form = new FormData();
+    form.set('role', 'member');
+    form.set('list', 'Email,Role\nnew1@example.com\nnew2@example.com, admin\nnot-an-address\n');
+    form.set(
+      'csv',
+      new File(
+        [`"new3@example.com";denetçi\nNEW1@example.com\n${bob.email}\nnew4@example.com,owner\n`],
+        'people.csv',
+        { type: 'text/csv' },
+      ),
+    );
+    const before = sent.length;
+    const response = await call(app, `/orgs/${orgId}/invitations/bulk`, {
+      method: 'POST',
+      headers: { Origin: ORIGIN, 'Sec-Fetch-Site': 'same-origin' },
+      body: form,
+      cookies: { '__Host-session': ada.session },
+      ip: freshIp(),
+      vars: { MAILER: mailer },
+    });
+    expect(response.status).toBe(200);
+    const page = await response.text();
+    expect(page).toContain('3 invitations sent.');
+    expect(page).toContain('Not invited <span class="count">4</span>');
+    expect(page).toContain('Not an email address');
+    expect(page).toContain('Already in the list');
+    expect(page).toContain('Already a member');
+    expect(page).toContain('Unknown role');
+    const roles = await env.DB.prepare(
+      'SELECT email, role FROM org_invitations WHERE org_id = ? ORDER BY email',
+    )
+      .bind(orgId)
+      .all<{ email: string; role: string }>();
+    expect(roles.results).toEqual([
+      { email: 'new1@example.com', role: 'member' },
+      { email: 'new2@example.com', role: 'admin' },
+      { email: 'new3@example.com', role: 'auditor' },
+    ]);
+    expect(
+      sent
+        .slice(before)
+        .map((m) => m.to)
+        .sort(),
+    ).toEqual(['new1@example.com', 'new2@example.com', 'new3@example.com']);
+  });
+
+  it('is for owners and admins only', async () => {
+    const ada = people.ada as Person;
+    const bob = people.bob as Person;
+    const orgId = await createOrg(ada);
+    await join(bob, orgId);
+    const response = await post(bob, `/orgs/${orgId}/invitations/bulk`, {
+      role: 'member',
+      list: 'x@example.com',
+    });
+    expect(response.status).toBe(403);
+    expect(await count('org_invitations', "email = 'x@example.com'")).toBe(0);
+  });
+});
+
 describe('invitations', () => {
   it('are emailed, and only an account with the invited address can accept, once', async () => {
     const ada = people.ada as Person;

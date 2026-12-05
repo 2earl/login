@@ -16,9 +16,11 @@ import {
 import { normaliseEmail } from './directory';
 import { clientIp, type AppContext, type AppEnv } from './http';
 import { authorizationServer } from './oauth';
+import { cursorOf, parseCursor } from './paging';
 import { passwordState } from './passwords';
 import { listServices, setServiceEnabled } from './service-registry';
 import { eventBacklog, retryDeadEvents } from './account-events';
+import { mailHealth } from './mail-health';
 import { setSignupMode, signupMode } from './settings';
 import { staffCan, staffRoleOf, type GrantableStaffRole } from './staff';
 import {
@@ -121,12 +123,6 @@ const problem = (status: number, error: string, message: string) =>
 const iso = (t: number | null | undefined) =>
   typeof t === 'number' ? new Date(t * 1000).toISOString() : null;
 
-/** `<created_at>.<id>`: where the next page starts. */
-const cursorOf = (at: number, id: string) => `${String(at)}.${id}`;
-function parseCursor(raw: string | undefined): { at: number; id: string } | null {
-  const m = raw ? /^(\d{1,12})\.([A-Za-z0-9_:.-]{1,100})$/.exec(raw) : null;
-  return m ? { at: Number(m[1]), id: m[2] ?? '' } : null;
-}
 const limitOf = (raw: string | undefined) => {
   const n = Number(raw ?? 100);
   return Number.isInteger(n) && n >= 1 && n <= 200 ? n : 100;
@@ -742,6 +738,22 @@ export function registerPlatformApiRoutes(app: Hono<AppEnv>, deps: Deps): void {
           account_events_dead: backlog.get(s.id)?.dead ?? 0,
         })),
         next_cursor: null,
+      });
+    }),
+  );
+
+  // Mail delivery over the last week (DESIGN §4.55).
+  app.get(
+    '/api/v1/admin/mail',
+    route(staffCan.view, async (c) => {
+      const health = await mailHealth(c.env.DB, deps.now());
+      return json({
+        sent: health.sent,
+        failed: health.failed,
+        recent_failures: health.recentFailures,
+        last_error: health.lastError,
+        last_failed_at: iso(health.lastFailedAt),
+        days: health.days,
       });
     }),
   );

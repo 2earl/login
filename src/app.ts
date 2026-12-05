@@ -505,7 +505,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
 
   app.get('/', async (c) => {
     if (c.get('session')) return c.redirect('/account', 303);
-    const captcha = await captchaFor(c.env, 'email_code');
+    const captcha = await captchaFor(c.env, 'email_code', { ip: clientIp(c), now: deps.now() });
     const html = signInPage({
       mode: await signupMode(c.env),
       methods: await enabledMethods(c.env),
@@ -557,7 +557,9 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       };
     }
     // A captcha before a code is emailed (DESIGN §4.46), when the owner turned it on.
-    const captcha = methods ? null : await captchaFor(c.env, 'email_code');
+    const captcha = methods
+      ? null
+      : await captchaFor(c.env, 'email_code', { ip: clientIp(c), now: deps.now() });
     const html = signInPage({
       returnTo,
       mode: await signupMode(c.env),

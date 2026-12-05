@@ -1,3 +1,4 @@
+import { BULK_MAX_BYTES, SKIP_LABEL, parseBulk } from './bulk-invite';
 import {
   decideItem,
   explain,
@@ -240,7 +241,14 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     c: AppContext,
     session: Session,
     orgId: string,
-    flash: { notice?: string; error?: string; email?: string; query?: string } = {},
+    flash: {
+      notice?: string;
+      error?: string;
+      email?: string;
+      query?: string;
+      /** Lines of a bulk invitation that weren't sent, and why (DESIGN §4.53). */
+      bulkSkipped?: { email: string; reason: string }[];
+    } = {},
     status: 200 | 400 | 403 | 409 | 429 = 200,
   ) {
     const found = await membership(c.env.DB, orgId, session.user.id);
@@ -2013,6 +2021,100 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     workerCtx(c).waitUntil(sendMail(c.env, email, mail));
     await record(c, session, 'org.invited', { org: orgId, invitation: result.id, role });
     return c.redirect(back(orgId, 'invited'), 303);
+  });
+
+  // Many at once, from a pasted list or a CSV file (DESIGN §4.53).
+  app.post('/orgs/:org/invitations/bulk', async (c) => {
+    const ctx = await forChange(c);
+    if (ctx instanceof Response) return ctx;
+    const { session, orgId } = ctx;
+    if (!canInvite(ctx.role))
+      return showOrg(
+        c,
+        session,
+        orgId,
+        { error: 'Only owners and admins can invite people.' },
+        403,
+      );
+    const role = ctx.form.get('role');
+    if (role !== 'member' && role !== 'admin' && role !== 'auditor')
+      return showOrg(c, session, orgId, { error: 'Choose a role.' }, 400);
+    const pasted = ctx.form.get('list');
+    const file = ctx.form.get('csv');
+    let text = typeof pasted === 'string' ? pasted : '';
+    if (file instanceof File && file.size > 0) {
+      if (file.size > BULK_MAX_BYTES)
+        return showOrg(c, session, orgId, { error: 'The file is too large: 64 KB at most.' }, 400);
+      text = `${text}\n${await file.text()}`;
+    }
+    if (text.length > BULK_MAX_BYTES)
+      return showOrg(c, session, orgId, { error: 'The list is too long: 64 KB at most.' }, 400);
+    const { lines, skipped } = parseBulk(text, role);
+    if (lines.length === 0 && skipped.length === 0)
+      return showOrg(c, session, orgId, { error: 'Add at least one email address.' }, 400);
+
+    const now = deps.now();
+    const sent = await c.env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM audit_events WHERE event = 'org.invited' AND actor_user_id = ? AND at > ?",
+    )
+      .bind(session.user.id, now - 24 * 60 * 60)
+      .first<{ n: number }>();
+    let left = setting('orgs.max_invitations_per_day') - (sent?.n ?? 0);
+    const found = await membership(c.env.DB, orgId, session.user.id);
+    const inviter = inviterLabel(session.user.displayName, session.user.primaryEmail);
+    const mails: { to: string; mail: ReturnType<typeof invitationMail> }[] = [];
+    let invited = 0;
+    for (const line of lines) {
+      if (left <= 0) {
+        skipped.push({ email: line.email, reason: 'daily_limit' });
+        continue;
+      }
+      const result = await createInvitation(c.env, now, {
+        orgId,
+        email: line.email,
+        role: line.role,
+        invitedBy: session.user.id,
+      });
+      if (!result.ok) {
+        skipped.push({ email: line.email, reason: result.reason });
+        continue;
+      }
+      invited += 1;
+      left -= 1;
+      mails.push({
+        to: line.email,
+        mail: invitationMail({
+          org: found?.org.name ?? '',
+          inviter,
+          role: line.role,
+          link: `${c.env.ISSUER}/invite/${result.token}`,
+        }),
+      });
+      await record(c, session, 'org.invited', {
+        org: orgId,
+        invitation: result.id,
+        role: line.role,
+        via: 'bulk',
+      });
+    }
+    // One after another, so a long list doesn't burst the mail provider.
+    workerCtx(c).waitUntil(
+      (async () => {
+        for (const m of mails) await sendMail(c.env, m.to, m.mail);
+      })(),
+    );
+    return showOrg(
+      c,
+      session,
+      orgId,
+      {
+        ...(invited > 0
+          ? { notice: `${String(invited)} ${invited === 1 ? 'invitation' : 'invitations'} sent.` }
+          : { error: 'No invitation was sent.' }),
+        bulkSkipped: skipped.map((s) => ({ email: s.email, reason: SKIP_LABEL[s.reason] })),
+      },
+      invited > 0 ? 200 : 400,
+    );
   });
 
   app.post('/orgs/:org/invitations/revoke', async (c) => {

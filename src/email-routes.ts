@@ -126,9 +126,10 @@ export function registerEmailRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const typed = typeof form.get('email') === 'string' ? (form.get('email') as string) : '';
     // A captcha before a code is emailed (DESIGN §4.46); not to confirm it's you when signed in.
     if (!session) {
-      const captcha = await verifyCaptcha(c.env, deps.fetch, 'email_code', form, clientIp(c));
+      const from = { ip: clientIp(c), now: deps.now() };
+      const captcha = await verifyCaptcha(c.env, deps.fetch, 'email_code', form, from);
       if (!captchaPassed(captcha)) {
-        const siteKey = await captchaFor(c.env, 'email_code');
+        const siteKey = await captchaFor(c.env, 'email_code', from);
         const html = signInPage({
           returnTo,
           mode: await signupMode(c.env),

@@ -381,6 +381,24 @@ function invitationRow(base: string, invitation: OpenInvitation, editable: boole
   );
 }
 
+/** The lines of a bulk invitation that weren't sent (DESIGN §4.53). */
+function bulkSkippedList(skipped: { email: string; reason: string }[]): string {
+  if (skipped.length === 0) return '';
+  return (
+    '<div class="bulk-skipped" role="status">' +
+    `<p class="app-name">Not invited <span class="count">${String(skipped.length)}</span></p>` +
+    '<ul>' +
+    skipped
+      .slice(0, 100)
+      .map(
+        (s) =>
+          `<li><span translate="no">${escapeHtml(s.email || '—')}</span> <span class="reason">${escapeHtml(s.reason)}</span></li>`,
+      )
+      .join('') +
+    '</ul></div>'
+  );
+}
+
 export function orgPage(params: {
   org: Organization;
   role: OrgRole;
@@ -393,6 +411,8 @@ export function orgPage(params: {
   query?: string;
   /** For owners: how far the company setup is (steps done of 5), to point them to it. */
   setup?: SetupState;
+  /** Lines of a bulk invitation that weren't sent, and why (DESIGN §4.53). */
+  bulkSkipped?: { email: string; reason: string }[];
 }): string {
   const { org, role } = params;
   const base = `/orgs/${escapeHtml(org.id)}`;
@@ -439,6 +459,19 @@ export function orgPage(params: {
           '<option value="member">Member</option><option value="auditor">Auditor (read-only)</option><option value="admin">Admin</option></select></label>' +
           '<button class="button primary" type="submit">Send invitation</button></form>' +
           '<p class="note">The link works for 7 days, for that address only. Owners are made from members once they’ve joined.</p>' +
+          bulkSkippedList(params.bulkSkipped ?? []) +
+          `<details class="bulk-invite"${params.bulkSkipped?.length ? ' open' : ''}>` +
+          '<summary>Invite many at once</summary>' +
+          `<form method="post" action="${base}/invitations/bulk" enctype="multipart/form-data" class="bulk-form" novalidate>` +
+          '<p class="section-text">One person a line: an email address, and a role if it isn’t the one chosen below (member, admin or auditor). Paste the list or choose a CSV file; up to 100 at a time.</p>' +
+          '<label class="field"><span>People to invite</span>' +
+          '<textarea name="list" rows="6" spellcheck="false" autocomplete="off" placeholder="ada@example.com&#10;grace@example.com, admin"></textarea></label>' +
+          '<label class="field"><span>Or a CSV file <span class="optional">(optional)</span></span>' +
+          '<input name="csv" type="file" accept=".csv,.txt,text/csv,text/plain"></label>' +
+          '<div class="bulk-actions"><label class="field invite-role"><span>Unless a line says otherwise</span><select name="role">' +
+          '<option value="member">Member</option><option value="auditor">Auditor (read-only)</option><option value="admin">Admin</option></select></label>' +
+          '<button class="button primary" type="submit">Send invitations</button></div>' +
+          '</form></details>' +
           '</section>'
         : '') +
       '<section class="section' +

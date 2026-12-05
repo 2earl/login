@@ -239,7 +239,8 @@ describe('signing in with a password', () => {
     expect(locked.status).toBe(429);
     now += 16 * 60;
     expect((await post('/login/password', { email: ADDRESS, password: GOOD })).status).toBe(303);
-  });
+    // A dozen scrypt hashes: slow on a busy CI runner.
+  }, 30_000);
 
   it('follows the second-factor rules like every other way in', () => {
     const required = envOverride({ MFA_REQUIRED: 'true' });
@@ -371,6 +372,29 @@ describe('captcha', () => {
     expect((await post('/login/email', body)).status).toBe(400);
     await saveSetting(env.DB, now, 'captcha.fail_open', '1');
     expect((await post('/login/email', body)).status).toBe(303);
+  });
+
+  it('asks a quiet network nothing on the password and code forms, when adaptive (§4.54)', async () => {
+    await turnOn();
+    await saveSetting(env.DB, now, 'captcha.after_attempts', '3');
+    const ip = '198.51.100.7';
+    const page = async () => (await call(app, '/login/password', { ip, vars })).text();
+    expect(await page()).not.toContain('cf-turnstile');
+    // Sign-up still asks: adaptive is for the sign-in forms.
+    expect(await (await get('/signup')).text()).toContain('cf-turnstile');
+    for (let i = 0; i < 2; i += 1) {
+      const wrong = await post('/login/password', { email: ADDRESS, password: 'not it' }, {}, ip);
+      expect(wrong.status).toBe(400);
+      expect(await wrong.text()).not.toContain('cf-turnstile');
+    }
+    // The third failure makes the network busy: the page it answers already asks.
+    const third = await post('/login/password', { email: ADDRESS, password: 'not it' }, {}, ip);
+    expect(await third.text()).toContain('cf-turnstile');
+    expect(await page()).toContain('cf-turnstile');
+    const unchecked = await post('/login/password', { email: ADDRESS, password: GOOD }, {}, ip);
+    expect(await unchecked.text()).toContain('Confirm you’re a person');
+    // Another network is still quiet.
+    expect((await post('/login/email', { email: ADDRESS })).status).toBe(303);
   });
 
   it('can be switched off per form', async () => {

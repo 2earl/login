@@ -267,6 +267,13 @@ export const OPERATIONS: readonly Op[] = [
     'admin',
   ),
   op(
+    'get',
+    '/api/v1/admin/mail',
+    'Mail delivery over the last week: sent, failed, last error',
+    'platform',
+    'support',
+  ),
+  op(
     'post',
     '/api/v1/admin/services/{id}/events/retry',
     'Send a service’s given-up account events again',
