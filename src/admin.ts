@@ -64,6 +64,7 @@ import {
 } from './service-registry';
 import { createResourceServer, deleteResourceServer, listResourceServers } from './introspection';
 import { isStepUpFresh, listFactors, mfaRequired, remainingRecoveryCodes } from './mfa';
+import { createTestAccount, listTestAccounts, resetTestPassword } from './test-accounts';
 import { randomToken } from './crypto';
 import { setSignupMode, signupMode } from './settings';
 import { adminGuidePage } from './guide';
@@ -89,7 +90,7 @@ import {
 } from './config';
 import { notFoundPage } from './pages';
 import { listSessions, type Session } from './sessions';
-import { tellNewOwners } from './sign-in';
+import { removeAccount, tellNewOwners } from './sign-in';
 import { deleteOrganization } from './orgs';
 import { ssoOnSql } from './managed';
 import { notify, orgSetupMail, sendMail } from './mail';
@@ -122,6 +123,7 @@ const LOG_LIMIT = 200;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const NOTICES: Record<string, string> = {
+  test_deleted: 'Test account deleted, with its data in every 2earl service.',
   method_on: 'Sign-in method turned on.',
   method_off: 'Sign-in method turned off. Its button is gone from the sign-in page.',
   suspended: 'User suspended, signed out and disconnected from their apps.',
@@ -644,10 +646,23 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     }));
   }
 
-  const invitationsHtml = async (c: AppContext, view: AdminView) =>
+  const invitationsHtml = async (
+    c: AppContext,
+    view: AdminView,
+    newPassword: { username: string; password: string } | null = null,
+  ) =>
     adminInvitationsPage({
       invitations: await listInvitations(c),
       locked: (await signupMode(c.env)) === 'invite',
+      testAccounts: (await listTestAccounts(c.env.DB)).map((a) => ({
+        userId: a.userId,
+        username: a.username,
+        label: a.label,
+        createdAt: a.createdAt,
+        lastLoginAt: a.lastLoginAt,
+        locked: a.lockedUntil !== null && a.lockedUntil > deps.now(),
+      })),
+      newPassword,
       ...view,
     });
 
@@ -793,6 +808,67 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         return c.redirect('/admin/invitations?done=already_invited', 303);
       await record(c, session, 'admin.invitation_added', {});
       return c.redirect('/admin/invitations?done=invited', 303);
+    }
+
+    // Test accounts for app reviewers (DESIGN §4.42). The password is shown once, on this answer.
+    if (action === 'test_create') {
+      const label = typeof form.get('label') === 'string' ? (form.get('label') as string) : '';
+      const made = await createTestAccount(
+        c.env.DB,
+        c.env.SESSION_PEPPER,
+        deps.now(),
+        label,
+        session.user.id,
+      );
+      if (!made.ok) {
+        const error =
+          made.reason === 'username_taken'
+            ? 'A test account with that name already exists. Choose another name.'
+            : 'Name it with at least three letters or digits, e.g. “OpenAI review”.';
+        return c.html(await invitationsHtml(c, { role, error }), 400);
+      }
+      await record(c, session, 'admin.test_account_created', { target: made.userId });
+      return c.html(
+        await invitationsHtml(
+          c,
+          { role, notice: 'Test account made.' },
+          { username: made.username, password: made.password },
+        ),
+      );
+    }
+    if (action === 'test_reset' || action === 'test_delete') {
+      const userId = typeof form.get('user') === 'string' ? (form.get('user') as string) : '';
+      const account = (await listTestAccounts(c.env.DB)).find((a) => a.userId === userId);
+      if (!account) return c.redirect('/admin/invitations', 303);
+      if (action === 'test_reset') {
+        const password = await resetTestPassword(
+          c.env.DB,
+          c.env.SESSION_PEPPER,
+          deps.now(),
+          userId,
+        );
+        if (!password) return c.redirect('/admin/invitations', 303);
+        await record(c, session, 'admin.test_account_password_reset', { target: userId });
+        return c.html(
+          await invitationsHtml(
+            c,
+            { role, notice: 'New password made. The old one no longer works.' },
+            { username: account.username, password },
+          ),
+        );
+      }
+      // Deleted like any account: every 2earl service deletes its data (DESIGN §4.8).
+      if (!(await removeAccount(c, deps.now(), userId))) {
+        return c.html(
+          await invitationsHtml(c, {
+            role,
+            error: 'The test account couldn’t be deleted. Try again.',
+          }),
+          500,
+        );
+      }
+      await record(c, session, 'admin.test_account_deleted', { target: userId });
+      return c.redirect('/admin/invitations?done=test_deleted', 303);
     }
 
     if (action === 'remove') {

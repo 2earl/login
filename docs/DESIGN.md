@@ -1827,6 +1827,37 @@ A client that asks for none of the resource's permissions (no `scope`, or only a
 service's) is offered all the permissions it may have (less those of §4.32's first-party
 rules), and the person chooses on the consent page as always.
 
+### 4.42 Test accounts for app reviewers (phase 16)
+
+Asked for on 2026-12-05 by the owner. Directories review an app by signing in to a demo account:
+Anthropic's connector directory (policy 3D), Google's Connected Apps and OpenAI's plugin directory.
+OpenAI's rules are the strictest: the account must sign in "with no further configuration", with
+no second factor, no email or SMS code and no magic link. Sharing a Google account was the only way
+before, and it isn't safe: the account is shared with strangers, and Google challenges sign-ins
+from unknown devices.
+
+- **What it is.** A 2earl account with a username and a password, made by staff (sign-up
+  permission) on `/admin/invitations` → *Test accounts for app reviewers*. The username comes from
+  the label ("OpenAI review" → `openai-review`); the password is generated (24 characters, about
+  140 bits), shown once, and kept only as PBKDF2-SHA-256 (100,000 iterations, the Workers limit),
+  salted per account and keyed with `SESSION_PEPPER` (`test_accounts`, migration 0045). *New
+  password* replaces it and ends the account's sessions; *Delete* deletes the account like any
+  other (§4.8), so every service deletes its data.
+- **Where it signs in.** Only at `/login/test`, linked from the sign-in page while at least one
+  test account exists ("App reviewers: sign in with a test account"), keeping `return_to`, so an
+  app's authorization request comes back to consent as usual. Nobody else has a password: the
+  page says so.
+- **Limits.** The per-address sign-in limit (`password` route) and, per account, a 15-minute lock
+  after ten wrong passwords in a row. Unknown usernames cost the same work and get the same answer.
+- **No second factor, by design.** `mfaGate` lets a `password` session through without one, even
+  when 2earl requires everyone to have one, and the account can't add one (an authenticator app or
+  a passkey): that would lock the reviewer out. It has no email address, so it can't be made staff
+  (staff are found by address) or invited to an organization; the admin area needs a second factor
+  anyway.
+- **What services see.** `method: 'password'` in the grant's props; `amr: ["pwd"]` in ID tokens.
+- **Risk accepted.** A test account is a password account without a second factor. It holds only
+  sample data, staff delete it after the review, and its password goes only to the reviewer.
+
 ## 5. Protocol surface
 
 ### 5.1 Endpoints

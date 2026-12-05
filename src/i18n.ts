@@ -277,6 +277,8 @@ function keep(key: string): boolean {
     /^\d{1,2} [A-Z][a-z]{2,8} \d{4}(, \d{2}:\d{2}( UTC)?)?$/.test(key) ||
     /^[a-z0-9-]+(\.[a-z0-9_-]+)+$/.test(key) ||
     /^[\w.+-]+@[\w.-]+$/.test(key) ||
+    // IDs: an account's or an app's, as the security log shows them.
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(key) ||
     /^(https?:\/\/|\/)\S*$/.test(key) ||
     // Time zones (IANA names) and the names of 2earl's own apps.
     /^(UTC|[A-Z][a-z]+(\/[A-Za-z_]+)+)$/.test(key) ||

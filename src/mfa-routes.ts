@@ -82,6 +82,15 @@ function registerChallenge(value: string | null): string | null {
   }
 }
 
+/** Reviewers' test accounts (DESIGN §4.42) never get a second factor: OpenAI's review forbids it. */
+const TEST_NO_FACTOR =
+  'A test account can’t have a second factor: app reviewers must be able to sign in with only its password.';
+const TEST_NO_FACTOR_PAGE = {
+  title: 'Not for test accounts',
+  body: TEST_NO_FACTOR,
+  action: { href: '/account', label: 'Back to your account' },
+};
+
 export function relyingParty(env: Env): { rpID: string; origin: string } {
   const url = new URL(env.ISSUER);
   return { rpID: url.hostname, origin: url.origin };
@@ -205,6 +214,7 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!isSameOrigin(c)) return c.json({ message: 'Forbidden.' }, 403);
     const session = signedIn(c);
     if (!session) return c.json({ message: 'Sign in again.' }, 401);
+    if (session.method === 'password') return c.json({ message: TEST_NO_FACTOR }, 403);
     // Confirming it's you first (a passkey sign-in on /mfa) is not the add itself: the page
     // comes back with ?add=1 and passkey.js carries on with the add.
     const redirect = changeCheck(session, deps.now(), '/account/security?add=1');
@@ -235,6 +245,7 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!isSameOrigin(c)) return c.json({ message: 'Forbidden.' }, 403);
     const session = signedIn(c);
     if (!session) return c.json({ message: 'Sign in again.' }, 401);
+    if (session.method === 'password') return c.json({ message: TEST_NO_FACTOR }, 403);
     const now = deps.now();
     if (changeCheck(session, now, '/account/security')) {
       return c.json({ message: 'Confirm it’s you again, then add the passkey.' }, 403);
@@ -290,6 +301,7 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
   app.get('/account/security/totp', async (c) => {
     const session = signedIn(c);
     if (!session) return c.redirect('/login?return_to=%2Faccount%2Fsecurity', 303);
+    if (session.method === 'password') return c.html(messagePage(TEST_NO_FACTOR_PAGE), 403);
     const now = deps.now();
     const redirect = changeCheck(session, now, '/account/security/totp');
     if (redirect) return c.redirect(redirect, 303);
@@ -323,6 +335,7 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!isSameOrigin(c)) return c.json({ error: 'forbidden' }, 403);
     const session = signedIn(c);
     if (!session) return c.redirect('/login?return_to=%2Faccount%2Fsecurity', 303);
+    if (session.method === 'password') return c.html(messagePage(TEST_NO_FACTOR_PAGE), 403);
     const now = deps.now();
     const redirect = changeCheck(session, now, '/account/security/totp');
     if (redirect) return c.redirect(redirect, 303);

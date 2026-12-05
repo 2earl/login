@@ -27,6 +27,58 @@ export const tr: Catalog = {
   ],
   monthsShort: ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'],
   messages: {
+    // Test accounts for app reviewers (DESIGN §4.42).
+    'Test account made.': 'Test hesabı oluşturuldu.',
+    'Test account made': 'Test hesabı oluşturuldu',
+    'Test account password changed': 'Test hesabının parolası değiştirildi',
+    'Test account deleted': 'Test hesabı silindi',
+    'Test account deleted, with its data in every 2earl service.':
+      'Test hesabı, tüm 2earl hizmetlerindeki verileriyle birlikte silindi.',
+    'Test accounts for app reviewers <0>{0}</0>':
+      'Uygulama incelemecileri için test hesapları <0>{0}</0>',
+    'For OpenAI, Anthropic and Google, whose reviewers sign in to a demo account. A test account signs in at <0/> with a username and password, never with a second factor, and can’t be staff or join an organization. Delete it when the review is over: its data goes with it.':
+      'İncelemecileri bir deneme hesabıyla giriş yapan OpenAI, Anthropic ve Google için. Test hesabı <0/> adresinde kullanıcı adı ve parolayla, hiçbir zaman ikinci doğrulama adımı olmadan giriş yapar; ekipte yer alamaz ve bir kuruma katılamaz. İnceleme bitince silin: verileri de onunla birlikte silinir.',
+    'Copy the password now: it isn’t shown again.':
+      'Parolayı şimdi kopyalayın: bir daha gösterilmez.',
+    'Who it’s for': 'Kimin için',
+    'Who it’s for, e.g. OpenAI review': 'Kimin için, ör. OpenAI review',
+    'Make a test account': 'Test hesabı oluştur',
+    'No test accounts.': 'Test hesabı yok.',
+    'Not used yet': 'Henüz kullanılmadı',
+    Used: 'Kullanıldı',
+    Locked: 'Kilitli',
+    'Made {0}': '{0} tarihinde oluşturuldu',
+    'Last sign-in {0}': 'Son giriş {0}',
+    'Username <0>{0}</0>': 'Kullanıcı adı <0>{0}</0>',
+    'New password': 'Yeni parola',
+    'New password made. The old one no longer works.':
+      'Yeni parola oluşturuldu. Eskisi artık çalışmıyor.',
+    'A test account with that name already exists. Choose another name.':
+      'Bu adla bir test hesabı zaten var. Başka bir ad seçin.',
+    'Name it with at least three letters or digits, e.g. “OpenAI review”.':
+      'En az üç harf ya da rakamla adlandırın, ör. “OpenAI review”.',
+    'The test account couldn’t be deleted. Try again.': 'Test hesabı silinemedi. Yeniden deneyin.',
+    'Sign in with a test account': 'Test hesabıyla giriş yapın',
+    'For app reviewers who were given a test account by 2earl.':
+      '2earl’ün test hesabı verdiği uygulama incelemecileri için.',
+    Username: 'Kullanıcı adı',
+    Password: 'Parola',
+    'Everyone else signs in with Google, a code by email or a passkey. 2earl never asks you to make a password.':
+      'Diğer herkes Google, e-postayla gelen bir kod ya da geçiş anahtarıyla giriş yapar. 2earl sizden hiçbir zaman parola oluşturmanızı istemez.',
+    'Other ways to sign in': 'Diğer giriş yolları',
+    'App reviewers: sign in with a test account':
+      'Uygulama incelemecileri: test hesabıyla giriş yapın',
+    'Sign in with your test account’s password': 'Test hesabınızın parolasıyla giriş yapın',
+    'That username and password don’t match a test account.':
+      'Bu kullanıcı adı ve parola bir test hesabıyla eşleşmiyor.',
+    'This test account is locked for 15 minutes after too many wrong passwords. Try again later.':
+      'Çok fazla yanlış paroladan sonra bu test hesabı 15 dakikalığına kilitlendi. Daha sonra yeniden deneyin.',
+    'Sign in with the test account you’re already using.':
+      'Zaten kullandığınız test hesabıyla giriş yapın.',
+    'This test account is suspended.': 'Bu test hesabı askıya alındı.',
+    'Not for test accounts': 'Test hesapları için değil',
+    'A test account can’t have a second factor: app reviewers must be able to sign in with only its password.':
+      'Test hesabının ikinci doğrulama adımı olamaz: uygulama incelemecileri yalnızca parolasıyla giriş yapabilmeli.',
     'Your browser chooses where it’s saved: iCloud Keychain in Safari, usually Google Password Manager in Chrome. The list shows where each passkey is.':
       'Nereye kaydedileceğini tarayıcınız seçer: Safari’de iCloud Anahtar Zinciri, Chrome’da genellikle Google Şifre Yöneticisi. Her geçiş anahtarının nerede olduğu listede görünür.',
     'Use another passkey or a phone': 'Başka bir geçiş anahtarı ya da telefon kullan',

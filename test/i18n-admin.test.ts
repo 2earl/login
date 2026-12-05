@@ -53,7 +53,14 @@ describe('account, admin and organization pages in Turkish', () => {
     const ownerId =
       (await env.DB.prepare('SELECT id FROM users LIMIT 1').first<{ id: string }>())?.id ?? '';
     const missing = collectMissing();
+    // A test account for app reviewers (DESIGN §4.42): the answer shows its password once.
+    const madeTest = await post('/admin/invitations', {
+      action: 'test_create',
+      label: 'OpenAI review',
+    });
+    expect(madeTest.status).toBe(200);
     for (const path of [
+      '/login/test?reauth=1',
       '/account',
       '/account/security',
       '/account/sessions',
@@ -87,7 +94,7 @@ describe('account, admin and organization pages in Turkish', () => {
     }
     // Names and addresses from the test data are the person's own words, not ours.
     const ours = [...missing].filter(
-      (m) => !['Acme Bank', 'Acme Bank · 2earl', 'Owner Example'].includes(m),
+      (m) => !['Acme Bank', 'Acme Bank · 2earl', 'Owner Example', 'OpenAI review'].includes(m),
     );
     expect(ours).toEqual([]);
   });

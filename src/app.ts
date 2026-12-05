@@ -102,6 +102,8 @@ import { registerMethodRoutes } from './method-routes';
 import { registerManagedRoutes } from './managed-routes';
 import { registerOrgApiRoutes } from './org-api';
 import { registerPasskeyRoutes } from './passkey-routes';
+import { registerTestAccountRoutes } from './test-account-routes';
+import { anyTestAccount, isTestAccount } from './test-accounts';
 import { signupMode } from './settings';
 import {
   finishDeletion,
@@ -518,13 +520,19 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     const session = c.get('session');
     const reauth = c.req.query('reauth') === '1';
     if (session && !reauth) return c.redirect(safeReturnTo(returnTo), 303);
-    let methods: { google: boolean; email: string | null; passkey: boolean } | null = null;
+    let methods: {
+      google: boolean;
+      email: string | null;
+      passkey: boolean;
+      password: boolean;
+    } | null = null;
     if (session && reauth) {
       const identities = await listIdentities(c.env, session.user.id);
       methods = {
         google: identities.some((i) => i.provider === 'google'),
         email: identities.find((i) => i.provider === 'email')?.email ?? null,
         passkey: (await listPasskeys(c.env.DB, session.user.id)).length > 0,
+        password: await isTestAccount(c.env.DB, session.user.id),
       };
     }
     return mfaHtml(
@@ -533,6 +541,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
         mode: await signupMode(c.env),
         reauth: methods,
         methods: await enabledMethods(c.env),
+        testAccounts: !methods && (await anyTestAccount(c.env.DB)),
       }),
     );
   });
@@ -967,6 +976,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   registerOrgApiRoutes(app, deps);
   registerMfaRoutes(app, deps);
   registerPasskeyRoutes(app, deps);
+  registerTestAccountRoutes(app, deps);
   registerAdminRoutes(app, deps);
   registerOrgRoutes(app, deps);
   registerScimRoutes(app, deps);

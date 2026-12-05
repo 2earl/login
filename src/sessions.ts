@@ -40,7 +40,8 @@ export interface Session {
   user: SessionUser;
 }
 
-export type SignInMethod = 'google' | 'email' | 'passkey' | 'saml' | 'oidc';
+/** `password`: a test account for app reviewers (DESIGN §4.42); nobody else has a password. */
+export type SignInMethod = 'google' | 'email' | 'passkey' | 'saml' | 'oidc' | 'password';
 
 /** Ways in through an organization's own identity provider (DESIGN §4.17, §4.20). */
 export const SSO_METHODS: readonly SignInMethod[] = ['saml', 'oidc'];
