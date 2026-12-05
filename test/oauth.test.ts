@@ -133,6 +133,8 @@ describe('authorization server metadata', () => {
     expect(meta.issuer).toBe(ORIGIN);
     expect(meta.authorization_endpoint).toBe(`${ORIGIN}/authorize`);
     expect(meta.token_endpoint).toBe(`${ORIGIN}/oauth/token`);
+    expect(meta.jwks_uri).toBe(`${ORIGIN}/.well-known/jwks.json`);
+    expect(meta.response_types_supported).toEqual(['code']);
     expect(meta.code_challenge_methods_supported).toEqual(['S256']);
     expect(meta.authorization_response_iss_parameter_supported).toBe(true);
     expect(meta.client_id_metadata_document_supported).toBe(true);
