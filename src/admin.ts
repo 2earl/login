@@ -83,7 +83,15 @@ import {
   ITEMS,
   setting,
   resetSetting,
+  resetText,
   saveSetting,
+  saveText,
+  settingText,
+  TEXT_ITEMS,
+  textIsSet,
+  type TextKey,
+  type TextKind,
+  validText,
   settingIsSet,
   settingValue,
   type SettingKey,
@@ -1963,6 +1971,15 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
   });
   // ---- Configuration (/admin/settings, DESIGN §4.39) -------------------------------------------
 
+  /** What a text field must be, said once per kind. */
+  const TEXT_KIND_RULE: Record<TextKind, string> = {
+    text: 'one line, not too long.',
+    url: 'an https address.',
+    email: 'one email address.',
+    choice: 'one of the choices.',
+    list: 'one valid entry per line.',
+  };
+
   const settingsHtml = (view: AdminView, env: Env) =>
     adminSettingsPage({
       settings: (Object.keys(ITEMS) as SettingKey[]).map((key) => ({
@@ -1970,6 +1987,11 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         // The second-factor flag's default is the Worker's variable until the owner chooses.
         value: key === 'mfa.required' ? (mfaRequired(env) ? 1 : 0) : settingValue(key),
         set: settingIsSet(key),
+      })),
+      texts: (Object.keys(TEXT_ITEMS) as TextKey[]).map((key) => ({
+        key,
+        value: settingText(key, env),
+        set: textIsSet(key),
       })),
       ...view,
     });
@@ -1988,13 +2010,26 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const action = form.get('action');
     const group = form.get('group');
     const keys = (Object.keys(ITEMS) as SettingKey[]).filter((key) => ITEMS[key].group === group);
-    if (keys.length === 0 || (action !== 'save' && action !== 'reset')) {
+    const textKeys = (Object.keys(TEXT_ITEMS) as TextKey[]).filter(
+      (key) => TEXT_ITEMS[key].group === group,
+    );
+    if (keys.length + textKeys.length === 0 || (action !== 'save' && action !== 'reset')) {
       return c.html(settingsHtml({ role, error: 'Unknown action.' }, c.env), 400);
     }
     const now = deps.now();
     const before = new Map(keys.map((key) => [key, settingValue(key)]));
+    const beforeText = new Map(textKeys.map((key) => [key, settingText(key, c.env)]));
 
     if (action === 'reset') {
+      for (const key of textKeys) {
+        if (await resetText(c.env.DB, key)) {
+          await record(c, session, 'admin.setting_changed', {
+            setting: key,
+            from: beforeText.get(key) ?? null,
+            to: 'default',
+          });
+        }
+      }
       for (const key of keys) {
         if (await resetSetting(c.env.DB, key)) {
           await record(c, session, 'admin.setting_changed', {
@@ -2028,7 +2063,37 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       }
       wanted.set(key, text);
     }
+    const wantedText = new Map<TextKey, string>();
+    for (const key of textKeys) {
+      const raw = form.get(`t.${key}`);
+      const text = typeof raw === 'string' ? raw : '';
+      const item = TEXT_ITEMS[key];
+      if (validText(key, text) === null) {
+        return c.html(
+          settingsHtml(
+            {
+              role,
+              error: `“${item.label}” isn’t valid: ${TEXT_KIND_RULE[item.kind]} Nothing was saved.`,
+            },
+            c.env,
+          ),
+          400,
+        );
+      }
+      wantedText.set(key, text);
+    }
     let changes = 0;
+    for (const [key, text] of wantedText) {
+      const saved = await saveText(c.env.DB, now, key, text, c.env);
+      if (saved.ok && saved.changed) {
+        changes += 1;
+        await record(c, session, 'admin.setting_changed', {
+          setting: key,
+          from: beforeText.get(key) ?? null,
+          to: settingText(key, c.env),
+        });
+      }
+    }
     for (const [key, text] of wanted) {
       // The flag is stored only once the owner moves it away from what holds now.
       if (

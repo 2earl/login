@@ -86,10 +86,13 @@ export async function sendLimit(
     .bind(email, now - 3600, now - 86_400, ipPrefix ?? '')
     .first<{ address_hour: number; address_day: number; network_hour: number; day: number }>();
   if (!row) return null;
-  if (row.day >= SEND_LIMITS.perDay) return 'service';
-  if (row.address_hour >= SEND_LIMITS.perAddressPerHour) return 'address';
-  if (row.address_day >= SEND_LIMITS.perAddressPerDay) return 'address';
-  if (ipPrefix && row.network_hour >= SEND_LIMITS.perNetworkPerHour) return 'network';
+  // The owner's numbers (DESIGN §4.39); SEND_LIMITS are their defaults.
+  if (row.day >= setting('signin.code_sends_service_day')) return 'service';
+  if (row.address_hour >= setting('signin.code_sends_per_hour')) return 'address';
+  if (row.address_day >= setting('signin.code_sends_per_day')) return 'address';
+  if (ipPrefix && row.network_hour >= setting('signin.code_sends_per_network_hour')) {
+    return 'network';
+  }
   return null;
 }
 

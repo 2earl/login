@@ -1,5 +1,6 @@
 import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { ownershipPlan, ownershipStatements, type OwnershipPlan } from './orgs';
+import { instance } from './instance';
 
 /**
  * The data-subject rights on /account (docs/DATA_PROTECTION.md §6): a copy of everything the
@@ -109,6 +110,7 @@ export async function deleteAccount(
 
 /** What the account holds, as a JSON document the user downloads (DATA_PROTECTION §6). */
 export async function exportAccount(
+  env: Env,
   db: D1Database,
   oauth: OAuthHelpers,
   userId: string,
@@ -225,8 +227,8 @@ export async function exportAccount(
   return {
     format: EXPORT_FORMAT,
     exportedAt: iso(now),
-    service: 'https://login.2earl.com',
-    privacyPolicy: 'https://2earl.com/privacy',
+    service: instance(env).issuer,
+    privacyPolicy: instance(env).links.privacy || null,
     account: account
       ? {
           id: account.id,

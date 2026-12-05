@@ -3260,6 +3260,44 @@ export const tr: Catalog = {
     '“{0}” must be a whole number from {1} to {2}. Nothing was saved.':
       '“{0}” {1} ile {2} arasında bir tam sayı olmalıdır. Hiçbir şey kaydedilmedi.',
     'Setting changed': 'Ayar değiştirildi',
+    // Words and addresses (DESIGN §4.44).
+    'Names, links, limits and lifetimes for the whole service. A change counts from the next request; no deploy.':
+      'Tüm hizmet için adlar, bağlantılar, sınırlar ve süreler. Değişiklik bir sonraki istekten itibaren geçerlidir; dağıtım gerekmez.',
+    'Brand and links': 'Marka ve bağlantılar',
+    'The name people see, and where the links on every page and in every email go. Leave a link empty to hide it.':
+      'Kişilerin gördüğü ad ve her sayfadaki ve her e-postadaki bağlantıların gittiği yer. Bir bağlantıyı gizlemek için boş bırakın.',
+    'The name people see': 'Kişilerin gördüğü ad',
+    Website: 'Web sitesi',
+    'An https address.': 'Bir https adresi.',
+    'Privacy policy': 'Gizlilik politikası',
+    'An https address. {locale} is replaced by the page’s language. Empty hides the link.':
+      'Bir https adresi. {locale} yerine sayfanın dili gelir. Boş bırakılırsa bağlantı gizlenir.',
+    'Data processing terms': 'Veri işleme koşulları',
+    'Contact page': 'İletişim sayfası',
+    'Our own domains': 'Kendi alan adlarımız',
+    'One per line. Only addresses at these domains, and their subdomains, become links in emails.':
+      'Her satıra bir tane. E-postalarda yalnızca bu alan adlarındaki ve alt alan adlarındaki adresler bağlantı olur.',
+    Mail: 'E-posta',
+    'Who emails seem to come from and where replies go. The sending address itself is set when the Worker is deployed.':
+      'E-postaların kimden geliyor göründüğü ve yanıtların nereye gittiği. Gönderen adresin kendisi Worker dağıtılırken belirlenir.',
+    'Sender name': 'Gönderen adı',
+    'Replies go to': 'Yanıtların gideceği adres',
+    'Address people can write to': 'Kişilerin yazabileceği adres',
+    'Sign-in codes one address may be sent in an hour':
+      'Bir adrese bir saatte gönderilebilecek giriş kodu sayısı',
+    'Sign-in codes one address may be sent in a day':
+      'Bir adrese bir günde gönderilebilecek giriş kodu sayısı',
+    'Sign-in codes one network may ask for in an hour':
+      'Bir ağın bir saatte isteyebileceği giriş kodu sayısı',
+    'Sign-in codes the whole service sends in a day':
+      'Tüm hizmetin bir günde gönderdiği giriş kodu sayısı',
+    '“{0}” isn’t valid: {1} Nothing was saved.':
+      '“{0}” geçerli değil: {1} Hiçbir şey kaydedilmedi.',
+    'one line, not too long.': 'tek satır, çok uzun olmamalı.',
+    'an https address.': 'bir https adresi.',
+    'one email address.': 'tek bir e-posta adresi.',
+    'one of the choices.': 'seçeneklerden biri.',
+    'one valid entry per line.': 'her satıra geçerli bir giriş.',
     'The organization uses only the services turned on here. Turn one on once the agreement with the organization is in place: from then it appears in the organization (service accounts, roles), and its people have its roles. Suspended, they have none until you resume it.':
       'Kurum yalnızca burada açılan hizmetleri kullanır. Kurumla sözleşme yapıldığında bir hizmeti açın: o andan itibaren hizmet kurumda görünür (hizmet hesapları, roller) ve kurumun kişileri hizmetin rollerine sahip olur. Askıdayken siz devam ettirene kadar hiçbirine sahip değildir.',
     'Every 2earl service is defined here, not in login’s code: its address, scopes, permissions and roles. A service is then turned on for each organization that uses it, on the organization’s page under Organizations. Disabling a service stops it for everyone at once and keeps what organizations set up.':

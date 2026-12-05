@@ -1755,7 +1755,7 @@ policy.
 
 - **Declared once (`src/config.ts`).** Each setting has a key, a group, what it means, a unit
   (count, minutes, hours, days, flag), a default (the value the code used before) and bounds.
-  Thirty-one settings in five groups: sign-in and sessions, second factor, organizations,
+  Thirty-one settings in five groups (thirty-five since §4.44, which also adds text settings): sign-in and sessions, second factor, organizations,
   machine access, roles and access. Code reads `setting('<key>')`: durations in seconds.
 - **Stored only when changed.** A changed value is a row of `settings` (`config.<key>`); saving
   the default removes the row, so nothing has to be migrated when a default changes. A stored
@@ -1895,6 +1895,30 @@ claim grant.
 grant. The address check narrows it to the account the agent named; the page warns as for
 devices; requests last 10 minutes; registration shares the token endpoint's rate limit; every
 registration is audited (`agent.registered`).
+
+### 4.44 Words and addresses as settings (2026-12-05)
+
+Asked for by the owner on 2026-12-05: login is to be usable by other companies, so what names
+2earl in the code becomes configuration. This section is the foundation; the pages and emails
+move onto it in §4.48.
+
+- **`TEXT_ITEMS` (`src/config.ts`).** Settings that hold words and addresses, beside the
+  numbers of §4.39: kinds `text`, `url` (https only; `{locale}` is replaced by the page's
+  language), `email`, `choice` and `list` (one entry per line: domains, words or addresses).
+  Stored and validated like the numbers (`config.<key>` rows, ignored when they no longer fit),
+  all or nothing per group on `/admin/settings`, audited with the value before and after.
+- **Three layers.** A saved value wins; else a Worker variable the item names (`BRAND_NAME`,
+  `SITE_URL`, `OWN_DOMAINS`, `MAIL_FROM_NAME`, `MAIL_REPLY_TO`, `SUPPORT_EMAIL`), so a second
+  deployment can set its identity without touching the database; else what the code had.
+- **`instance(env, locale?)` (`src/instance.ts`).** The one description of the instance: brand
+  name, issuer, website, legal links (empty hides the link), sender name and reply-to, support
+  address, own domains. Nothing else needs to know it is 2earl.
+- **The sending address is a deploy-time value** (`MAIL_FROM`, default `noreply@2earl.com`):
+  Cloudflare Email Service sends only from the addresses `send_email` lists in wrangler.jsonc.
+- **Sign-in code limits** (per address per hour and day, per network per hour, per day for the
+  service) are settings now, with the old constants as defaults.
+- **Still not a setting:** the security log's 90 days, which the privacy policy and many pages
+  state (§4.39 still holds).
 
 ## 5. Protocol surface
 

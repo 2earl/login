@@ -866,7 +866,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     const now = deps.now();
     const oauth = (await resolveAuthorizationServer(c.env)).getOAuthApi(c.env);
     const [account, services] = await Promise.all([
-      exportAccount(c.env.DB, oauth, session.user.id, session.idHash, now),
+      exportAccount(c.env, c.env.DB, oauth, session.user.id, session.idHash, now),
       exportFromServices(c.env, session.user.id),
     ]);
     const data = { ...account, services };
