@@ -1380,8 +1380,10 @@ login speaks English and Turkish; adding a language is one catalog file.
 - **Emails** go in the recipient's language: notices in the account's saved language
   (`users.locale`, saved when the person chooses one, or the first time a signed-in request
   shows one), codes and invitations in the language of the request that sends them.
-- **Search engines:** login is not for them: `X-Robots-Tag: noindex, nofollow` on every answer
-  and `/robots.txt` disallows everything. 2earl.com is the only indexed site (website repo).
+- **Search engines:** login is not for them: `X-Robots-Tag: noindex, nofollow` on every answer.
+  `/robots.txt` allows crawling on purpose: a crawler blocked by robots.txt never sees the
+  `noindex`, and a blocked address that 2earl.com links to can still be indexed without content.
+  2earl.com is the only indexed site (website repo).
 - **Coverage:** `test/i18n.test.ts` fails when a sentence of the pages people use most has no
   Turkish. Running the suite with Turkish forced lists every missing sentence.
 

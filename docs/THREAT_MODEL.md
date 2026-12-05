@@ -338,7 +338,7 @@ boundary → mitigations → residual risks. Re-review whenever a phase changes 
 | L1 | Translation injects markup | Translations are fixed strings in the repository; placeholders put back text that was already escaped, and markers put back the page's own elements (tested) |
 | L2 | A translation changes what a security page says | Sentences are matched exactly; a missing one stays English; the catalog is reviewed like code |
 | L3 | `?lang=` used to set cookies for others | The cookie only selects one of the known languages; anything else is ignored |
-| L4 | Account pages or codes indexed by search engines | `X-Robots-Tag: noindex, nofollow` everywhere and `robots.txt` disallows all |
+| L4 | Account pages or codes indexed by search engines | `X-Robots-Tag: noindex, nofollow` everywhere; `robots.txt` allows crawling so crawlers see it |
 
 ### Z — Permissions, roles and service accounts (DESIGN §4.32–§4.34, phase 13)
 
