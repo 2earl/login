@@ -7,7 +7,15 @@ import { authzOf, type Service } from './services';
 import type { RegisteredServiceRecord } from './service-registry';
 import { icon, type IconName } from './icons';
 import { serviceName, type Team } from './customers';
-import { GROUPS, ITEMS, type GroupId, type SettingKey, type Unit } from './config';
+import {
+  GROUPS,
+  ITEMS,
+  TEXT_ITEMS,
+  type GroupId,
+  type SettingKey,
+  type TextKey,
+  type Unit,
+} from './config';
 import { STAFF_LABEL, staffCan, type StaffMember, type StaffRole } from './staff';
 
 /**
@@ -2024,34 +2032,90 @@ export interface AdminSetting {
   set: boolean;
 }
 
+export interface AdminTextSetting {
+  key: TextKey;
+  value: string;
+  set: boolean;
+}
+
+/** A words-and-addresses field (DESIGN §4.44). */
+function textField(s: AdminTextSetting, can: boolean): string {
+  const item = TEXT_ITEMS[s.key] as (typeof TEXT_ITEMS)[TextKey] & {
+    optional?: boolean;
+    hint?: string;
+    choices?: readonly string[];
+  };
+  const name = escapeHtml(`t.${s.key}`);
+  const state = s.set ? chip('Changed', 'brand') : '';
+  const off = can ? '' : ' disabled';
+  const hint = item.hint
+    ? item.hint
+    : item.kind === 'url'
+      ? item.optional
+        ? 'An https address. {locale} is replaced by the page’s language. Empty hides the link.'
+        : 'An https address.'
+      : '';
+  let control: string;
+  if (item.kind === 'list') {
+    control = `<textarea name="${name}" rows="3" spellcheck="false"${off}>${escapeHtml(s.value)}</textarea>`;
+  } else if (item.kind === 'choice') {
+    control =
+      `<select name="${name}"${off}>` +
+      (item.choices ?? [])
+        .map(
+          (c) =>
+            `<option value="${escapeHtml(c)}"${c === s.value ? ' selected' : ''}>${escapeHtml(c)}</option>`,
+        )
+        .join('') +
+      '</select>';
+  } else {
+    const type = item.kind === 'url' ? 'url' : item.kind === 'email' ? 'email' : 'text';
+    control = `<input name="${name}" type="${type}" maxlength="${String(item.max)}"${item.optional ? '' : ' required'} spellcheck="false" value="${escapeHtml(s.value)}"${off}>`;
+  }
+  return (
+    `<label class="field"><span>${escapeHtml(item.label)}${state}</span>${control}` +
+    (hint ? `<span class="hint">${escapeHtml(hint)}</span>` : '') +
+    '</label>'
+  );
+}
+
 /** /admin/settings: the limits and lifetimes the owner changes without a deploy (§4.39). */
-export function adminSettingsPage(params: AdminView & { settings: AdminSetting[] }): string {
+export function adminSettingsPage(
+  params: AdminView & { settings: AdminSetting[]; texts?: AdminTextSetting[] },
+): string {
   const can = staffCan.manageStaff(params.role);
   const groups = (Object.keys(GROUPS) as GroupId[])
     .map((groupId) => {
       const group = GROUPS[groupId];
-      const fields = params.settings
-        .filter((s) => ITEMS[s.key].group === groupId)
-        .map((s) => {
-          const item = ITEMS[s.key];
-          const name = `v.${s.key}`;
-          const state = s.set ? chip('Changed', 'brand') : '';
-          if (item.unit === 'flag') {
+      const texts = (params.texts ?? [])
+        .filter((s) => TEXT_ITEMS[s.key].group === groupId)
+        .map((s) => textField(s, can))
+        .join('');
+      const fields =
+        texts +
+        params.settings
+          .filter((s) => ITEMS[s.key].group === groupId)
+          .map((s) => {
+            const item = ITEMS[s.key];
+            const name = `v.${s.key}`;
+            const state = s.set ? chip('Changed', 'brand') : '';
+            if (item.unit === 'flag') {
+              return (
+                `<label class="field"><span>${escapeHtml(item.label)}${state}</span>` +
+                `<select name="${escapeHtml(name)}"${can ? '' : ' disabled'}>` +
+                `<option value="1"${s.value === 1 ? ' selected' : ''}>On</option>` +
+                `<option value="0"${s.value === 1 ? '' : ' selected'}>Off</option>` +
+                '</select></label>'
+              );
+            }
             return (
               `<label class="field"><span>${escapeHtml(item.label)}${state}</span>` +
-              `<select name="${escapeHtml(name)}"${can ? '' : ' disabled'}>` +
-              `<option value="1"${s.value === 1 ? ' selected' : ''}>On</option>` +
-              `<option value="0"${s.value === 1 ? '' : ' selected'}>Off</option>` +
-              '</select></label>'
+              `<input name="${escapeHtml(name)}" type="number" inputmode="numeric" required min="${String(item.min)}" max="${String(item.max)}" step="1" value="${String(s.value)}"${can ? '' : ' disabled'}>` +
+              `<span class="hint">${settingHint(item.unit, item.default, item.min, item.max)}</span></label>`
             );
-          }
-          return (
-            `<label class="field"><span>${escapeHtml(item.label)}${state}</span>` +
-            `<input name="${escapeHtml(name)}" type="number" inputmode="numeric" required min="${String(item.min)}" max="${String(item.max)}" step="1" value="${String(s.value)}"${can ? '' : ' disabled'}>` +
-            `<span class="hint">${settingHint(item.unit, item.default, item.min, item.max)}</span></label>`
-          );
-        })
-        .join('');
+          })
+          .join('');
+      if (!fields) return '';
       return (
         `<section class="section" aria-labelledby="set-${groupId}"><h2 id="set-${groupId}">${escapeHtml(group.name)}</h2>` +
         `<p class="section-text">${escapeHtml(group.about)}</p>` +
@@ -2067,6 +2131,6 @@ export function adminSettingsPage(params: AdminView & { settings: AdminSetting[]
     })
     .join('');
   return adminPage('settings', 'Settings', groups, params, {
-    lead: 'Limits and lifetimes for all of 2earl. A change counts from the next request; no deploy.',
+    lead: 'Names, links, limits and lifetimes for the whole service. A change counts from the next request; no deploy.',
   });
 }

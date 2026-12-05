@@ -5,6 +5,10 @@
  * a changed value is a row of `settings` (`config.<key>`). Nothing has to be in the table: with
  * no row, the default holds.
  *
+ * Words and addresses (DESIGN §4.44) are here too, in TEXT_ITEMS: the brand name, the links on
+ * pages and in emails, who mail seems to come from. A text item's default comes from a Worker
+ * variable when one is named and set, else from the item itself (what the code had).
+ *
  * What is not here, on purpose: protocol rules (DPoP and SAML clock windows, code lengths),
  * retention periods the privacy policy states, token lifetimes that apps and a database
  * constraint rely on, and anything that would weaken a rule when set carelessly (admin always
@@ -23,9 +27,19 @@ interface Item {
   max: number;
 }
 
-export type GroupId = 'signin' | 'mfa' | 'orgs' | 'machines' | 'access';
+export type GroupId = 'brand' | 'mail' | 'signin' | 'mfa' | 'orgs' | 'machines' | 'access';
 
 export const GROUPS: Readonly<Record<GroupId, { name: string; about: string }>> = {
+  brand: {
+    name: 'Brand and links',
+    about:
+      'The name people see, and where the links on every page and in every email go. Leave a link empty to hide it.',
+  },
+  mail: {
+    name: 'Mail',
+    about:
+      'Who emails seem to come from and where replies go. The sending address itself is set when the Worker is deployed.',
+  },
   signin: {
     name: 'Sign-in and sessions',
     about: 'How long people stay signed in, and how sign-in codes by email behave.',
@@ -83,6 +97,38 @@ export const ITEMS = {
     10,
     5,
     30,
+  ),
+  'signin.code_sends_per_hour': item(
+    'signin',
+    'Sign-in codes one address may be sent in an hour',
+    'count',
+    5,
+    1,
+    20,
+  ),
+  'signin.code_sends_per_day': item(
+    'signin',
+    'Sign-in codes one address may be sent in a day',
+    'count',
+    10,
+    1,
+    50,
+  ),
+  'signin.code_sends_per_network_hour': item(
+    'signin',
+    'Sign-in codes one network may ask for in an hour',
+    'count',
+    20,
+    1,
+    500,
+  ),
+  'signin.code_sends_service_day': item(
+    'signin',
+    'Sign-in codes the whole service sends in a day',
+    'count',
+    2000,
+    100,
+    100_000,
   ),
   'signin.email_code_attempts': item(
     'signin',
@@ -320,13 +366,20 @@ export async function loadConfig(db: D1Database): Promise<void> {
     .prepare("SELECT key, value FROM settings WHERE key LIKE 'config.%'")
     .all<{ key: string; value: string }>();
   const next = new Map<SettingKey, number>();
+  const nextText = new Map<TextKey, string>();
   for (const row of results) {
     const key = row.key.slice(PREFIX.length);
+    if (isTextKey(key)) {
+      const value = validText(key, row.value);
+      if (value !== null) nextText.set(key, value);
+      continue;
+    }
     if (!isKey(key)) continue;
     const value = valid(key, row.value);
     if (value !== null) next.set(key, value);
   }
   changed = next;
+  changedText = nextText;
 }
 
 /** A setting as its item states it (minutes, hours, days, a count, 0 or 1). */
@@ -388,5 +441,223 @@ export async function resetSetting(db: D1Database, key: string): Promise<boolean
     .bind(PREFIX + key)
     .run();
   changed.delete(key);
+  return result.meta.changes > 0;
+}
+
+// ---- Words and addresses (DESIGN §4.44) ----------------------------------------------------------
+
+/**
+ * - `text`: one line of words;
+ * - `url`: an https address, `{locale}` allowed where the page's language goes;
+ * - `email`: one address;
+ * - `choice`: one of `choices`;
+ * - `list`: one entry per line (`entry` says what an entry is).
+ */
+export type TextKind = 'text' | 'url' | 'email' | 'choice' | 'list';
+
+interface TextItem {
+  group: GroupId;
+  label: string;
+  kind: TextKind;
+  /** What the code had. */
+  default: string;
+  /** A Worker variable that, when set, replaces the default (and only the default). */
+  fromVar?: string;
+  /** Longest value (characters), or for a list, most entries. */
+  max: number;
+  /** An empty value is allowed and means "none" (a link that isn't shown). */
+  optional?: boolean;
+  choices?: readonly string[];
+  entry?: 'domain' | 'word' | 'email';
+  /** One sentence under the field. */
+  hint?: string;
+}
+
+const textItem = (
+  group: GroupId,
+  label: string,
+  kind: TextKind,
+  def: string,
+  rest: Partial<Omit<TextItem, 'group' | 'label' | 'kind' | 'default'>> & { max: number },
+): TextItem => ({ group, label, kind, default: def, ...rest });
+
+export const TEXT_ITEMS = {
+  'brand.name': textItem('brand', 'The name people see', 'text', '2earl', {
+    fromVar: 'BRAND_NAME',
+    max: 40,
+  }),
+  'brand.site_url': textItem('brand', 'Website', 'url', 'https://2earl.com', {
+    fromVar: 'SITE_URL',
+    max: 200,
+  }),
+  'brand.privacy_url': textItem('brand', 'Privacy policy', 'url', 'https://2earl.com/privacy', {
+    max: 300,
+    optional: true,
+  }),
+  'brand.terms_url': textItem('brand', 'Terms of service', 'url', 'https://2earl.com/terms', {
+    max: 300,
+    optional: true,
+  }),
+  'brand.imprint_url': textItem('brand', 'Imprint', 'url', 'https://2earl.com/imprint', {
+    max: 300,
+    optional: true,
+  }),
+  'brand.dpa_url': textItem('brand', 'Data processing terms', 'url', 'https://2earl.com/dpa', {
+    max: 300,
+    optional: true,
+  }),
+  'brand.contact_url': textItem('brand', 'Contact page', 'url', 'https://2earl.com/contact', {
+    max: 300,
+    optional: true,
+  }),
+  'brand.own_domains': textItem('brand', 'Our own domains', 'list', '2earl.com', {
+    fromVar: 'OWN_DOMAINS',
+    max: 20,
+    entry: 'domain',
+    hint: 'One per line. Only addresses at these domains, and their subdomains, become links in emails.',
+  }),
+
+  'mail.from_name': textItem('mail', 'Sender name', 'text', '2earl', {
+    fromVar: 'MAIL_FROM_NAME',
+    max: 60,
+  }),
+  'mail.reply_to': textItem('mail', 'Replies go to', 'email', 'legal@2earl.com', {
+    fromVar: 'MAIL_REPLY_TO',
+    max: 254,
+  }),
+  'mail.support_email': textItem(
+    'mail',
+    'Address people can write to',
+    'email',
+    'legal@2earl.com',
+    {
+      fromVar: 'SUPPORT_EMAIL',
+      max: 254,
+    },
+  ),
+} as const satisfies Record<string, TextItem>;
+
+export type TextKey = keyof typeof TEXT_ITEMS;
+
+let changedText = new Map<TextKey, string>();
+
+const isTextKey = (key: string): key is TextKey => Object.hasOwn(TEXT_ITEMS, key);
+
+// Control characters, and the line breaks a one-line field must not have.
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+const DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const EMAIL = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]+\.[^\s@<>"',;]{2,}$/;
+const WORD = /^[a-z0-9][a-z0-9._-]{0,62}$/;
+
+function validUrl(value: string): boolean {
+  try {
+    const url = new URL(value.replaceAll('{locale}', 'en'));
+    return (
+      url.protocol === 'https:' && !url.username && !url.password && url.hostname.includes('.')
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** The value as it is stored, or null when it doesn't fit the item. */
+export function validText(key: TextKey, raw: string): string | null {
+  const item: TextItem = TEXT_ITEMS[key];
+  if (item.kind === 'list') {
+    const entries = raw
+      .split(/[\n,]/)
+      .map((e) => e.trim().toLowerCase())
+      .filter((e) => e.length > 0);
+    if (entries.length > item.max) return null;
+    if (entries.length === 0 && !item.optional) return null;
+    const ok = item.entry === 'domain' ? DOMAIN : item.entry === 'email' ? EMAIL : WORD;
+    if (!entries.every((e) => ok.test(e))) return null;
+    return [...new Set(entries)].join('\n');
+  }
+  const value = raw.trim();
+  if (CONTROL.test(value) || value.length > item.max) return null;
+  if (value === '') return item.optional ? '' : null;
+  switch (item.kind) {
+    case 'url':
+      return validUrl(value) ? value : null;
+    case 'email':
+      return EMAIL.test(value) ? value.toLowerCase() : null;
+    case 'choice':
+      return item.choices?.includes(value) ? value : null;
+    default:
+      return value;
+  }
+}
+
+/** What holds when nobody changed it: the Worker variable if set and valid, else the item's. */
+export function textDefault(key: TextKey, env?: Env): string {
+  const item: TextItem = TEXT_ITEMS[key];
+  if (env && item.fromVar) {
+    const raw = (env as unknown as Record<string, unknown>)[item.fromVar];
+    if (typeof raw === 'string' && raw.trim() !== '') {
+      const value = validText(key, raw);
+      if (value !== null) return value;
+    }
+  }
+  return item.default;
+}
+
+/** A text setting as it holds now. `env` lets a Worker variable replace the default. */
+export function settingText(key: TextKey, env?: Env): string {
+  return changedText.get(key) ?? textDefault(key, env);
+}
+
+/** A list setting's entries. */
+export function settingList(key: TextKey, env?: Env): string[] {
+  return settingText(key, env)
+    .split('\n')
+    .filter((e) => e.length > 0);
+}
+
+export function textIsSet(key: TextKey): boolean {
+  return changedText.has(key);
+}
+
+/** Sets a text value. The default (as `env` makes it) removes the row. */
+export async function saveText(
+  db: D1Database,
+  now: number,
+  key: string,
+  raw: string,
+  env?: Env,
+): Promise<SaveResult> {
+  if (!isTextKey(key)) return { ok: false, reason: 'unknown' };
+  const value = validText(key, raw);
+  if (value === null) return { ok: false, reason: 'invalid' };
+  const had = changedText.get(key);
+  if (value === textDefault(key, env)) {
+    if (had === undefined) return { ok: true, changed: false };
+    await db
+      .prepare('DELETE FROM settings WHERE key = ?')
+      .bind(PREFIX + key)
+      .run();
+    changedText.delete(key);
+    return { ok: true, changed: true };
+  }
+  if (had === value) return { ok: true, changed: false };
+  await db
+    .prepare(
+      `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    )
+    .bind(PREFIX + key, value, now)
+    .run();
+  changedText.set(key, value);
+  return { ok: true, changed: true };
+}
+
+export async function resetText(db: D1Database, key: string): Promise<boolean> {
+  if (!isTextKey(key)) return false;
+  const result = await db
+    .prepare('DELETE FROM settings WHERE key = ?')
+    .bind(PREFIX + key)
+    .run();
+  changedText.delete(key);
   return result.meta.changes > 0;
 }

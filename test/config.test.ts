@@ -2,14 +2,24 @@ import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   ITEMS,
+  TEXT_ITEMS,
   loadConfig,
   resetSetting,
+  resetText,
   saveSetting,
+  saveText,
   setting,
   settingIsSet,
+  settingList,
+  settingText,
   settingValue,
+  textIsSet,
+  validText,
   type SettingKey,
+  type TextKey,
 } from '../src/config';
+import { instance, isOwnHost, mailFrom } from '../src/instance';
+import { codeMail, sendMail } from '../src/mail';
 import { mfaRequired } from '../src/mfa';
 import { createOrganization } from '../src/orgs';
 import { createServiceAccount } from '../src/service-accounts';
@@ -143,6 +153,110 @@ describe('configuration', () => {
   });
 });
 
+/** DESIGN §4.44: words and addresses. */
+describe('text settings and the instance', () => {
+  it('keeps every text default valid for its own item', () => {
+    for (const key of Object.keys(TEXT_ITEMS) as TextKey[]) {
+      expect(validText(key, TEXT_ITEMS[key].default), key).toBe(TEXT_ITEMS[key].default);
+    }
+  });
+
+  it('describes 2earl when nothing is set, as the code always did', () => {
+    const it = instance(env);
+    expect(it.brandName).toBe('2earl');
+    expect(it.siteUrl).toBe('https://2earl.com');
+    expect(it.links.privacy).toBe('https://2earl.com/privacy');
+    expect(it.mail).toEqual({
+      fromAddress: 'noreply@2earl.com',
+      fromName: '2earl',
+      replyTo: 'legal@2earl.com',
+    });
+    expect(it.ownDomains).toEqual(['2earl.com']);
+    expect(isOwnHost('login.2earl.com', it.ownDomains)).toBe(true);
+    expect(isOwnHost('evil2earl.com', it.ownDomains)).toBe(false);
+  });
+
+  it('validates each kind, and refuses what doesn’t fit', () => {
+    expect(validText('brand.name', '  Acme ID ')).toBe('Acme ID');
+    expect(validText('brand.name', '')).toBeNull();
+    expect(validText('brand.name', 'a\nb')).toBeNull();
+    expect(validText('brand.name', 'x'.repeat(41))).toBeNull();
+    expect(validText('brand.privacy_url', 'https://acme.example/{locale}/privacy')).toBe(
+      'https://acme.example/{locale}/privacy',
+    );
+    expect(validText('brand.privacy_url', '')).toBe('');
+    expect(validText('brand.site_url', '')).toBeNull();
+    for (const bad of ['http://acme.example', 'javascript:alert(1)', 'https://u:p@acme.example']) {
+      expect(validText('brand.privacy_url', bad), bad).toBeNull();
+    }
+    expect(validText('mail.reply_to', 'Help@Acme.Example')).toBe('help@acme.example');
+    expect(validText('mail.reply_to', 'not an address')).toBeNull();
+    expect(validText('brand.own_domains', 'Acme.example\n\nid.acme.example, acme.example')).toBe(
+      'acme.example\nid.acme.example',
+    );
+    expect(validText('brand.own_domains', 'acme')).toBeNull();
+  });
+
+  it('lets a Worker variable replace a default, and a saved value win over both', async () => {
+    const acme = envOverride({ BRAND_NAME: 'Acme ID', MAIL_FROM: 'id@acme.example' });
+    expect(settingText('brand.name', acme)).toBe('Acme ID');
+    expect(mailFrom(acme)).toBe('id@acme.example');
+    expect(await saveText(env.DB, NOW, 'brand.name', 'Acme Identity', acme)).toEqual({
+      ok: true,
+      changed: true,
+    });
+    await loadConfig(env.DB);
+    expect(settingText('brand.name', acme)).toBe('Acme Identity');
+    expect(textIsSet('brand.name')).toBe(true);
+    // Saving what holds without a row removes the row.
+    expect(await saveText(env.DB, NOW, 'brand.name', 'Acme ID', acme)).toEqual({
+      ok: true,
+      changed: true,
+    });
+    expect(await count('settings', "key = 'config.brand.name'")).toBe(0);
+    await saveText(env.DB, NOW, 'brand.own_domains', 'acme.example\nacme.test', acme);
+    expect(settingList('brand.own_domains')).toEqual(['acme.example', 'acme.test']);
+    expect(await resetText(env.DB, 'brand.own_domains')).toBe(true);
+    expect(settingList('brand.own_domains')).toEqual(['2earl.com']);
+    expect(await saveText(env.DB, NOW, 'brand.nope', 'x')).toEqual({
+      ok: false,
+      reason: 'unknown',
+    });
+  });
+
+  it('fills {locale} in links, or drops it', async () => {
+    await saveText(env.DB, NOW, 'brand.terms_url', 'https://acme.example/{locale}/terms');
+    expect(instance(env, 'tr').links.terms).toBe('https://acme.example/tr/terms');
+    expect(instance(env).links.terms).toBe('https://acme.example/terms');
+  });
+
+  it('ignores a stored text value that no longer fits', async () => {
+    await env.DB.prepare(
+      "INSERT INTO settings (key, value, updated_at) VALUES ('config.mail.reply_to', 'nope', 0)",
+    ).run();
+    await loadConfig(env.DB);
+    expect(settingText('mail.reply_to')).toBe('legal@2earl.com');
+  });
+
+  it('sends mail from the configured name, with replies to the configured address', async () => {
+    const sent: { from: unknown; replyTo: unknown }[] = [];
+    const mailer = {
+      send: (m: { from: unknown; replyTo: unknown }) => {
+        sent.push(m);
+        return Promise.resolve();
+      },
+    };
+    await saveText(env.DB, NOW, 'mail.from_name', 'Acme ID');
+    await saveText(env.DB, NOW, 'mail.reply_to', 'help@acme.example');
+    const mailEnv = { ...env, MAILER: mailer } as unknown as Env;
+    expect(
+      await sendMail(mailEnv, 'ada@example.com', codeMail('sign_in', '123456', 'https://x')),
+    ).toBe(true);
+    expect(sent[0]?.from).toEqual({ email: 'noreply@2earl.com', name: 'Acme ID' });
+    expect(sent[0]?.replyTo).toBe('help@acme.example');
+  });
+});
+
 describe('/admin/settings', () => {
   const FORM = {
     'Content-Type': 'application/x-www-form-urlencoded',
@@ -172,6 +286,33 @@ describe('/admin/settings', () => {
     expect(page.status).toBe(200);
     const html = await page.text();
     for (const key of Object.keys(ITEMS)) expect(html, key).toContain(`name="v.${key}"`);
+    for (const key of Object.keys(TEXT_ITEMS)) expect(html, key).toContain(`name="t.${key}"`);
+
+    // Words and addresses, all or nothing too.
+    const brand = (values: Partial<Record<TextKey, string>>) => {
+      const body = new URLSearchParams({ action: 'save', group: 'brand' });
+      for (const key of Object.keys(TEXT_ITEMS) as TextKey[]) {
+        if (TEXT_ITEMS[key].group === 'brand') {
+          body.set(`t.${key}`, values[key] ?? settingText(key));
+        }
+      }
+      return call(app, '/admin/settings', { method: 'POST', headers: FORM, body, cookies });
+    };
+    const badLink = await brand({ 'brand.name': 'Acme ID', 'brand.terms_url': 'http://x.example' });
+    expect(badLink.status).toBe(400);
+    expect(settingText('brand.name')).toBe('2earl');
+    const named = await brand({ 'brand.name': 'Acme ID', 'brand.imprint_url': '' });
+    expect(named.status).toBe(200);
+    expect(settingText('brand.name')).toBe('Acme ID');
+    expect(instance(env).links.imprint).toBe('');
+    await call(app, '/admin/settings', {
+      method: 'POST',
+      headers: FORM,
+      body: new URLSearchParams({ action: 'reset', group: 'brand' }),
+      cookies,
+    });
+    expect(settingText('brand.name')).toBe('2earl');
+    await env.DB.prepare("DELETE FROM audit_events WHERE event = 'admin.setting_changed'").run();
 
     const group = (values: Partial<Record<SettingKey, string>>) => {
       const body = new URLSearchParams({ action: 'save', group: 'machines' });

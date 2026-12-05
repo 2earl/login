@@ -10,9 +10,8 @@
  */
 
 import { DEFAULT_LOCALE, currentLocale, isLocale, translate, type Locale } from './i18n';
+import { instance } from './instance';
 
-const SENDER = { email: 'noreply@2earl.com', name: '2earl' };
-const REPLY_TO = 'legal@2earl.com';
 const ISSUER = 'https://login.2earl.com';
 
 /** The web pages' tokens (public/app.css), for clients that can't read a stylesheet. */
@@ -247,11 +246,13 @@ export async function sendMail(
   locale: Locale = currentLocale(),
 ): Promise<boolean> {
   const localized = localizeMail(mail, locale);
+  // Who it seems to come from and where replies go (DESIGN §4.44, /admin/settings → Mail).
+  const { mail: sender } = instance(env);
   try {
     await env.MAILER.send({
       to,
-      from: SENDER,
-      replyTo: REPLY_TO,
+      from: { email: sender.fromAddress, name: sender.fromName },
+      replyTo: sender.replyTo,
       subject: localized.subject,
       text: mailText(localized, locale),
       html: mailHtml(localized, locale),
