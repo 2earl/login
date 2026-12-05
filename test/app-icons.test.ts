@@ -121,6 +121,8 @@ describe('icons', () => {
     const cookies = { '__Host-session': session };
     const answer = await call(app, '/icons/service/billing', { cookies });
     expect(answer.headers.get('Content-Type')).toBe('image/svg+xml');
+    // The browser doesn't keep a letter: an icon added later shows at once.
+    expect(answer.headers.get('Cache-Control')).toBe('private, no-cache');
     expect(await answer.text()).toBe(letterIcon('Billing'));
     const tries = fetched.length;
     await call(app, '/icons/service/billing', { cookies });

@@ -328,16 +328,18 @@ export function letterIcon(name: string): string {
 }
 
 /** The paths the pages use for icons. */
+// `v` only makes the address new: browsers kept the letter for a day under the old one.
 export const clientIconPath = (clientId: string) =>
-  `/icons/app?client=${encodeURIComponent(clientId)}`;
+  `/icons/app?v=2&client=${encodeURIComponent(clientId)}`;
 export const serviceIconPath = (serviceId: string) =>
-  `/icons/service/${encodeURIComponent(serviceId)}`;
+  `/icons/service/${encodeURIComponent(serviceId)}?v=2`;
 
-function imageResponse(type: string, body: Uint8Array | string): Response {
+function imageResponse(type: string, body: Uint8Array | string, keep = true): Response {
   return new Response(body, {
     headers: {
       'Content-Type': type,
-      'Cache-Control': 'private, max-age=86400',
+      // A letter is not kept by the browser: when the app gets an icon, it shows at once.
+      'Cache-Control': keep ? 'private, max-age=86400' : 'private, no-cache',
       'X-Content-Type-Options': 'nosniff',
       // An SVG opened on its own runs nothing and loads nothing.
       'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
@@ -351,7 +353,7 @@ export function registerIconRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const icon = source ? await loadIcon(env.DB, deps.fetch, deps.now(), source) : null;
     return icon
       ? imageResponse(icon.type, icon.body)
-      : imageResponse('image/svg+xml', letterIcon(name));
+      : imageResponse('image/svg+xml', letterIcon(name), false);
   };
 
   app.get('/icons/app', async (c) => {
