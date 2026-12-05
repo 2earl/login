@@ -31,6 +31,8 @@ with German law on telemedia: TDDDG for cookies, DDG for the imprint **[verify]*
 | Google subject ID (`sub`) | D1 `identities` | Google ID token | Identify the account |
 | Email, `email_verified` | D1 `identities`, `users.primary_email` | Google | Show the account; contact on security issues; let Prompt Share find the account when someone shares a prompt with that address (only the user ID is returned) |
 | Display name | D1 `users` | Google, or the user (`/welcome`, `/account/name`) | Show the account |
+| Password hash (scrypt, salted, peppered), when it was set and last used, failed tries and lock | D1 `password_credentials` | The user (DESIGN §4.46) | Sign in with an address and a password. The password itself is never stored |
+| Terms accepted at sign-up (the terms' address) and when | D1 `terms_acceptances` | The user | Record of the agreement |
 | Email address of an email sign-in method | D1 `identities` (provider `email`), `users.primary_email` | User, verified with a code | Sign in; security notices |
 | Email codes in progress (address, HMACs of code, link and cookie, purpose, tries, IP prefix, times) | D1 `email_codes` | System | Verify the address; enforce send limits. Deleted 2 days after creation, and with the account |
 | Security notices sent by email (sign-in method or second factor changed, new recovery codes, first approval of an app, account deleted) | Cloudflare Email Service (not stored by us) | System | Tell the user about changes to their account (Art. 6(1)(b), (f)) |
@@ -101,6 +103,8 @@ IP addresses are stored only truncated (/24 IPv4, /48 IPv6).
 |---|---|---|
 | Cloudflare, Inc. | Processor (hosting, Workers, D1, KV, network) | Cloudflare's DPA applies through its terms **[verify that the account has accepted it]**. US company: transfers rely on the EU-US Data Privacy Framework and/or SCCs **[verify current status]**. D1 and KV data stay in the EU jurisdiction; request processing at the edge is global |
 | Cloudflare Email Service | Processor (part of Cloudflare, above) | Delivers sign-in codes and security notices from `noreply@2earl.com`. Receives the recipient address and the message |
+| Cloudflare Turnstile | Processor (part of Cloudflare, above) | Only when the owner turns the captcha on: the browser loads Turnstile from challenges.cloudflare.com, and we send Cloudflare the widget's answer and the network address to check it (DESIGN §4.46) |
+| Have I Been Pwned (Pwned Passwords) | Not a recipient of personal data | When a password is chosen, the first five characters of its SHA-1 hash are sent; the password, the rest of the hash, the address and the network address are not (k-anonymity) |
 | Google | Independent controller for the user's Google account | We receive identity claims when the user chooses "Sign in with Google". Google's privacy terms apply to the user's Google account |
 | GitHub, HashiCorp | Not recipients of user data | Hold code, infrastructure state and secrets only. **Terraform state must not contain user data** |
 | OAuth clients (MCP apps) | Separate controllers | Receive only what the user approves. In v1 the gateway receives the internal user ID and scopes, not email or name |

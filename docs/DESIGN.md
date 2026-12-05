@@ -1966,6 +1966,51 @@ notice, and an organization went at once behind a tick-box. `src/deletion.ts`, m
   `/admin/services` and shown once, stored encrypted like audit-stream secrets. A webhook
   without a secret gets nothing (`webhook_no_secret`).
 
+### 4.46 Email and password, sign-up, captcha (2026-12-05)
+
+Asked for by the owner on 2026-12-05: email and password sign-in, registration with email
+verification and a captcha, on the important sign-in pages too, with Cloudflare's own captcha.
+Codes by email (§4.9) stay; a password is one more way in, switched on `/admin/sign-in`
+(`Email and password`), and allowed per organization in its rules (§4.19; organizations that
+saved rules before keep them, without passwords, until they add it).
+
+- **A password is a credential, not a kind of account** (`password_credentials`, migration
+  0048): any account may have one, beside Google, codes and passkeys. Kept only as scrypt
+  (N = 2^15, r = 8, p = 3), salted, the input keyed with a pepper: `PASSWORD_PEPPER` if set,
+  else one derived from `SESSION_PEPPER`. The hash records its parameters and pepper, so either
+  can change; a hash in an older form is replaced at the next sign-in. `src/passwords.ts`.
+- **Policy (NIST SP 800-63B).** At least `password.min_length` characters (12), at most 128, no
+  composition rules; not the address or the brand; not in Pwned Passwords (k-anonymity: five
+  hex characters of the SHA-1 leave the Worker; if the list can't be reached the password
+  passes). Ten wrong passwords in a row lock the password for 15 minutes (settings); unknown
+  addresses and accounts without a password cost the same work and get the same answer.
+- **Sign-in** at `/login/password` (address and password; linked from the sign-in page, so a
+  code stays one click away). Addresses of an organization with single sign-on go there. The
+  session's method is `password`; second-factor rules apply as for every method. Staff can
+  unlock a locked password and require a new one at the next sign-in; they never see or set one.
+- **Sign-up** at `/signup` (name, address, password): the password is checked, hashed and waits
+  with an email code (`email_codes.pending_hash`); no row of `users` exists before the address
+  is proven. On the code: an address that already has an account gets no second one (B3); while
+  sign-up is by invitation only invited addresses get one; otherwise the account, its email
+  method, its password and the terms it accepted (`terms_acceptances`) are made in one batch.
+- **Reset** at `/login/password/forgot`: the new password is chosen first and waits with a code
+  to the address, like sign-up. Confirmed, it replaces the old one, ends every session, sends
+  back-channel logout and a notice. Only for an account that has a password: one that signs in
+  another way isn't given one through its address (B3). Every answer is the same.
+- **The account's own password** on `/account/security/password`: add, change (the current
+  password, and a recent sign-in or second factor as for any method), remove (never the last
+  way in). Changing signs out every other session.
+- **Captcha: Cloudflare Turnstile** (`src/captcha.ts`) on sign-up, password sign-in, before an
+  email code is sent, and on the forgotten-password form; each switchable in Settings → Captcha.
+  The site key is a setting (or `TURNSTILE_SITE_KEY`), the secret key is written once on
+  `/admin/settings` and kept encrypted (or `TURNSTILE_SECRET_KEY`); until both exist no form
+  asks. Siteverify must answer `success` for the form's own `action` and this host name; if
+  Cloudflare can't be reached the form is refused unless `captcha.fail_open`. Pages with the
+  widget get their own CSP (`CAPTCHA_CSP`: Turnstile's script and frame from
+  challenges.cloudflare.com only). Not on: Google, passkeys, consent, confirming it's you, any API.
+- **Edge.** `/login/password`, `/login/password/forgot` and `/signup` join the zone's sign-in
+  rate-limit rule (infra/firewall.tf); the Worker limits per address as for the other routes.
+
 ## 5. Protocol surface
 
 ### 5.1 Endpoints

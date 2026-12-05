@@ -10,6 +10,8 @@ import type { Hono } from 'hono';
 import { renderSVG } from 'uqr';
 import type { Deps } from './app';
 import { audit } from './audit';
+import { isMethodOn } from './sign-in-methods';
+import { passwordState } from './passwords';
 import { notifyLater } from './sign-in';
 import { base64url } from './crypto';
 import { clientIp, isSameOrigin, underRateLimit, type AppContext, type AppEnv } from './http';
@@ -66,6 +68,9 @@ const encoder = new TextEncoder();
 const NOTICES: Record<string, string> = {
   added: 'Second factor added.',
   removed: 'Second factor removed.',
+  password_set: 'Password added. You can now sign in with your email address and it.',
+  password_changed: 'Password changed. Your other devices were signed out.',
+  password_removed: 'Password removed.',
 };
 
 /**
@@ -191,6 +196,9 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
     return securityPage({
       factors: await listFactors(c.env.DB, session.user.id),
       methods: await listIdentities(c.env, session.user.id),
+      password: (await isMethodOn(c.env, 'password'))
+        ? { set: (await passwordState(c.env.DB, session.user.id)).set }
+        : null,
       activity: await recentSecurityEvents(c.env.DB, session.user.id, deps.now()),
       recoveryRemaining: await remainingRecoveryCodes(c.env.DB, session.user.id),
       mfaRequired: mfaRequired(c.env),
@@ -214,7 +222,7 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!isSameOrigin(c)) return c.json({ message: 'Forbidden.' }, 403);
     const session = signedIn(c);
     if (!session) return c.json({ message: 'Sign in again.' }, 401);
-    if (session.method === 'password') return c.json({ message: TEST_NO_FACTOR }, 403);
+    if (session.mfaExempt) return c.json({ message: TEST_NO_FACTOR }, 403);
     // Confirming it's you first (a passkey sign-in on /mfa) is not the add itself: the page
     // comes back with ?add=1 and passkey.js carries on with the add.
     const redirect = changeCheck(session, deps.now(), '/account/security?add=1');
@@ -245,7 +253,7 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!isSameOrigin(c)) return c.json({ message: 'Forbidden.' }, 403);
     const session = signedIn(c);
     if (!session) return c.json({ message: 'Sign in again.' }, 401);
-    if (session.method === 'password') return c.json({ message: TEST_NO_FACTOR }, 403);
+    if (session.mfaExempt) return c.json({ message: TEST_NO_FACTOR }, 403);
     const now = deps.now();
     if (changeCheck(session, now, '/account/security')) {
       return c.json({ message: 'Confirm it’s you again, then add the passkey.' }, 403);
@@ -301,7 +309,7 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
   app.get('/account/security/totp', async (c) => {
     const session = signedIn(c);
     if (!session) return c.redirect('/login?return_to=%2Faccount%2Fsecurity', 303);
-    if (session.method === 'password') return c.html(messagePage(TEST_NO_FACTOR_PAGE), 403);
+    if (session.mfaExempt) return c.html(messagePage(TEST_NO_FACTOR_PAGE), 403);
     const now = deps.now();
     const redirect = changeCheck(session, now, '/account/security/totp');
     if (redirect) return c.redirect(redirect, 303);
@@ -335,7 +343,7 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!isSameOrigin(c)) return c.json({ error: 'forbidden' }, 403);
     const session = signedIn(c);
     if (!session) return c.redirect('/login?return_to=%2Faccount%2Fsecurity', 303);
-    if (session.method === 'password') return c.html(messagePage(TEST_NO_FACTOR_PAGE), 403);
+    if (session.mfaExempt) return c.html(messagePage(TEST_NO_FACTOR_PAGE), 403);
     const now = deps.now();
     const redirect = changeCheck(session, now, '/account/security/totp');
     if (redirect) return c.redirect(redirect, 303);

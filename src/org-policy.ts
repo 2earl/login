@@ -9,7 +9,7 @@ import type { SignInMethod } from './sessions';
  */
 
 /** Ways to sign in an organization can turn off. SSO is never turned off here (§4.18 decides). */
-export const POLICY_METHODS = ['google', 'email', 'passkey'] as const;
+export const POLICY_METHODS = ['google', 'email', 'passkey', 'password'] as const;
 export type PolicyMethod = (typeof POLICY_METHODS)[number];
 
 /** Session lengths an organization can pick, in hours. Without a rule, 7 days (§4.5). */

@@ -267,7 +267,8 @@ export async function sendMail(
 
 // ---- Messages -----------------------------------------------------------------------------------
 
-export type CodePurpose = 'sign_in' | 'delete_account' | 'link_email';
+export type CodePurpose =
+  'sign_in' | 'delete_account' | 'link_email' | 'sign_up' | 'reset_password';
 
 const CODE_TEXT: Record<CodePurpose, { heading: string; intro: string; action: string }> = {
   sign_in: {
@@ -284,6 +285,16 @@ const CODE_TEXT: Record<CodePurpose, { heading: string; intro: string; action: s
     heading: 'Confirm your email address',
     intro: 'Enter this code to add this address to your 2earl account:',
     action: 'Add this address',
+  },
+  sign_up: {
+    heading: 'Confirm your email address',
+    intro: 'Enter this code to finish creating your 2earl account:',
+    action: 'Create my account',
+  },
+  reset_password: {
+    heading: 'Reset your password',
+    intro: 'Enter this code to set your new 2earl password:',
+    action: 'Set my new password',
   },
 };
 
@@ -320,6 +331,7 @@ export type Notice =
   | { kind: 'recovery_codes' }
   | { kind: 'app_connected'; app: string }
   | { kind: 'account_deleted' }
+  | { kind: 'password_changed' }
   | { kind: 'org_deletion_scheduled'; org: string; purgeAfter: number; immediate: boolean }
   | { kind: 'org_owner'; org: string }
   | { kind: 'domain_managed'; org: string; domain: string }
@@ -597,6 +609,18 @@ export function noticeMail(notice: Notice, context?: NoticeContext): Mail {
         ],
         ...(base.facts ? { facts: base.facts } : {}),
         accountLink: false,
+      };
+    case 'password_changed':
+      return {
+        subject: 'Your 2earl password was changed',
+        preview: 'You were signed out on your other devices.',
+        heading: 'Your password was changed',
+        body: [
+          'The password of your 2earl account was changed, and every other device was signed out.',
+        ],
+        action: security,
+        alert: true,
+        ...base,
       };
     case 'org_deletion_scheduled':
       return notice.immediate

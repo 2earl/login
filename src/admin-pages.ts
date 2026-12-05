@@ -357,6 +357,13 @@ export interface AdminUserDetail {
   user: AdminUser;
   orgs: { orgId: string; name: string; role: string; team: string | null }[];
   identities: { provider: string; email: string | null; lastLoginAt: number }[];
+  /** Email and password (DESIGN §4.46). */
+  password?: {
+    set: boolean;
+    lockedUntil: number | null;
+    mustChange: boolean;
+    lastUsedAt: number | null;
+  };
   factors: { kind: string; label: string; createdAt: number; lastUsedAt: number | null }[];
   recoveryLeft: number;
   devices: {
@@ -400,6 +407,36 @@ export function adminUserPage(params: AdminView & AdminUserDetail): string {
       `${escapeHtml(i.email ?? '')} · Last used ${dateTime(i.lastLoginAt)} UTC`,
     ),
   );
+  const pw = params.password;
+  const manageUser = staffCan.manageUsers(params.role) && params.user.staff !== 'owner';
+  if (pw?.set) {
+    ways.push(
+      row(
+        'Password' +
+          (pw.lockedUntil ? chip('Locked', 'alert') : '') +
+          (pw.mustChange ? chip('Must change', 'wait') : ''),
+        pw.lastUsedAt ? `Last used ${dateTime(pw.lastUsedAt)} UTC` : 'Never used',
+        manageUser
+          ? '<div class="row-actions">' +
+              (pw.lockedUntil
+                ? actionForm(
+                    '/admin/users',
+                    { action: 'unlock_password', user: params.user.id },
+                    'Unlock',
+                  )
+                : '') +
+              (pw.mustChange
+                ? ''
+                : actionForm(
+                    '/admin/users',
+                    { action: 'require_password_change', user: params.user.id },
+                    'Require a new password',
+                  )) +
+              '</div>'
+          : '',
+      ),
+    );
+  }
   const factors = params.factors.map((f) =>
     row(
       escapeHtml(f.kind === 'totp' ? 'Authenticator app' : f.label || 'Passkey'),
@@ -440,7 +477,7 @@ export function adminUserPage(params: AdminView & AdminUserDetail): string {
       section(
         'ways',
         'Ways to sign in',
-        params.identities.length,
+        ways.length,
         list(ways, 'No way to sign in: only single sign-on or a passkey.'),
       ) +
       section(
@@ -1718,6 +1755,12 @@ const EVENT_LABEL: Record<AuditEvent, string> = {
   'account.deletion_started': 'Account deletion started',
   'account.deletion_stopped': 'Account deletion stopped',
   'user.deleted': 'Account deleted',
+  'password.set': 'Password added',
+  'password.changed': 'Password changed',
+  'password.removed': 'Password removed',
+  'password.reset': 'Password reset by email',
+  'admin.password_unlocked': 'Password unlocked by staff',
+  'admin.password_change_required': 'New password required by staff',
   'org.deletion_scheduled': 'Organization scheduled for deletion',
   'org.restored': 'Organization restored',
   'org.purged': 'Organization’s data deleted',
@@ -2125,7 +2168,12 @@ function textField(s: AdminTextSetting, can: boolean): string {
 
 /** /admin/settings: the limits and lifetimes the owner changes without a deploy (§4.39). */
 export function adminSettingsPage(
-  params: AdminView & { settings: AdminSetting[]; texts?: AdminTextSetting[] },
+  params: AdminView & {
+    settings: AdminSetting[];
+    texts?: AdminTextSetting[];
+    /** Whether Turnstile's secret key is set (DESIGN §4.46). Never the key itself. */
+    captchaSecret?: boolean;
+  },
 ): string {
   const can = staffCan.manageStaff(params.role);
   const groups = (Object.keys(GROUPS) as GroupId[])
@@ -2135,8 +2183,21 @@ export function adminSettingsPage(
         .filter((s) => TEXT_ITEMS[s.key].group === groupId)
         .map((s) => textField(s, can))
         .join('');
+      // The captcha's secret key: written here, never shown (DESIGN §4.46).
+      const secret =
+        groupId === 'captcha'
+          ? '<label class="field"><span>Turnstile secret key' +
+            (params.captchaSecret ? chip('Set', 'good') : chip('Not set', 'alert')) +
+            '</span>' +
+            `<input name="captcha_secret" type="password" autocomplete="off" spellcheck="false" maxlength="200"${can ? '' : ' disabled'}>` +
+            '<span class="hint">Leave empty to keep it. It is stored encrypted and never shown again.</span></label>' +
+            (params.captchaSecret
+              ? `<label class="confirm"><input type="checkbox" name="captcha_secret_clear" value="1"${can ? '' : ' disabled'}><span>Remove the secret key: no form asks for a captcha until a new one is set.</span></label>`
+              : '')
+          : '';
       const fields =
         texts +
+        secret +
         params.settings
           .filter((s) => ITEMS[s.key].group === groupId)
           .map((s) => {

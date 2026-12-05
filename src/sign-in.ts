@@ -8,6 +8,7 @@ const METHOD_LABEL: Record<PolicyMethod, string> = {
   google: 'Google',
   email: 'a code by email',
   passkey: 'a passkey',
+  password: 'your email and password',
 };
 import { audit } from './audit';
 import { sha256Hex } from './crypto';

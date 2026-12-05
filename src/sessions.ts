@@ -31,6 +31,11 @@ export interface Session {
   aal2At: number | null;
   /** Whether the user has enrolled a second factor. */
   hasFactor: boolean;
+  /**
+   * The account signs in without a second factor and can't add one: an app reviewers' test
+   * account (DESIGN §4.42). Per account, never because of how the session signed in.
+   */
+  mfaExempt: boolean;
   /** A passkey is among the second factors. */
   hasPasskey: boolean;
   /** How this session signed in (null for sessions from before phase 8a). */
@@ -40,7 +45,7 @@ export interface Session {
   user: SessionUser;
 }
 
-/** `password`: a test account for app reviewers (DESIGN §4.42); nobody else has a password. */
+/** `password`: an email address and a password (DESIGN §4.46), or a test account (§4.42). */
 export type SignInMethod = 'google' | 'email' | 'passkey' | 'saml' | 'oidc' | 'password';
 
 /** Ways in through an organization's own identity provider (DESIGN §4.17, §4.20). */
@@ -113,6 +118,7 @@ export async function getSession(
               u.managed_by,
               EXISTS (SELECT 1 FROM mfa_factors f WHERE f.user_id = u.id) AS has_factor,
               EXISTS (SELECT 1 FROM mfa_factors f WHERE f.user_id = u.id AND f.kind = 'webauthn') AS has_passkey,
+              EXISTS (SELECT 1 FROM test_accounts t WHERE t.user_id = u.id) AS mfa_exempt,
               -- The managing organization's rules (DESIGN §4.19); owners are exempt from some.
               p.require_factor, p.passkeys_only, p.session_hours, p.methods, p.ip_ranges,
               po.name AS policy_org_name,
@@ -138,6 +144,7 @@ export async function getSession(
       method: SignInMethod | null;
       has_factor: number;
       has_passkey: number;
+      mfa_exempt: number;
       require_factor: number | null;
       passkeys_only: number | null;
       session_hours: number | null;
@@ -203,6 +210,7 @@ export async function getSession(
     aal2At: row.aal2_at,
     hasFactor: row.has_factor === 1,
     hasPasskey: row.has_passkey === 1,
+    mfaExempt: row.mfa_exempt === 1,
     method: row.method,
     createdAt: row.created_at,
     expiresAt: row.expires_at,

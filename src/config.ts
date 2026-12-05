@@ -28,7 +28,16 @@ interface Item {
 }
 
 export type GroupId =
-  'brand' | 'mail' | 'signin' | 'mfa' | 'orgs' | 'machines' | 'access' | 'deletion';
+  | 'brand'
+  | 'mail'
+  | 'signin'
+  | 'mfa'
+  | 'orgs'
+  | 'machines'
+  | 'access'
+  | 'passwords'
+  | 'captcha'
+  | 'deletion';
 
 export const GROUPS: Readonly<Record<GroupId, { name: string; about: string }>> = {
   brand: {
@@ -62,6 +71,16 @@ export const GROUPS: Readonly<Record<GroupId, { name: string; about: string }>> 
   access: {
     name: 'Roles and access',
     about: 'Limits for custom roles, role assignments, policies and temporary access.',
+  },
+  passwords: {
+    name: 'Passwords and sign-up',
+    about:
+      'For people who sign in with an email address and a password. Passwords are never stored, only a hash; there are no rules about kinds of characters.',
+  },
+  captcha: {
+    name: 'Captcha',
+    about:
+      'Cloudflare Turnstile on the forms bots abuse. It needs a site key and a secret key from the Cloudflare dashboard (Turnstile → Add widget, for this host name); until both are set, no form asks.',
   },
   deletion: {
     name: 'Deletion',
@@ -337,6 +356,38 @@ export const ITEMS = {
     50,
   ),
 
+  'password.min_length': item('passwords', 'Shortest password allowed', 'count', 12, 8, 64),
+  'password.max_failures': item(
+    'passwords',
+    'Wrong passwords in a row before the password is locked',
+    'count',
+    10,
+    3,
+    50,
+  ),
+  'password.lock_minutes': item('passwords', 'How long that lock lasts', 'minutes', 15, 1, 1440),
+  'password.breach_check': item(
+    'passwords',
+    'Refuse passwords that appear in known data breaches (Pwned Passwords)',
+    'flag',
+    1,
+    0,
+    1,
+  ),
+
+  'captcha.signup': item('captcha', 'Ask on the sign-up form', 'flag', 1, 0, 1),
+  'captcha.password_signin': item('captcha', 'Ask on the password sign-in form', 'flag', 1, 0, 1),
+  'captcha.email_code': item('captcha', 'Ask before emailing a sign-in code', 'flag', 1, 0, 1),
+  'captcha.forgot': item('captcha', 'Ask on the forgotten-password form', 'flag', 1, 0, 1),
+  'captcha.fail_open': item(
+    'captcha',
+    'Let the form through when Cloudflare can’t be reached (otherwise it is refused)',
+    'flag',
+    0,
+    0,
+    1,
+  ),
+
   'deletion.org_grace_days': item(
     'deletion',
     'A deleted organization can be restored for',
@@ -530,6 +581,13 @@ export const TEXT_ITEMS = {
     max: 20,
     entry: 'domain',
     hint: 'One per line. Only addresses at these domains, and their subdomains, become links in emails.',
+  }),
+
+  'captcha.site_key': textItem('captcha', 'Turnstile site key', 'text', '', {
+    fromVar: 'TURNSTILE_SITE_KEY',
+    max: 100,
+    optional: true,
+    hint: 'Public. The secret key is set below and never shown again.',
   }),
 
   'mail.from_name': textItem('mail', 'Sender name', 'text', '2earl', {

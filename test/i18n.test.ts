@@ -140,11 +140,20 @@ describe('coverage', () => {
       '/account/orgs',
       '/account/data',
       '/account/delete',
+      '/account/security/password',
     ]) {
       const response = await call(app, path, { cookies, ip: freshIp() });
       expect(response.status, path).toBeLessThan(400);
     }
-    for (const path of ['/login', '/login/sso', '/device', '/not-a-page']) {
+    for (const path of [
+      '/login',
+      '/login/sso',
+      '/device',
+      '/not-a-page',
+      '/signup',
+      '/login/password',
+      '/login/password/forgot',
+    ]) {
       await call(app, path, { cookies: { '__Host-lang': 'tr' }, ip: freshIp() });
     }
     // Names from the test data are the person's own words, not ours.
