@@ -16,6 +16,7 @@ import { registerSamlRoutes } from './saml-routes';
 import { registerSamlIdpRoutes } from './saml-idp-routes';
 import { registerRevocation } from './revocation';
 import { registerDynamicClientRegistration } from './registration';
+import { canonicalResourceParams, withCanonicalTokenResource } from './resource-compat';
 import { dispatchBackchannelLogout, sessionSid } from './backchannel-logout';
 import { DpopError, dpopOf, verifyDpopProof, withDpop } from './dpop';
 import { pushedRequestUrl, registerParRoute } from './par';
@@ -979,10 +980,17 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     const original = new URL(c.req.url);
     const pushed = await pushedRequestUrl(c.env, deps.now(), original);
     if (pushed === 'invalid') return c.html(messagePage(MESSAGES.authorizeInvalid), 400);
-    const effective = pushed ?? original;
+    // A client's resource indicators, mapped to the one registered resource they mean (§4.41).
+    const fromClient = pushed ?? original;
+    const canonical = await canonicalResourceParams(c.env, fromClient.searchParams);
+    const effective = canonical
+      ? new URL(`${fromClient.origin}${fromClient.pathname}?${canonical.toString()}`)
+      : fromClient;
     let request: AuthRequest;
     try {
-      request = await oauth.parseAuthRequest(pushed ? new Request(pushed, c.req.raw) : c.req.raw);
+      request = await oauth.parseAuthRequest(
+        effective === original ? c.req.raw : new Request(effective, c.req.raw),
+      );
     } catch (error) {
       return authorizeError(c, error);
     }
@@ -1055,6 +1063,14 @@ export function createApp(deps: Deps): Hono<AppEnv> {
         302,
       );
     }
+    // A client that asks for none of the service's permissions (no `scope`, or only others')
+    // is offered all it may have; the person still chooses on the consent page (§4.41).
+    if (!openid && scopesFor(service, request.scope).length === 0) {
+      const all = Object.keys(service.scopes);
+      const refusedAll = new Set(refusedScopes(c.env, service, request.clientId, all));
+      request.scope = [...request.scope, ...all.filter((s) => !refusedAll.has(s))];
+    }
+
     if (service.id === 'login' && !openid) {
       return c.redirect(
         authorizationErrorRedirect(request, 'invalid_scope', 'The openid scope is required'),
@@ -1443,6 +1459,8 @@ export function createApp(deps: Deps): Hono<AppEnv> {
         });
       }
     }
+    // Several or slash-ended resource indicators, mapped to the one registered resource (§4.41).
+    const tokenRequest = await withCanonicalTokenResource(c.env, c.req.raw);
     // The device grant (RFC 8628) is login's own, around the library's code flow (§4.13), and so
     // is client credentials for service accounts (§4.33).
     const response =
@@ -1460,7 +1478,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
                 // OpenID Connect: an ID token beside the access token when the grant includes `openid`.
                 await (
                   await resolveAuthorizationServer(c.env)
-                ).fetch(c.req.raw, exchangeEnv, workerCtx(c)),
+                ).fetch(tokenRequest, exchangeEnv, workerCtx(c)),
               );
     return dpopOf(exchangeEnv)?.accessTokenBound ? asDpopTokenType(response) : response;
   });

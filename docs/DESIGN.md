@@ -1801,6 +1801,30 @@ Found on 2026-12-03 by reading the apps (KYC, HR, Emanet Kurumsal and Merkez) ag
   whose service is off or suspended for its organization (client credentials, workload
   federation, downscoping and delegation). Tokens already issued run out within 15 minutes.
 
+### 4.41 Resource indicators from other MCP clients (phase 16)
+
+Found on 2026-12-05 while preparing Prompt Share for ChatGPT, Codex, Gemini CLI and Antigravity
+besides Claude. MCP requires one `resource`, the server's canonical URL, on `/authorize` and
+`/oauth/token` (RFC 8707). Clients differ, and the library answered each of these with
+`invalid_target`:
+
+- **Several values.** Codex and ChatGPT have been seen sending the server's origin beside its URL
+  (`resource=https://mcp.2earl.com&resource=https://mcp.2earl.com/promptshare`).
+- **A trailing slash** after the URL.
+- **No resource**, only the scopes the server's challenge named.
+
+`src/resource-compat.ts` maps such a request, on `/authorize`, `/oauth/par` and `/oauth/token`,
+to the one registered resource it means: the values that name a registered resource (exactly, or
+without a trailing slash), when they all name the same one; with no `resource`, the narrowest
+service or endpoint whose permissions cover every scope asked for (an OpenID Connect sign-in
+keeps UserInfo as its default). Anything ambiguous goes through unchanged, so the library's
+error still answers. The audience is always one registered resource: a token is never broader
+than what the client asked for.
+
+A client that asks for none of the resource's permissions (no `scope`, or only another
+service's) is offered all the permissions it may have (less those of §4.32's first-party
+rules), and the person chooses on the consent page as always.
+
 ## 5. Protocol surface
 
 ### 5.1 Endpoints
