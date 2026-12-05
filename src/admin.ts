@@ -121,6 +121,7 @@ import {
   type SettingKey,
 } from './config';
 import { notFoundPage } from './pages';
+import { deliverAccountEvents, eventBacklog, retryDeadEvents } from './account-events';
 import { createPlatformKey, listPlatformKeys, revokePlatformKey } from './platform-api';
 import { passwordState, requirePasswordChange, unlockPassword } from './passwords';
 import { captchaSecretSet, clearCaptchaSecret, saveCaptchaSecret } from './captcha';
@@ -1810,13 +1811,18 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     newSecret?: { service: string; secret: string },
   ) => {
     const services = await listServices(c.env.DB, true);
+    const backlog = await eventBacklog(c.env.DB);
     return adminServicesPage({
       services: await Promise.all(
-        services.map(async (s) => ({
-          ...s,
-          use: await serviceUse(c.env.DB, s.id),
-          signed: await hasWebhookSecret(c.env.DB, s.id),
-        })),
+        services.map(async (s) => {
+          const waiting = backlog.get(s.id);
+          return {
+            ...s,
+            use: await serviceUse(c.env.DB, s.id),
+            signed: await hasWebhookSecret(c.env.DB, s.id),
+            ...(waiting ? { backlog: waiting } : {}),
+          };
+        }),
       ),
       ...(newSecret ? { newSecret } : {}),
       ...view,
@@ -1899,6 +1905,10 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           organizationEvents: form.get('organization_events') === '1',
           deletionBinding: field('deletion_binding'),
           deletionWebhookUrl: field('deletion_webhook_url') || null,
+          // The account events it hears (DESIGN §4.51).
+          events: (['user', 'membership', 'organization'] as const).filter(
+            (g) => form.get(`ev_${g}`) === '1',
+          ),
           // What it may ask the people directory (DESIGN §4.48).
           directory: {
             findByEmail: form.get('dir_findByEmail') === '1',
@@ -1989,6 +1999,15 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           { service: id, secret },
         ),
       );
+    }
+
+    // Account events given up after two weeks go again (DESIGN §4.51).
+    if (action === 'retry_events') {
+      const id = field('id');
+      await retryDeadEvents(c.env.DB, id, now);
+      await record(c, session, 'admin.notices_retried', { service: id });
+      workerCtx(c).waitUntil(deliverAccountEvents(c.env, now));
+      return c.html(await servicesHtml(c, { role, notice: 'The events are sent again.' }));
     }
 
     // Even while organizations use it (DESIGN §4.45): turned off for them, then removed.

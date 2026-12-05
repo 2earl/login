@@ -11,6 +11,7 @@ import { deliverDeletionNotices } from './deletion-notices';
 import { deleteUser, resumeDeletions } from './deletion';
 import { expiredTemporaryUsers } from './temporary-users';
 import { pruneDevices } from './known-devices';
+import { deliverAccountEvents } from './account-events';
 import { audit } from './audit';
 import { dueDeletions } from './managed';
 import { deliverStreams } from './org-audit';
@@ -158,6 +159,10 @@ export default class LoginWorker extends WorkerEntrypoint<Env> {
       if (notices && (notices.failed > 0 || notices.waiting > 0)) {
         console.warn('deletion notices pending', notices.failed, notices.waiting);
       }
+      // Account events services subscribed to (DESIGN §4.51).
+      await deliverAccountEvents(this.env, now).catch((error: unknown) => {
+        console.error('account events failed', error instanceof Error ? error.name : 'unknown');
+      });
       // Deletions that failed or were interrupted, and organizations whose grace period is over
       // (DESIGN §4.45).
       await resumeDeletions(this.env, now).catch((error: unknown) => {

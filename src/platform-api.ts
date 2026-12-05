@@ -18,6 +18,7 @@ import { clientIp, type AppContext, type AppEnv } from './http';
 import { authorizationServer } from './oauth';
 import { passwordState } from './passwords';
 import { listServices, setServiceEnabled } from './service-registry';
+import { eventBacklog, retryDeadEvents } from './account-events';
 import { setSignupMode, signupMode } from './settings';
 import { staffCan, staffRoleOf, type GrantableStaffRole } from './staff';
 import {
@@ -725,8 +726,9 @@ export function registerPlatformApiRoutes(app: Hono<AppEnv>, deps: Deps): void {
 
   app.get(
     '/api/v1/admin/services',
-    route(staffCan.view, async (c) =>
-      json({
+    route(staffCan.view, async (c) => {
+      const backlog = await eventBacklog(c.env.DB);
+      return json({
         data: (await listServices(c.env.DB, true)).map((s) => ({
           id: s.id,
           name: s.name,
@@ -735,10 +737,27 @@ export function registerPlatformApiRoutes(app: Hono<AppEnv>, deps: Deps): void {
           scopes: s.scopes,
           organization_events: s.organizationEvents,
           directory: s.directory,
+          account_events: s.events,
+          account_events_pending: backlog.get(s.id)?.pending ?? 0,
+          account_events_dead: backlog.get(s.id)?.dead ?? 0,
         })),
         next_cursor: null,
-      }),
-    ),
+      });
+    }),
+  );
+
+  // Account events given up after two weeks go again (DESIGN §4.51).
+  app.post(
+    '/api/v1/admin/services/:id/events/retry',
+    route(staffCan.manageApps, async (c, caller) => {
+      const id = c.req.param('id') ?? '';
+      if (!(await listServices(c.env.DB, true)).some((s) => s.id === id)) {
+        return problem(404, 'not_found', 'No such service.');
+      }
+      await retryDeadEvents(c.env.DB, id, deps.now());
+      await record(c, caller, 'admin.notices_retried', { service: id });
+      return json({ id, retried: true });
+    }),
   );
 
   for (const action of ['enable', 'disable'] as const) {

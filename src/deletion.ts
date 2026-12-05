@@ -313,6 +313,8 @@ async function deleteUserRows(
     db.prepare('DELETE FROM mfa_factors WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
     db.prepare('DELETE FROM identities WHERE user_id = ?').bind(userId),
+    // Undelivered account events naming the account (DESIGN §4.51): its deletion notice says it all.
+    db.prepare('DELETE FROM account_events WHERE payload LIKE ?').bind(`%"user":"${userId}"%`),
     db.prepare('DELETE FROM users WHERE id = ?').bind(userId),
     db
       .prepare(
