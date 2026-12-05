@@ -1895,6 +1895,13 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           organizationEvents: form.get('organization_events') === '1',
           deletionBinding: field('deletion_binding'),
           deletionWebhookUrl: field('deletion_webhook_url') || null,
+          // What it may ask the people directory (DESIGN §4.48).
+          directory: {
+            findByEmail: form.get('dir_findByEmail') === '1',
+            profiles: form.get('dir_profiles') === '1',
+            search: form.get('dir_search') === '1',
+            searchOrganizations: form.get('dir_searchOrganizations') === '1',
+          },
           ...(Array.isArray(endpoints.value)
             ? {
                 endpoints: endpoints.value as {

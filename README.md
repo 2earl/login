@@ -1,12 +1,14 @@
 # login
 
-Identity service and OAuth 2.1 authorization server for 2earl.com, served at
-`https://login.2earl.com`. Runs on Cloudflare Workers.
+Identity service and OAuth 2.1 / OpenID Connect authorization server, served for 2earl at
+`https://login.2earl.com`. Runs on Cloudflare Workers. Its name, links and mail are settings, so
+another company can run it as its own (docs/DESIGN.md §4.44, §4.48).
 
-**Status:** phase 5. Google sign-in, a second factor (passkeys, authenticator app, recovery
-codes), the account page (connected apps, data export, account deletion), an owner-only admin
-area and the OAuth 2.1 authorization server for apps (MCP clients) are live, locked to
-allowlisted accounts.
+**Status (2026-12-05):** live. Sign-in with Google, email codes, passkeys, email and password,
+and organizations' SAML and OpenID Connect single sign-on; sign-up with a verified address and
+Cloudflare Turnstile; second factors; organizations with SCIM, roles, IAM policies and an API;
+service accounts, token exchange, DPoP and PAR; temporary users for reviews and demos; one
+deletion pipeline for accounts, organizations, services and apps. See docs/DESIGN.md.
 
 ## Development
 

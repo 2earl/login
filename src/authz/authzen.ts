@@ -136,7 +136,9 @@ export function registerAuthzen(app: Hono<AppEnv>, deps: Deps): void {
     if (!success) return c.text('Too many requests', 429);
     const server = await authenticate(c, deps.now());
     if (!server) {
-      return c.text('Unauthorized', 401, { 'WWW-Authenticate': 'Basic realm="login.2earl.com"' });
+      return c.text('Unauthorized', 401, {
+        'WWW-Authenticate': `Basic realm="${new URL(c.env.ISSUER).host}"`,
+      });
     }
     const service = (await resolveServiceForResource(c.env, server.resource))?.id;
     if (!service || !(await resolveAuthzOf(c.env, service)))

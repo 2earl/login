@@ -10,7 +10,7 @@
  */
 
 import { DEFAULT_LOCALE, currentLocale, isLocale, translate, type Locale } from './i18n';
-import { instance } from './instance';
+import { instance, rebrand } from './instance';
 
 const ISSUER = 'https://login.2earl.com';
 
@@ -253,6 +253,7 @@ export async function sendMail(
     .catch(() => null);
   if (temporary) return true;
   const localized = localizeMail(mail, locale);
+  const brand = (text: string) => rebrand(text, env);
   // Who it seems to come from and where replies go (DESIGN §4.44, /admin/settings → Mail).
   const { mail: sender } = instance(env);
   try {
@@ -260,9 +261,9 @@ export async function sendMail(
       to,
       from: { email: sender.fromAddress, name: sender.fromName },
       replyTo: sender.replyTo,
-      subject: localized.subject,
-      text: mailText(localized, locale),
-      html: mailHtml(localized, locale),
+      subject: brand(localized.subject),
+      text: brand(mailText(localized, locale)),
+      html: brand(mailHtml(localized, locale)),
     });
     return true;
   } catch (error) {

@@ -2044,6 +2044,39 @@ migration 0049, `/admin/temporary` (staff who manage users).
 - **The second-factor exemption** is per account (`temporary_users.mfa_exempt`), no longer for
   any password session.
 
+### 4.48 Nothing about 2earl in the code (2026-12-05)
+
+Asked for by the owner on 2026-12-05: "There are some hard coded and 2earl specific
+functionalities on login, these things must be configurable… usable by other companies too".
+Builds on §4.44. For 2earl's own instance nothing changes.
+
+- **Rebranding (`rebrand` in `src/instance.ts`).** Every HTML page (after translation) and every
+  email passes through it. When the instance's name, website, legal pages or issuer differ from
+  2earl's, it replaces the brand's name where it stands as a word, `https://login.2earl.com`
+  with the issuer, 2earl.com's legal pages with the configured ones (an empty one points to the
+  website), and the site's address and host. Protocol identifiers that integrations rely on stay
+  as they are: `urn:2earl:aal1|aal2`, `2earl_` and `2earl_sa_` key prefixes,
+  `X-2earl-Signature` and `X-2earl-Delivery`, `_2earl-challenge`/`2earl-verification=`, the
+  export format. Writing every sentence with a placeholder instead would have meant rewriting
+  about 250 sentences in two languages for no difference on 2earl's instance; the pass is
+  covered by a test that renders the public pages and an email as another company and finds no
+  "2earl" outside those identifiers.
+- **Localized legal links.** 2earl.com has every page under `/<lang>`; another instance gives
+  `{locale}` in its links where it wants the language (§4.44).
+- **The realm** of `WWW-Authenticate` is the issuer's host, not `login.2earl.com`.
+- **An owner without Google.** `OWNER_GOOGLE_SUB` decides as before. An instance without it
+  (empty or a placeholder such as `-`) sets `OWNER_EMAIL`: the first account to sign in with
+  that address, verified by any method, is pinned as owner (`settings.owner.user_id`); from then
+  on the account decides, not the address.
+- **People directory for any service (`Directory` entrypoint, `src/people-directory.ts`).**
+  Bound with `props: { service }` like `Authorization`; answers only what the service's catalog
+  entry allows (`registered_services.directory_json`, checkboxes on `/admin/services`): find an
+  account by verified address, profiles by ID, search people, search customer organizations.
+  Migration 0050 gives KYC and Prompt Share what their own entrypoints offer; those entrypoints
+  stay until their apps move.
+- **Still deploy-time:** the sending address (`MAIL_FROM` and wrangler.jsonc's `send_email`),
+  service bindings, the Worker's own name and routes.
+
 ## 5. Protocol surface
 
 ### 5.1 Endpoints

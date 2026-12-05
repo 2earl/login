@@ -21,9 +21,11 @@ import { cleanUpServiceAccounts } from './service-accounts';
 import { verifyStsJwt } from './sts-jwt';
 import { boundKey, challenge, checkAccessToken } from './token-check';
 import { ready } from './runtime';
+import { setInstanceEnv } from './instance';
 
 export { PromptshareDirectory } from './directory';
 export { KycDirectory } from './kyc-directory';
+export { Directory } from './people-directory';
 export { OrganizationDirectory } from './org-directory';
 export { StaffDirectory } from './staff-directory';
 export { OrganizationProvisioning } from './org-provisioning';
@@ -137,6 +139,7 @@ export default class LoginWorker extends WorkerEntrypoint<Env> {
   override async scheduled(controller: ScheduledController): Promise<void> {
     const now = Math.floor(Date.now() / 1000);
     // The service catalog, for everything below that reads it (DESIGN §4.38).
+    setInstanceEnv(this.env);
     await ready(this.env.DB);
     // Every minute: organizations' audit streams (DESIGN §4.23).
     const streams = await deliverStreams(this.env, fetch, now).catch((error: unknown) => {
