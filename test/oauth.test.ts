@@ -51,7 +51,9 @@ async function authorizeUrl(overrides: Record<string, string | null> = {}) {
     ...overrides,
   };
   const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) if (value !== null) query.set(key, value);
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== null) for (const v of value.split('\u0000')) query.append(key, v);
+  }
   return { path: `/authorize?${query.toString()}`, verifier };
 }
 
@@ -279,7 +281,13 @@ describe('/authorize request validation', () => {
   it.each([
     ['no PKCE', { code_challenge: null, code_challenge_method: null }, 'invalid_request'],
     ['plain PKCE', { code_challenge_method: 'plain' }, 'invalid_request'],
-    ['no resource', { resource: null }, 'invalid_target'],
+    ['no resource and no scope to tell it', { resource: null, scope: null }, 'invalid_target'],
+    ['no resource and scopes of no service', { resource: null, scope: 'nope:x' }, 'invalid_target'],
+    [
+      'two registered resources',
+      { resource: `${RES.MCP_RESOURCE}\u0000${RES.KYC_RESOURCE}` },
+      'invalid_target',
+    ],
     ['an unknown resource', { resource: 'https://other.example/mcp' }, 'invalid_target'],
   ])('redirects back with an error for %s', async (_label, overrides, error) => {
     const { path } = await authorizeUrl(overrides);
@@ -289,6 +297,59 @@ describe('/authorize request validation', () => {
     expect(location.origin + location.pathname).toBe(REDIRECT_URI);
     expect(location.searchParams.get('error')).toBe(error);
     expect(location.searchParams.get('iss')).toBe(ORIGIN);
+  });
+
+  it.each([
+    ['the origin beside the URL (Codex)', { resource: `https://mcp.2earl.com\u0000${RESOURCE}` }],
+    ['a trailing slash', { resource: `${RESOURCE}/` }],
+    ['no resource, with the service’s scopes', { resource: null }],
+  ])('maps %s to the one registered resource', async (_label, overrides) => {
+    const { path, verifier } = await authorizeUrl(overrides);
+    const consent = await openConsent(path);
+    expect(consent.response.status).toBe(200);
+    expect(consent.html).toContain('mcp.2earl.com');
+    const approved = await submitConsent(consent.handle, consent.cookies);
+    const code = new URL(approved.headers.get('Location') ?? '').searchParams.get('code') ?? '';
+    const resources = (overrides.resource ?? RESOURCE).split('\u0000');
+    const response = await call(app, '/oauth/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: (() => {
+        const form = new URLSearchParams({
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: REDIRECT_URI,
+          client_id: clientId,
+          code_verifier: verifier,
+        });
+        for (const r of overrides.resource === null ? [] : resources) form.append('resource', r);
+        return form;
+      })(),
+    });
+    const body = await response.json<Record<string, unknown>>();
+    expect(response.status).toBe(200);
+    const validated = await authorizationServer(env).validateToken(
+      RESOURCE,
+      String(body.access_token),
+      env,
+    );
+    expect(validated?.audience).toBe(RESOURCE);
+  });
+
+  it('gives the narrowest resource whose permissions cover the scopes when none is named', async () => {
+    const { path } = await authorizeUrl({ resource: null, scope: 'mcp:promptshare.read' });
+    const consent = await openConsent(path);
+    expect(consent.response.status).toBe(200);
+    expect(consent.html).toContain('mcp.2earl.com');
+    expect(consent.html).not.toContain('mcp:tools.read');
+  });
+
+  it('offers all of the service’s permissions when the client asks for none', async () => {
+    const { path } = await authorizeUrl({ scope: null });
+    const consent = await openConsent(path);
+    expect(consent.response.status).toBe(200);
+    expect(consent.html).toContain('value="mcp:tools.read"');
+    expect(consent.html).toContain('value="mcp:promptshare.read"');
   });
 
   it.each([

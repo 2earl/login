@@ -3,6 +3,7 @@ import type { Deps } from './app';
 import { hmacHex, randomToken } from './crypto';
 import { clientIp, type AppContext, type AppEnv } from './http';
 import { authorizationServer } from './oauth';
+import { canonicalResourceParams } from './resource-compat';
 
 /**
  * Pushed authorization requests, RFC 9126 (DESIGN §4.15). A client posts its authorization
@@ -29,11 +30,13 @@ export function registerParRoute(app: Hono<AppEnv>, deps: Deps): void {
     if (!success) return c.json({ error: 'temporarily_unavailable' }, 429, NO_STORE);
     const form = await c.req.raw.formData().catch(() => null);
     if (!form) return parError(c, 'invalid_request', 'Send the request as a form');
-    const params = new URLSearchParams();
+    let params = new URLSearchParams();
     for (const [key, value] of form) {
       if (typeof value !== 'string') return parError(c, 'invalid_request', 'Text fields only');
       params.append(key, value);
     }
+    // Resource indicators mapped to the one registered resource they mean (DESIGN §4.41).
+    params = (await canonicalResourceParams(c.env, params)) ?? params;
     if (params.has('request_uri')) {
       return parError(c, 'invalid_request', 'request_uri can’t be pushed');
     }

@@ -275,7 +275,7 @@ describe('signing in with 2earl', () => {
     expect(response.status).toBe(400);
   });
 
-  it('never mixes openid with a service’s scopes, and still needs resource without openid', async () => {
+  it('never mixes openid with a service’s scopes, and needs a resource it can tell without openid', async () => {
     const mixed = await authorizePath({
       scope: 'openid mcp:tools.read',
       resource: RES.MCP_RESOURCE,
@@ -285,7 +285,7 @@ describe('signing in with 2earl', () => {
       'invalid_scope',
     );
 
-    const plain = await authorizePath({ scope: 'mcp:tools.read', nonce: null });
+    const plain = await authorizePath({ scope: 'nope:x', nonce: null });
     const two = await call(app, plain.path, { cookies: { '__Host-session': session } });
     expect(new URL(two.headers.get('Location') ?? 'about:blank').searchParams.get('error')).toBe(
       'invalid_target',
