@@ -103,12 +103,10 @@ import { registerMethodRoutes } from './method-routes';
 import { registerManagedRoutes } from './managed-routes';
 import { registerOrgApiRoutes } from './org-api';
 import { registerPasskeyRoutes } from './passkey-routes';
-import { registerTestAccountRoutes } from './test-account-routes';
 import { registerPasswordRoutes } from './password-routes';
 import { passwordState } from './passwords';
 import { captchaFor } from './captcha';
 import { captchaHtml } from './security-headers';
-import { anyTestAccount, isTestAccount } from './test-accounts';
 import { signupMode } from './settings';
 import {
   finishDeletion,
@@ -533,7 +531,6 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       email: string | null;
       passkey: boolean;
       password: boolean;
-      test: boolean;
     } | null = null;
     if (session && reauth) {
       const identities = await listIdentities(c.env, session.user.id);
@@ -542,7 +539,6 @@ export function createApp(deps: Deps): Hono<AppEnv> {
         email: identities.find((i) => i.provider === 'email')?.email ?? null,
         passkey: (await listPasskeys(c.env.DB, session.user.id)).length > 0,
         password: (await passwordState(c.env.DB, session.user.id)).set,
-        test: await isTestAccount(c.env.DB, session.user.id),
       };
     }
     // A captcha before a code is emailed (DESIGN §4.46), when the owner turned it on.
@@ -552,7 +548,6 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       mode: await signupMode(c.env),
       reauth: methods,
       methods: await enabledMethods(c.env),
-      testAccounts: !methods && (await anyTestAccount(c.env.DB)),
       captcha,
     });
     return captcha ? captchaHtml(html) : mfaHtml(html);
@@ -988,7 +983,9 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   registerOrgApiRoutes(app, deps);
   registerMfaRoutes(app, deps);
   registerPasskeyRoutes(app, deps);
-  registerTestAccountRoutes(app, deps);
+  // Test accounts (DESIGN §4.42) became temporary users that sign in with their address and
+  // password (§4.47): the old address says where to go.
+  app.get('/login/test', (c) => c.html(messagePage(MESSAGES.testAccountsMoved, 'Moved'), 410));
   registerPasswordRoutes(app, deps);
   registerAdminRoutes(app, deps);
   registerOrgRoutes(app, deps);

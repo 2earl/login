@@ -73,8 +73,33 @@ export async function hashPassword(env: Env, password: string): Promise<string> 
   return `scrypt$${String(PARAMS.N)}.${String(PARAMS.r)}.${String(PARAMS.p)}$${pepper.id}$${base64url(salt)}$${base64url(hash)}`;
 }
 
+/**
+ * Test accounts' hashes from before temporary users (DESIGN §4.42, migration 0049): PBKDF2-SHA-256
+ * of the password keyed with SESSION_PEPPER, the salt used as text. Replaced at the next sign-in.
+ */
+async function verifyLegacyTest(env: Env, stored: string, password: string): Promise<boolean> {
+  const [, iterations = '', salt = '', hash = ''] = stored.split('$');
+  const rounds = Number(iterations);
+  if (!(rounds >= 1000 && rounds <= 1_000_000)) return false;
+  const keyedInput = await hmacHex(env.SESSION_PEPPER, `test-account-password:${password}`);
+  const material = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(keyedInput),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt: encoder.encode(salt), iterations: rounds },
+    material,
+    256,
+  );
+  return timingSafeEqual(base64url(new Uint8Array(bits)), hash);
+}
+
 /** Whether `password` matches `stored`. Unknown formats never match. */
 export async function verifyPassword(env: Env, stored: string, password: string): Promise<boolean> {
+  if (stored.startsWith('pbkdf2-test$')) return verifyLegacyTest(env, stored, password);
   const parts = stored.split('$');
   if (parts.length !== 5 || parts[0] !== 'scrypt') return false;
   const [, params = '', pepperId = '', salt = '', hash = ''] = parts;
@@ -247,7 +272,8 @@ export async function accountForPassword(db: D1Database, email: string): Promise
   const row = await db
     .prepare(
       `SELECT user_id FROM identities WHERE email = ?1 COLLATE NOCASE AND email_verified = 1
-       ORDER BY CASE provider WHEN 'email' THEN 0 ELSE 1 END LIMIT 1`,
+       UNION ALL SELECT user_id FROM temporary_users WHERE email = lower(?1)
+       LIMIT 1`,
     )
     .bind(email)
     .first<{ user_id: string }>();

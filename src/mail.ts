@@ -245,6 +245,13 @@ export async function sendMail(
   mail: Mail,
   locale: Locale = currentLocale(),
 ): Promise<boolean> {
+  // A temporary user's generated address has no mailbox (DESIGN §4.47): nothing is sent there,
+  // whoever asks, and the caller sees the same as for any address.
+  const temporary = await env.DB.prepare('SELECT 1 AS x FROM temporary_users WHERE email = ?')
+    .bind(to.trim().toLowerCase())
+    .first()
+    .catch(() => null);
+  if (temporary) return true;
   const localized = localizeMail(mail, locale);
   // Who it seems to come from and where replies go (DESIGN §4.44, /admin/settings → Mail).
   const { mail: sender } = instance(env);

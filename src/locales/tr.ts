@@ -3260,6 +3260,78 @@ export const tr: Catalog = {
     '“{0}” must be a whole number from {1} to {2}. Nothing was saved.':
       '“{0}” {1} ile {2} arasında bir tam sayı olmalıdır. Hiçbir şey kaydedilmedi.',
     'Setting changed': 'Ayar değiştirildi',
+    // Temporary users (DESIGN §4.47).
+    'Temporary users': 'Geçici kullanıcılar',
+    'Temporary user': 'Geçici kullanıcı',
+    'Accounts for an app directory’s reviewers, a demo or a pilot: a generated address and password, deleted with their data when they expire.':
+      'Bir uygulama dizininin inceleyicileri, bir demo ya da bir pilot için hesaplar: üretilmiş bir adres ve parola, süreleri dolunca verileriyle birlikte silinir.',
+    'Temporary user made.': 'Geçici kullanıcı oluşturuldu.',
+    'Temporary user deleted.': 'Geçici kullanıcı silindi.',
+    'Expiry moved.': 'Bitiş tarihi değiştirildi.',
+    'Copy these now: the password isn’t shown again. Nothing is emailed: the address has no mailbox.':
+      'Bunları şimdi kopyalayın: parola bir daha gösterilmez. E-posta gönderilmez: adresin posta kutusu yoktur.',
+    'Sign in at <0/>. Expires {0} UTC.': '<0/> adresinden giriş yapılır. Bitiş: {0} UTC.',
+    'Address <0>{0}</0>': 'Adres <0>{0}</0>',
+    'Password <0>{0}</0>': 'Parola <0>{0}</0>',
+    'New temporary user': 'Yeni geçici kullanıcı',
+    'e.g. OpenAI review': 'ör. OpenAI incelemesi',
+    Purpose: 'Amaç',
+    'App review': 'Uygulama incelemesi',
+    Demo: 'Demo',
+    Pilot: 'Pilot',
+    'Days until it is deleted': 'Silinene kadar gün',
+    'No organization': 'Kurum yok',
+    'It joins as a member, to see what members see.':
+      'Üyelerin gördüğünü görmesi için üye olarak katılır.',
+    'Signs in with the password alone (app directories’ reviewers can’t use a second factor)':
+      'Yalnızca parolayla giriş yapar (uygulama dizinlerinin inceleyicileri ikinci faktör kullanamaz)',
+    'Isn’t asked for a captcha (automated reviews)': 'Captcha sorulmaz (otomatik incelemeler)',
+    'Its address will be at <0/>, such as <1/>. No mailbox is needed: login never sends mail there.':
+      'Adresi <0/> alan adında olur, örneğin <1/>. Posta kutusu gerekmez: login oraya hiçbir zaman e-posta göndermez.',
+    'Make temporary user': 'Geçici kullanıcı oluştur',
+    'Days from now': 'Bugünden itibaren gün',
+    Extend: 'Uzat',
+    'No temporary users.': 'Geçici kullanıcı yok.',
+    'Expires soon': 'Yakında bitiyor',
+    'No captcha': 'Captcha yok',
+    'Expires {0} UTC': 'Bitiş {0} UTC',
+    'In {0}': '{0} içinde',
+    'Temporary user made': 'Geçici kullanıcı oluşturuldu',
+    'Temporary user’s password changed': 'Geçici kullanıcının parolası değiştirildi',
+    'Temporary user extended': 'Geçici kullanıcının süresi uzatıldı',
+    'Temporary user deleted': 'Geçici kullanıcı silindi',
+    'Temporary user expired': 'Geçici kullanıcının süresi doldu',
+    'Accounts for an app directory’s reviewers, a demo or a pilot are on <0>Temporary users</0>.':
+      'Bir uygulama dizininin inceleyicileri, bir demo ya da bir pilot için hesaplar <0>Geçici kullanıcılar</0> sayfasındadır.',
+    'Accounts staff make for a while (an app directory’s review, a demo, a pilot), with a generated address that has no mailbox. They are deleted when they expire.':
+      'Personelin bir süreliğine oluşturduğu hesaplar (bir uygulama dizininin incelemesi, bir demo, bir pilot); posta kutusu olmayan üretilmiş bir adresle. Süreleri dolunca silinirler.',
+    'Domain of temporary users’ addresses': 'Geçici kullanıcıların adreslerinin alan adı',
+    'No mailbox is needed there: login never sends mail to these addresses.':
+      'Orada posta kutusu gerekmez: login bu adreslere hiçbir zaman e-posta göndermez.',
+    'A new temporary user lasts, unless staff choose otherwise':
+      'Personel başka bir süre seçmedikçe yeni bir geçici kullanıcının süresi',
+    'Longest a temporary user may last': 'Bir geçici kullanıcının en uzun süresi',
+    'Choose how many days it lasts, within the longest allowed (Settings → Temporary users).':
+      'Ne kadar gün süreceğini izin verilen en uzun süre içinde seçin (Ayarlar → Geçici kullanıcılar).',
+    'Choose how many days from now, within the longest allowed (Settings → Temporary users).':
+      'Bugünden itibaren kaç gün olacağını izin verilen en uzun süre içinde seçin (Ayarlar → Geçici kullanıcılar).',
+    'That organization isn’t active.': 'Bu kurum etkin değil.',
+    'No free address could be made. Try another name.':
+      'Boş bir adres oluşturulamadı. Başka bir ad deneyin.',
+    'Say who it’s for, in at least two characters.':
+      'Kimin için olduğunu en az iki karakterle yazın.',
+    'That temporary user no longer exists.': 'Bu geçici kullanıcı artık yok.',
+    'This temporary account has expired.': 'Bu geçici hesabın süresi doldu.',
+    'Not for a temporary account': 'Geçici hesap için değil',
+    'This account was made for a while by staff. It signs in with its address and password only, and is deleted when it expires.':
+      'Bu hesap personel tarafından bir süreliğine oluşturuldu. Yalnızca adresi ve parolasıyla giriş yapar ve süresi dolunca silinir.',
+    'Test accounts sign in with a password now': 'Test hesapları artık parolayla giriş yapıyor',
+    'Test accounts became temporary users: sign in with the email address and password you were given.':
+      'Test hesapları geçici kullanıcılar oldu: size verilen e-posta adresi ve parolayla giriş yapın.',
+    Moved: 'Taşındı',
+    'Not for this account': 'Bu hesap için değil',
+    'This temporary account signs in with its password alone, so it can’t have a second factor.':
+      'Bu geçici hesap yalnızca parolasıyla giriş yapar, bu yüzden ikinci faktörü olamaz.',
     // Email and password, sign-up, captcha (DESIGN §4.46).
     'Add a password': 'Parola ekleyin',
     'Add password': 'Parola ekle',

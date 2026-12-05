@@ -161,10 +161,17 @@ export async function userClaims(
 ): Promise<UserClaims | null> {
   const user = await db
     .prepare(
-      "SELECT display_name, primary_email, updated_at FROM users WHERE id = ? AND status = 'active'",
+      `SELECT display_name, primary_email, updated_at,
+              EXISTS (SELECT 1 FROM temporary_users t WHERE t.user_id = users.id) AS temporary
+       FROM users WHERE id = ? AND status = 'active'`,
     )
     .bind(userId)
-    .first<{ display_name: string | null; primary_email: string | null; updated_at: number }>();
+    .first<{
+      display_name: string | null;
+      primary_email: string | null;
+      updated_at: number;
+      temporary: number;
+    }>();
   if (!user) return null;
   const claims: UserClaims = {};
   if (scope.includes('profile')) {
@@ -172,9 +179,10 @@ export async function userClaims(
     claims.updated_at = user.updated_at;
   }
   if (scope.includes('email') && user.primary_email) {
-    // Every address on an account was verified: by Google, or by a code sent to it.
+    // Every address on an account was verified (by Google, or by a code sent to it), except a
+    // temporary user's generated one, which has no mailbox (DESIGN §4.47).
     claims.email = user.primary_email;
-    claims.email_verified = true;
+    claims.email_verified = user.temporary !== 1;
   }
   if (scope.includes('organizations')) {
     // Read now, not when the app was allowed: a removed member's next token says so.

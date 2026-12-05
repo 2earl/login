@@ -32,10 +32,12 @@ export interface Session {
   /** Whether the user has enrolled a second factor. */
   hasFactor: boolean;
   /**
-   * The account signs in without a second factor and can't add one: an app reviewers' test
-   * account (DESIGN §4.42). Per account, never because of how the session signed in.
+   * The account signs in without a second factor and can't add one: a temporary user marked so
+   * (DESIGN §4.47). Per account, never because of how the session signed in.
    */
   mfaExempt: boolean;
+  /** A temporary user (DESIGN §4.47): no other way in, no address of its own. */
+  temporary: boolean;
   /** A passkey is among the second factors. */
   hasPasskey: boolean;
   /** How this session signed in (null for sessions from before phase 8a). */
@@ -118,7 +120,11 @@ export async function getSession(
               u.managed_by,
               EXISTS (SELECT 1 FROM mfa_factors f WHERE f.user_id = u.id) AS has_factor,
               EXISTS (SELECT 1 FROM mfa_factors f WHERE f.user_id = u.id AND f.kind = 'webauthn') AS has_passkey,
-              EXISTS (SELECT 1 FROM test_accounts t WHERE t.user_id = u.id) AS mfa_exempt,
+              EXISTS (SELECT 1 FROM temporary_users t
+                      WHERE t.user_id = u.id AND t.mfa_exempt = 1) AS mfa_exempt,
+              EXISTS (SELECT 1 FROM temporary_users t WHERE t.user_id = u.id) AS temporary,
+              EXISTS (SELECT 1 FROM temporary_users t
+                      WHERE t.user_id = u.id AND t.expires_at <= ?2) AS temporary_expired,
               -- The managing organization's rules (DESIGN §4.19); owners are exempt from some.
               p.require_factor, p.passkeys_only, p.session_hours, p.methods, p.ip_ranges,
               po.name AS policy_org_name,
@@ -135,9 +141,9 @@ export async function getSession(
        FROM sessions s JOIN users u ON u.id = s.user_id
        LEFT JOIN organizations po ON po.id = u.managed_by AND po.status = 'active'
        LEFT JOIN org_policies p ON p.org_id = po.id
-       WHERE s.id_hash = ?`,
+       WHERE s.id_hash = ?1`,
     )
-    .bind(idHash)
+    .bind(idHash, now)
     .first<{
       aal: 'aal1' | 'aal2';
       aal2_at: number | null;
@@ -145,6 +151,8 @@ export async function getSession(
       has_factor: number;
       has_passkey: number;
       mfa_exempt: number;
+      temporary: number;
+      temporary_expired: number;
       require_factor: number | null;
       passkeys_only: number | null;
       session_hours: number | null;
@@ -190,6 +198,8 @@ export async function getSession(
   if (
     expired ||
     row.status !== 'active' ||
+    // A temporary user whose time is up, before the cron deletes it (DESIGN §4.47).
+    row.temporary_expired === 1 ||
     row.sso_violation === 1 ||
     (policy !== null && !methodAllowed(policy, row.method))
   ) {
@@ -211,6 +221,7 @@ export async function getSession(
     hasFactor: row.has_factor === 1,
     hasPasskey: row.has_passkey === 1,
     mfaExempt: row.mfa_exempt === 1,
+    temporary: row.temporary === 1,
     method: row.method,
     createdAt: row.created_at,
     expiresAt: row.expires_at,

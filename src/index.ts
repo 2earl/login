@@ -9,6 +9,7 @@ import { GOOGLE_JWKS_URL } from './google';
 import { authorizationServer, type GrantProps } from './oauth';
 import { deliverDeletionNotices } from './deletion-notices';
 import { deleteUser, resumeDeletions } from './deletion';
+import { expiredTemporaryUsers } from './temporary-users';
 import { audit } from './audit';
 import { dueDeletions } from './managed';
 import { deliverStreams } from './org-audit';
@@ -199,6 +200,7 @@ export default class LoginWorker extends WorkerEntrypoint<Env> {
         else await this.env.OAUTH_KV.delete(PURGE_CURSOR_KEY);
       })(),
       deleteDueManagedAccounts(this.env, now),
+      deleteExpiredTemporaryUsers(this.env, now),
       // New signing certificates from the providers' metadata URLs (DESIGN §4.26), then the
       // owners hear ahead of time about what still expires (§4.25).
       (async () => {
@@ -214,6 +216,20 @@ export default class LoginWorker extends WorkerEntrypoint<Env> {
         );
       }
     }
+  }
+}
+
+/** Temporary users whose time is up (DESIGN §4.47): deleted like any account, services told. */
+async function deleteExpiredTemporaryUsers(env: Env, now: number): Promise<void> {
+  for (const userId of await expiredTemporaryUsers(env.DB, now)) {
+    const result = await deleteUser(env, now, {
+      userId,
+      reason: 'temporary_expired',
+      actor: null,
+      ipPrefix: null,
+      notify: false,
+    });
+    if (result.ok) await audit(env.DB, now, 'user.temporary_expired', {});
   }
 }
 

@@ -87,11 +87,11 @@ function registerChallenge(value: string | null): string | null {
   }
 }
 
-/** Reviewers' test accounts (DESIGN §4.42) never get a second factor: OpenAI's review forbids it. */
+/** Temporary users that sign in with the password alone (DESIGN §4.47) can't add a factor. */
 const TEST_NO_FACTOR =
-  'A test account can’t have a second factor: app reviewers must be able to sign in with only its password.';
+  'This temporary account signs in with its password alone, so it can’t have a second factor.';
 const TEST_NO_FACTOR_PAGE = {
-  title: 'Not for test accounts',
+  title: 'Not for this account',
   body: TEST_NO_FACTOR,
   action: { href: '/account', label: 'Back to your account' },
 };

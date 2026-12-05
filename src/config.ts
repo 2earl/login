@@ -37,6 +37,7 @@ export type GroupId =
   | 'access'
   | 'passwords'
   | 'captcha'
+  | 'temporary'
   | 'deletion';
 
 export const GROUPS: Readonly<Record<GroupId, { name: string; about: string }>> = {
@@ -81,6 +82,11 @@ export const GROUPS: Readonly<Record<GroupId, { name: string; about: string }>> 
     name: 'Captcha',
     about:
       'Cloudflare Turnstile on the forms bots abuse. It needs a site key and a secret key from the Cloudflare dashboard (Turnstile → Add widget, for this host name); until both are set, no form asks.',
+  },
+  temporary: {
+    name: 'Temporary users',
+    about:
+      'Accounts staff make for a while (an app directory’s review, a demo, a pilot), with a generated address that has no mailbox. They are deleted when they expire.',
   },
   deletion: {
     name: 'Deletion',
@@ -388,6 +394,16 @@ export const ITEMS = {
     1,
   ),
 
+  'temp_users.default_days': item(
+    'temporary',
+    'A new temporary user lasts, unless staff choose otherwise',
+    'days',
+    30,
+    1,
+    365,
+  ),
+  'temp_users.max_days': item('temporary', 'Longest a temporary user may last', 'days', 90, 1, 365),
+
   'deletion.org_grace_days': item(
     'deletion',
     'A deleted organization can be restored for',
@@ -589,6 +605,17 @@ export const TEXT_ITEMS = {
     optional: true,
     hint: 'Public. The secret key is set below and never shown again.',
   }),
+
+  'temp_users.email_domain': textItem(
+    'temporary',
+    'Domain of temporary users’ addresses',
+    'text',
+    '2earl.com',
+    {
+      max: 253,
+      hint: 'No mailbox is needed there: login never sends mail to these addresses.',
+    },
+  ),
 
   'mail.from_name': textItem('mail', 'Sender name', 'text', '2earl', {
     fromVar: 'MAIL_FROM_NAME',
