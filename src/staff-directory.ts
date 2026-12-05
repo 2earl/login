@@ -5,7 +5,8 @@ import { ready } from './runtime';
 /**
  * 2earl's staff for 2earl's own back offices (DESIGN §4.29): which staff role an account has, read
  * live on every call, so taking a role away takes effect at once. A named entrypoint for Service
- * Bindings only; only staff tools (Emanet Merkez) bind it.
+ * Bindings only; staff tools (Emanet Merkez) bind it, and Emanet Saha, which lets owners and admins
+ * test the agent journey with their own accounts during a preview.
  */
 export class StaffDirectory extends WorkerEntrypoint<Env> {
   /** The account's staff role, or null for everyone else and for suspended accounts. */
