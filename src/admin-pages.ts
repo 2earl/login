@@ -1,3 +1,4 @@
+import type { MailHealth } from './mail-health';
 import type { AuditEvent } from './audit';
 import type { PendingNotices } from './deletion-notices';
 import type { ResourceServer } from './introspection';
@@ -129,6 +130,10 @@ export interface AdminOverview {
   scopePolicy: 'report' | 'enforce';
   scopeReports: number;
   recent: AdminLogEvent[];
+  /** Mail delivery over the last week (DESIGN §4.55). */
+  mail?: MailHealth;
+  /** Account events given up, across services (DESIGN §4.51). */
+  deadEvents?: number;
 }
 
 function tile(label: string, value: number, href: string, note?: string): string {
@@ -138,6 +143,28 @@ function tile(label: string, value: number, href: string, note?: string): string
     `<span class="stat-value">${String(value)}</span>` +
     (note ? `<span class="stat-note">${escapeHtml(note)}</span>` : '') +
     '</a>'
+  );
+}
+
+/** Mail delivery over the last week (DESIGN §4.55). */
+function mailRow(mail: MailHealth): string {
+  const state =
+    mail.recentFailures > 0
+      ? chip('Failing', 'alert')
+      : mail.failed > 0
+        ? chip('Some failed', 'wait')
+        : chip('Working', 'good');
+  return (
+    '<li class="admin-row"><div class="app-main">' +
+    `<p class="app-name">Mail delivery${state}</p>` +
+    facts([
+      `${String(mail.sent)} sent this week`,
+      mail.failed > 0 ? `<span class="warn">${String(mail.failed)} failed</span>` : null,
+      mail.lastError && mail.lastFailedAt !== null
+        ? `Last error ${dateTime(mail.lastFailedAt)}: <code>${escapeHtml(mail.lastError)}</code>`
+        : null,
+    ]) +
+    '</div><div class="row-actions"><a class="button secondary small" href="/admin/settings#set-mail">Mail settings</a></div></li>'
   );
 }
 
@@ -158,6 +185,16 @@ export function adminOverviewPage(params: AdminView & AdminOverview): string {
   if (params.waitingSetups > 0) {
     todo.push(
       `<li><a href="/admin/orgs">${String(params.waitingSetups)} setup ${params.waitingSetups === 1 ? 'invitation is' : 'invitations are'} waiting</a></li>`,
+    );
+  }
+  if (params.mail && params.mail.recentFailures > 0) {
+    todo.push(
+      `<li><a href="/admin/settings#set-mail">${String(params.mail.recentFailures)} ${params.mail.recentFailures === 1 ? 'email' : 'emails'} could not be sent since yesterday</a></li>`,
+    );
+  }
+  if ((params.deadEvents ?? 0) > 0) {
+    todo.push(
+      `<li><a href="/admin/services">${String(params.deadEvents)} account events given up: a service didn’t take them for two weeks</a></li>`,
     );
   }
   if (params.scopePolicy === 'report' && staffCan.manageApps(role)) {
@@ -240,6 +277,7 @@ export function adminOverviewPage(params: AdminView & AdminOverview): string {
       '<ul class="admin-list">' +
       `<li class="admin-row"><div class="app-main"><p class="app-name">Sign-up${params.signup === 'open' ? chip('Anyone', 'good') : chip('By invitation', 'wait')}</p></div>${staffCan.manageSignUp(role) ? '<div class="row-actions"><a class="button secondary small" href="/admin/invitations">Change</a></div>' : ''}</li>` +
       `<li class="admin-row"><div class="app-main"><p class="app-name">First-party permissions${params.scopePolicy === 'enforce' ? chip('Enforced', 'good') : chip('Reporting', 'wait')}</p></div>${staffCan.manageApps(role) ? '<div class="row-actions"><a class="button secondary small" href="/admin/apps#scope-policy-heading">Change</a></div>' : ''}</li>` +
+      (params.mail ? mailRow(params.mail) : '') +
       '</ul></section>' +
       '<section class="section" aria-labelledby="recent-heading">' +
       '<h2 id="recent-heading">Latest in the security log</h2>' +
@@ -272,6 +310,29 @@ export interface AdminUser {
 /** A short status word for a list row; the colour only repeats what the word says. */
 function chip(text: string, tone: 'good' | 'wait' | 'alert' | 'muted' | 'brand' = 'muted'): string {
   return `<span class="chip chip-${tone}">${escapeHtml(text)}</span>`;
+}
+
+/** Links to the next page and back to the first (DESIGN §4.52); nothing when all fits on one. */
+function pager(
+  path: string,
+  keep: Record<string, string>,
+  next: string | null,
+  paged: boolean,
+): string {
+  if (!next && !paged) return '';
+  const href = (after: string | null) => {
+    const qs = new URLSearchParams();
+    for (const [key, value] of Object.entries(keep)) if (value) qs.set(key, value);
+    if (after) qs.set('after', after);
+    const query = qs.toString();
+    return escapeHtml(query ? `${path}?${query}` : path);
+  };
+  return (
+    '<nav class="pager" aria-label="Pages">' +
+    (paged ? `<a class="button secondary" href="${href(null)}">First page</a>` : '') +
+    (next ? `<a class="button secondary" href="${href(next)}">Next page</a>` : '') +
+    '</nav>'
+  );
 }
 
 /** Facts about a row, as a quiet list. Values are escaped by the caller. */
@@ -516,9 +577,20 @@ export function adminUserPage(params: AdminView & AdminUserDetail): string {
 }
 
 export function adminUsersPage(
-  params: AdminView & { users: AdminUser[]; pending: PendingNotices[]; query?: string },
+  params: AdminView & {
+    users: AdminUser[];
+    pending: PendingNotices[];
+    query?: string;
+    /** Every account that matches, on all pages (DESIGN §4.52). */
+    total?: number;
+    /** The cursor of the next page. */
+    next?: string | null;
+    /** This is not the first page. */
+    paged?: boolean;
+  },
 ): string {
   const query = params.query ?? '';
+  const total = params.total ?? params.users.length;
   return adminPage(
     'users',
     'Users',
@@ -528,10 +600,11 @@ export function adminUsersPage(
       '<button class="button secondary" type="submit">Find</button>' +
       (query ? '<a class="button secondary" href="/admin/users">Show all</a>' : '') +
       '</form>' +
-      `<p class="list-count">${String(params.users.length)} ${params.users.length === 1 ? 'account' : 'accounts'}${query ? ` matching “${escapeHtml(query)}”` : ''}</p>` +
+      `<p class="list-count">${String(total)} ${total === 1 ? 'account' : 'accounts'}${query ? ` matching “${escapeHtml(query)}”` : ''}</p>` +
       (params.users.length > 0
         ? `<ul class="admin-list">${params.users.map((u) => userRow(u, params.role)).join('')}</ul>`
         : '<p class="empty">No account matches.</p>') +
+      pager('/admin/users', { q: query }, params.next ?? null, params.paged ?? false) +
       pendingSection(params.pending),
     params,
     {
@@ -925,6 +998,12 @@ export function adminOrgsPage(
   params: AdminView & {
     orgs: AdminOrg[];
     counts?: { all: number; active: number; suspended: number; unused: number };
+    /** Customers that match the search and filter, on all pages (DESIGN §4.52). */
+    matched?: number;
+    /** The cursor of the next page. */
+    next?: string | null;
+    /** This is not the first page. */
+    paged?: boolean;
     query?: string;
     filter?: 'all' | 'active' | 'suspended' | 'unused';
     teams?: Team[];
@@ -983,7 +1062,7 @@ export function adminOrgsPage(
     'Organizations',
     invite +
       '<section class="section section-first" aria-labelledby="orgs-heading">' +
-      `<h2 id="orgs-heading">Customers <span class="count">${String(params.orgs.length)}</span></h2>` +
+      `<h2 id="orgs-heading">Customers <span class="count">${String(params.matched ?? params.orgs.length)}</span></h2>` +
       '<form method="get" action="/admin/orgs" class="search-bar" role="search">' +
       (filter !== 'all'
         ? `<input type="hidden" name="filter" value="${escapeHtml(filter)}">`
@@ -999,6 +1078,12 @@ export function adminOrgsPage(
       (params.orgs.length > 0
         ? `<ul class="admin-list">${params.orgs.map((o) => orgRow(o, params.role)).join('')}</ul>`
         : `<p class="empty">${query || filter !== 'all' ? 'No organization matches this filter.' : 'No organizations yet. Invite the first one above.'}</p>`) +
+      pager(
+        '/admin/orgs',
+        { q: query, filter: filter === 'all' ? '' : filter },
+        params.next ?? null,
+        params.paged ?? false,
+      ) +
       '</section>' +
       '<section class="section" aria-labelledby="setup-heading">' +
       `<h2 id="setup-heading">Setup invitations <span class="count">${String(waiting.length)} waiting</span></h2>` +

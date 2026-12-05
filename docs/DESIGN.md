@@ -2148,6 +2148,39 @@ From the backlog of the 2026-12-05 plan. `src/account-events.ts`, migration 0053
   event `id` let a receiver ignore stale or repeated events. Account deletion keeps its own
   mandatory notices.
 
+### 4.52 Long lists in /admin (2026-12-05)
+
+`src/paging.ts`. /admin/users and /admin/orgs show 100 rows a page, oldest first, with keyset
+cursors (`after=<created_at>.<id>`): a page costs the same however deep, and rows added meanwhile
+don't shift it. Search, the organization filters and the counts run in the database, over every
+row (they were capped at 1,000 and filtered in the Worker). Organization search also matches
+domains. The platform API's lists use the same cursors.
+
+### 4.53 Inviting many at once (2026-12-05)
+
+`src/bulk-invite.ts`. Owners and admins paste a list or choose a CSV file (64 KB at most) under
+"Invite many at once": one person a line, `email[,role]`, comma, semicolon or tab, an optional
+header; role names in English or Turkish, else the role chosen on the form. Up to 100 a
+submission, each through the same `createInvitation` as one at a time (members, open invitations
+and seat limits), within the inviter's daily limit. The page lists what wasn't sent and why. The
+emails go one after another; each invitation is in the activity with `via: bulk`.
+
+### 4.54 Adaptive captcha (2026-12-05)
+
+`captcha.after_attempts` (0, the default, asks every time). Set to N, the password sign-in and
+the email-code forms ask only once the network (the logged prefix) made N failed sign-ins, wrong
+codes, refused or sent codes in the last hour (`audit_events` by `ip_prefix`, migration 0054).
+Sign-up and the forgotten-password form keep asking whenever their flags are on. The decision is
+made again on each answer, so the attempt that tips the count already shows the widget.
+Requests without a network prefix are always asked.
+
+### 4.55 Mail delivery health (2026-12-05)
+
+`src/mail-health.ts`, migration 0055. Each send counts as taken or refused by the provider, per
+UTC day, with the last refusal's code: counts only, no addresses. /admin shows the week ("Mail
+delivery") and asks for attention after a refusal today or yesterday; `GET /api/v1/admin/mail`
+gives the same per day. Kept 90 days. The overview also flags account events given up (§4.51).
+
 ## 5. Protocol surface
 
 ### 5.1 Endpoints

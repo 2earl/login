@@ -190,7 +190,28 @@ API**, each with a staff role.
 | `POST /signup/invitations` (`email`) · `POST /signup/invitations/{id}/remove` | Invite an address to sign up; withdraw |
 | `GET /organizations` · `GET /organizations/{id}` | Organizations, with their services |
 | `POST /organizations/{id}/suspend` · `reactivate` · `delete` · `restore` | As on their page; `delete` keeps the grace period |
-| `GET /services` · `POST /services/{id}/enable` · `disable` | The service catalog |
+| `GET /services` · `POST /services/{id}/enable` · `disable` | The service catalog, with the account events each hears and its backlog |
+| `POST /services/{id}/events/retry` | Send a service's given-up account events again |
+| `GET /mail` | Mail delivery over the last week: sent, failed, last error, per day |
 | `GET /settings` | Every setting: value, default, bounds |
 | `GET /deletions?state=&kind=` · `POST /deletions/{id}/retry` | The deletion ledger |
 | `GET /audit?since=&cursor=` | The security log, oldest first |
+
+## Account events (for services)
+
+A registered service can hear what happens to accounts, memberships and organizations. Staff choose the groups on **Admin → Services**: `user` (`user.created`, `user.suspended`, `user.reactivated`), `membership` (`membership.added`, `membership.role_changed`, `membership.removed`) and `organization` (`organization.created`, `.updated`, `.suspended`, `.reactivated`, `.deletion_scheduled`, `.restored`, `.service_enabled`, `.service_disabled`). Membership and organization events reach a service only for organizations that use it; it learns of a new customer from `organization.service_enabled`.
+
+Events go to the service's `accountEvent(event)` binding, or else as a `POST` to its webhook, signed like deletion notices (`X-2earl-Signature: t=<unix time>,v1=<HMAC-SHA256 of "<t>.<body>">` with the webhook secret):
+
+```json
+{
+  "event": "membership.added",
+  "service": "billing",
+  "id": "5f0c…",
+  "type": "membership.added",
+  "time": "2026-12-05T10:12:31.000Z",
+  "data": { "organization": "org_…", "user": "6b1c…", "role": "admin" }
+}
+```
+
+Events carry IDs only. Answer `2xx` to take one; anything else is tried again, less often each time, and given up after two weeks. Order isn't guaranteed: use `time` and `id` to ignore stale or repeated events.

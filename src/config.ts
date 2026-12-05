@@ -401,6 +401,16 @@ export const ITEMS = {
   'captcha.password_signin': item('captcha', 'Ask on the password sign-in form', 'flag', 1, 0, 1),
   'captcha.email_code': item('captcha', 'Ask before emailing a sign-in code', 'flag', 1, 0, 1),
   'captcha.forgot': item('captcha', 'Ask on the forgotten-password form', 'flag', 1, 0, 1),
+  // Adaptive (DESIGN §4.54): 0 asks every time; otherwise the password and code forms ask only once
+  // the network made this many failed sign-ins or code requests in the last hour.
+  'captcha.after_attempts': item(
+    'captcha',
+    'Ask on the password and code forms only after this many failed sign-ins or code requests from the network in an hour (0: always ask)',
+    'count',
+    0,
+    0,
+    50,
+  ),
   'captcha.fail_open': item(
     'captcha',
     'Let the form through when Cloudflare can’t be reached (otherwise it is refused)',

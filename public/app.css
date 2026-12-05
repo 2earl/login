@@ -1700,6 +1700,45 @@ code {
   margin: 0;
 }
 
+/* Inviting many at once (DESIGN §4.53). */
+details.bulk-invite {
+  margin: 0 0 1rem;
+}
+details.bulk-invite > summary {
+  color: var(--link);
+  font-weight: 600;
+  cursor: pointer;
+}
+details.bulk-invite[open] > summary {
+  margin-bottom: 0.75rem;
+}
+.bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+}
+.bulk-actions .field {
+  margin: 0;
+  min-width: 12rem;
+}
+.bulk-skipped {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.625rem;
+  background: var(--surface);
+  font-size: 0.9375rem;
+}
+.bulk-skipped .reason {
+  color: var(--muted);
+}
+.bulk-skipped ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
 .invite-form select,
 .inline-form select {
   width: 100%;
@@ -2516,6 +2555,14 @@ details.protocol > form {
   margin: 0 0 0.5rem;
   color: var(--muted);
   font-size: 0.875rem;
+}
+
+/* Paging under a long admin list (DESIGN §4.52). */
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 1rem 0 0;
 }
 
 /* Panels: a form that opens when needed. */

@@ -12,6 +12,7 @@ import { deleteUser, resumeDeletions } from './deletion';
 import { expiredTemporaryUsers } from './temporary-users';
 import { pruneDevices } from './known-devices';
 import { deliverAccountEvents } from './account-events';
+import { pruneMailStats } from './mail-health';
 import { audit } from './audit';
 import { dueDeletions } from './managed';
 import { deliverStreams } from './org-audit';
@@ -211,6 +212,7 @@ export default class LoginWorker extends WorkerEntrypoint<Env> {
       deleteDueManagedAccounts(this.env, now),
       deleteExpiredTemporaryUsers(this.env, now),
       pruneDevices(this.env.DB, now),
+      pruneMailStats(this.env.DB, now),
       // New signing certificates from the providers' metadata URLs (DESIGN §4.26), then the
       // owners hear ahead of time about what still expires (§4.25).
       (async () => {

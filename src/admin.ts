@@ -122,6 +122,8 @@ import {
 } from './config';
 import { notFoundPage } from './pages';
 import { deliverAccountEvents, eventBacklog, retryDeadEvents } from './account-events';
+import { mailHealth } from './mail-health';
+import { ADMIN_PAGE, pageOf, parseCursor } from './paging';
 import { createPlatformKey, listPlatformKeys, revokePlatformKey } from './platform-api';
 import { passwordState, requirePasswordChange, unlockPassword } from './passwords';
 import { captchaSecretSet, clearCaptchaSecret, saveCaptchaSecret } from './captcha';
@@ -386,6 +388,8 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         signup: mode,
         scopePolicy: policy,
         scopeReports: reports?.n ?? 0,
+        mail: await mailHealth(db, now),
+        deadEvents: [...(await eventBacklog(db)).values()].reduce((n, b) => n + b.dead, 0),
         recent: recent.results.map((row) => ({
           at: row.at,
           event: row.event,
@@ -402,9 +406,22 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
 
   // ---- Users --------------------------------------------------------------------------------
 
-  /** Accounts, oldest first; with `query`, those whose address or name contains it. */
-  async function listUsers(c: AppContext, query = ''): Promise<AdminUser[]> {
-    const like = `%${query.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  const USERS_WHERE = `(?1 = '' OR u.primary_email LIKE ?2 ESCAPE '\\' OR u.display_name LIKE ?2 ESCAPE '\\'
+          OR u.id = ?1
+          OR u.id IN (SELECT user_id FROM identities WHERE email LIKE ?2 ESCAPE '\\'))`;
+  const likeOf = (query: string) => `%${query.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+
+  /**
+   * Accounts, oldest first; with `query`, those whose address or name contains it. A page of
+   * `limit` after `after` (DESIGN §4.52), and the cursor of the next.
+   */
+  async function listUsers(
+    c: AppContext,
+    query = '',
+    after: { at: number; id: string } | null = null,
+    limit = ADMIN_PAGE,
+  ): Promise<{ users: AdminUser[]; next: string | null }> {
+    const like = likeOf(query);
     const { results } = await c.env.DB.prepare(
       `SELECT u.id, u.status, u.display_name, u.primary_email, u.created_at,
               (SELECT subject FROM identities WHERE user_id = u.id AND provider = 'google') AS subject,
@@ -415,12 +432,11 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
               u.deactivated_at,
               (SELECT role FROM staff s WHERE s.user_id = u.id) AS staff_role
        FROM users u
-       WHERE ?1 = '' OR u.primary_email LIKE ?2 ESCAPE '\\' OR u.display_name LIKE ?2 ESCAPE '\\'
-          OR u.id = ?1
-          OR u.id IN (SELECT user_id FROM identities WHERE email LIKE ?2 ESCAPE '\\')
-       ORDER BY u.created_at LIMIT 1000`,
+       WHERE ${USERS_WHERE}
+         AND (?3 IS NULL OR u.created_at > ?3 OR (u.created_at = ?3 AND u.id > ?4))
+       ORDER BY u.created_at, u.id LIMIT ?5`,
     )
-      .bind(query, like)
+      .bind(query, like, after?.at ?? null, after?.id ?? '', limit + 1)
       .all<{
         id: string;
         status: string;
@@ -435,7 +451,8 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         deactivated_at: number | null;
         staff_role: 'admin' | 'support' | null;
       }>();
-    return results.map((row) => ({
+    const { page, next } = pageOf(results, limit);
+    const users = page.map((row): AdminUser => ({
       id: row.id,
       email: row.primary_email,
       name: row.display_name,
@@ -451,17 +468,35 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       managedBy: row.managed_by,
       deactivatedByOrg: row.deactivated_at !== null,
     }));
+    return { users, next };
+  }
+
+  /** How many accounts match `query`, for the count above the list. */
+  async function countUsers(c: AppContext, query = ''): Promise<number> {
+    const row = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM users u WHERE ${USERS_WHERE}`)
+      .bind(query, likeOf(query))
+      .first<{ n: number }>();
+    return row?.n ?? 0;
+  }
+
+  /** One page of /admin/users, from the request's `q` and `after`. */
+  async function usersView(c: AppContext) {
+    const query = (c.req.query('q') ?? '').trim().slice(0, 254);
+    const after = parseCursor(c.req.query('after'));
+    const [{ users, next }, total] = await Promise.all([
+      listUsers(c, query, after),
+      countUsers(c, query),
+    ]);
+    return { users, next, total, query, paged: after !== null };
   }
 
   app.get('/admin/users', async (c) => {
     const who = await staff(c);
     if (who instanceof Response) return who;
-    const query = (c.req.query('q') ?? '').trim().slice(0, 254);
     return c.html(
       adminUsersPage({
-        users: await listUsers(c, query),
+        ...(await usersView(c)),
         pending: await pendingNotices(c.env.DB),
-        query,
         ...flash(c, who.role),
       }),
     );
@@ -472,7 +507,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const who = await staff(c);
     if (who instanceof Response) return who;
     const id = c.req.param('id');
-    const user = (await listUsers(c, id)).find((u) => u.id === id);
+    const user = (await listUsers(c, id)).users.find((u) => u.id === id);
     if (!user) return c.html(notFoundPage(), 404);
     const db = c.env.DB;
     const now = deps.now();
@@ -578,7 +613,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       c.html(
         adminUsersPage({
           role,
-          users: await listUsers(c),
+          ...(await usersView(c)),
           pending: await pendingNotices(c.env.DB),
           error,
         }),
@@ -941,7 +976,32 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
 
   // ---- Organizations (DESIGN §4.14) --------------------------------------------------------
 
-  async function listOrgs(c: AppContext, onlyId?: string): Promise<AdminOrg[]> {
+  type OrgFilter = 'all' | 'active' | 'suspended' | 'unused';
+  /** Customer organizations: not a 2earl team (DESIGN §4.35). */
+  const CUSTOMER_SQL = "(o.kind <> 'internal' OR o.internal_service IS NULL)";
+  const ORG_FILTER_SQL = `(?1 = 'all'
+      OR (?1 = 'active' AND o.status = 'active')
+      OR (?1 = 'suspended' AND o.status = 'suspended')
+      OR (?1 = 'unused' AND NOT EXISTS (SELECT 1 FROM org_services s WHERE s.org_id = o.id)))
+    AND (?2 = '' OR o.name LIKE ?3 ESCAPE '\\' OR o.id LIKE ?3 ESCAPE '\\'
+      OR EXISTS (SELECT 1 FROM org_domains d WHERE d.org_id = o.id AND d.domain LIKE ?3 ESCAPE '\\'))`;
+
+  /**
+   * Organizations by creation: one (`onlyId`), or a page of the customers that match `query` and
+   * `filter` after `after` (DESIGN §4.52).
+   */
+  async function listOrgs(
+    c: AppContext,
+    opts: {
+      onlyId?: string;
+      query?: string;
+      filter?: OrgFilter;
+      after?: { at: number; id: string } | null;
+      limit?: number;
+    } = {},
+  ): Promise<{ orgs: AdminOrg[]; next: string | null }> {
+    const limit = opts.limit ?? ADMIN_PAGE;
+    const query = opts.query ?? '';
     const { results } = await c.env.DB.prepare(
       `SELECT o.id, o.name, o.status, o.created_at,
               (SELECT COUNT(*) FROM org_members m WHERE m.org_id = o.id) AS members,
@@ -961,9 +1021,25 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
               (SELECT GROUP_CONCAT(s.service || ':' || s.status, ',') FROM org_services s
                  WHERE s.org_id = o.id) AS apps,
               o.purge_after
-       FROM organizations o WHERE ?2 IS NULL OR o.id = ?2 ORDER BY o.created_at LIMIT 1000`,
+       FROM organizations o
+       WHERE (?5 IS NULL OR o.id = ?5)
+         AND (?5 IS NOT NULL OR (${CUSTOMER_SQL} AND ${ORG_FILTER_SQL.replaceAll('?1', '?6').replaceAll('?2', '?7').replaceAll('?3', '?8')}))
+         AND (?9 IS NULL OR o.created_at > ?9 OR (o.created_at = ?9 AND o.id > ?10))
+       ORDER BY o.created_at, o.id LIMIT ?11`,
     )
-      .bind(deps.now(), onlyId ?? null)
+      .bind(
+        deps.now(),
+        null,
+        null,
+        null,
+        opts.onlyId ?? null,
+        opts.filter ?? 'all',
+        query,
+        likeOf(query),
+        opts.after?.at ?? null,
+        opts.after?.id ?? '',
+        limit + 1,
+      )
       .all<{
         id: string;
         name: string;
@@ -985,7 +1061,8 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         apps: string | null;
         purge_after: number | null;
       }>();
-    return results.map((r) => ({
+    const { page, next } = pageOf(results, limit);
+    const orgs = page.map((r): AdminOrg => ({
       id: r.id,
       name: r.name,
       status: r.status,
@@ -1008,6 +1085,37 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       }),
       purgeAfter: r.purge_after,
     }));
+    return { orgs, next };
+  }
+
+  /** Customers per filter, for the pills, and how many match the search. */
+  async function countOrgs(c: AppContext, query: string, filter: OrgFilter) {
+    const like = likeOf(query);
+    const row = await c.env.DB.prepare(
+      `SELECT COUNT(*) AS all_count,
+              COALESCE(SUM(o.status = 'active'), 0) AS active,
+              COALESCE(SUM(o.status = 'suspended'), 0) AS suspended,
+              COALESCE(SUM(NOT EXISTS (SELECT 1 FROM org_services s WHERE s.org_id = o.id)), 0) AS unused,
+              COALESCE(SUM(${ORG_FILTER_SQL}), 0) AS matched
+       FROM organizations o WHERE ${CUSTOMER_SQL}`,
+    )
+      .bind(filter, query, like)
+      .first<{
+        all_count: number;
+        active: number;
+        suspended: number;
+        unused: number;
+        matched: number;
+      }>();
+    return {
+      counts: {
+        all: row?.all_count ?? 0,
+        active: row?.active ?? 0,
+        suspended: row?.suspended ?? 0,
+        unused: row?.unused ?? 0,
+      },
+      matched: row?.matched ?? 0,
+    };
   }
 
   const orgsHtml = async (
@@ -1015,36 +1123,26 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     view: AdminView,
     form?: { email: string; name: string },
   ) => {
-    const query = (c.req.query('q') ?? '').trim();
+    const query = (c.req.query('q') ?? '').trim().slice(0, 100);
     const filterRaw = c.req.query('filter') ?? 'all';
     const filter =
       filterRaw === 'active' || filterRaw === 'suspended' || filterRaw === 'unused'
         ? filterRaw
         : 'all';
-    const [allOrgs, teamList, teamServices, setup] = await Promise.all([
-      listOrgs(c),
+    const after = parseCursor(c.req.query('after'));
+    const [{ orgs, next }, { counts, matched }, teamList, teamServices, setup] = await Promise.all([
+      listOrgs(c, { query, filter, after }),
+      countOrgs(c, query, filter),
       teams(c.env.DB),
       resolveTeamServices(c.env),
       listSetupInvitations(c.env.DB, deps.now()),
     ]);
-    const customerOrgs = allOrgs.filter((o) => o.team === null);
-    const counts = {
-      all: customerOrgs.length,
-      active: customerOrgs.filter((o) => o.status === 'active').length,
-      suspended: customerOrgs.filter((o) => o.status === 'suspended').length,
-      unused: customerOrgs.filter((o) => o.apps.length === 0).length,
-    };
-    const needle = query.toLowerCase();
-    const filteredOrgs = customerOrgs.filter((o) => {
-      if (filter === 'active' && o.status !== 'active') return false;
-      if (filter === 'suspended' && o.status !== 'suspended') return false;
-      if (filter === 'unused' && o.apps.length > 0) return false;
-      if (!needle) return true;
-      return o.name.toLowerCase().includes(needle) || o.id.toLowerCase().includes(needle);
-    });
     return adminOrgsPage({
-      orgs: filteredOrgs,
+      orgs,
       counts,
+      matched,
+      next,
+      paged: after !== null,
       query,
       filter,
       teams: teamList,
@@ -1289,7 +1387,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const who = await staff(c);
     if (who instanceof Response) return who;
     const orgId = c.req.param('id');
-    const org = (await listOrgs(c, orgId))[0];
+    const org = (await listOrgs(c, { onlyId: orgId })).orgs[0];
     if (!org) return c.html(notFoundPage(), 404);
     const now = deps.now();
     const db = c.env.DB;

@@ -65,12 +65,56 @@ export async function clearCaptchaSecret(env: Env): Promise<boolean> {
   return result.meta.changes > 0;
 }
 
-/** The site key to show on this form, or null when the form doesn't ask. */
-export async function captchaFor(env: Env, form: CaptchaForm): Promise<string | null> {
+/** Forms that ask only after attempts from the network, when `captcha.after_attempts` is set. */
+const ADAPTIVE: readonly CaptchaForm[] = ['password_signin', 'email_code'];
+const RISKY_EVENTS = ['login.failed', 'login.code_failed', 'login.code_refused', 'login.code_sent'];
+const WINDOW_SECONDS = 60 * 60;
+
+/** Who is asking: the network prefix and the time, for the adaptive captcha. */
+export interface Requester {
+  ip: string | null;
+  now: number;
+}
+
+/**
+ * Whether the network `ip` (a prefix) made enough failed sign-ins or code requests in the last
+ * hour to be asked (DESIGN §4.54). Without a network to go by, it is asked.
+ */
+async function networkIsBusy(env: Env, from: Requester, threshold: number): Promise<boolean> {
+  const { ip, now } = from;
+  if (!ip) return true;
+  const row = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM audit_events
+     WHERE ip_prefix = ? AND at > ? AND event IN (${RISKY_EVENTS.map(() => '?').join(', ')})`,
+  )
+    .bind(ip, now - WINDOW_SECONDS, ...RISKY_EVENTS)
+    .first<{ n: number }>();
+  return (row?.n ?? 0) >= threshold;
+}
+
+/**
+ * The site key to show on this form, or null when the form doesn't ask. With `from` (the request's
+ * network prefix and time) the password and code forms may skip the captcha for a quiet network.
+ */
+export async function captchaFor(
+  env: Env,
+  form: CaptchaForm,
+  from?: Requester,
+): Promise<string | null> {
   if (setting(FORM_SETTING[form]) !== 1) return null;
   const siteKey = settingText('captcha.site_key', env);
   if (!siteKey) return null;
-  return (await captchaSecretSet(env)) ? siteKey : null;
+  if (!(await captchaSecretSet(env))) return null;
+  const threshold = setting('captcha.after_attempts');
+  if (
+    threshold > 0 &&
+    from !== undefined &&
+    ADAPTIVE.includes(form) &&
+    !(await networkIsBusy(env, from, threshold))
+  ) {
+    return null;
+  }
+  return siteKey;
 }
 
 export type CaptchaResult = 'ok' | 'missing' | 'failed' | 'unavailable';
@@ -84,9 +128,10 @@ export async function verifyCaptcha(
   fetchFn: typeof fetch,
   form: CaptchaForm,
   formData: FormData,
-  ip: string | null,
+  from: Requester,
 ): Promise<CaptchaResult> {
-  if (!(await captchaFor(env, form))) return 'ok';
+  if (!(await captchaFor(env, form, from))) return 'ok';
+  const ip = from.ip;
   const secret = await storedSecret(env);
   if (!secret) return 'ok';
   const token = formData.get('cf-turnstile-response');

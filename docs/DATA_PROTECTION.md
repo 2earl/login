@@ -97,6 +97,7 @@ IP addresses are stored only truncated (/24 IPv4, /48 IPv6).
 | Invitations (allowlist) | Until the invitation is withdrawn or the invited user deletes their account |
 | Deletion notices (`deletion_notices`: a deleted account's internal ID, per service) | Until that service confirms it deleted the user's data; then nothing about the account is kept |
 | Account events (`account_events`: an event's type and the IDs it names — account, organization, role, service — per subscribed service) | Until the service takes it; given-up events after two weeks stay until staff send them again or the service is removed |
+| Mail delivery counts (`mail_stats`: per day, how many emails the provider took and refused, and the last refusal's error code; no addresses or subjects) | 90 days |
 | After account deletion | Deleted immediately from D1 and KV. D1 point-in-time recovery may hold copies for up to 30 days **[verify the Time Travel window]**; not restored except for disaster recovery |
 
 ## 5. Recipients and processors

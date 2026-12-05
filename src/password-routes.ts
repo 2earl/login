@@ -66,7 +66,9 @@ export function registerPasswordRoutes(app: Hono<AppEnv>, deps: Deps): void {
   const html = (c: AppContext, body: string, captcha: string | null, status = 200) =>
     captcha ? captchaHtml(body, status) : c.html(body, status as 200);
   const captchaOk = async (c: AppContext, form: CaptchaForm, data: FormData) =>
-    captchaPassed(await verifyCaptcha(c.env, deps.fetch, form, data, clientIp(c)));
+    captchaPassed(await verifyCaptcha(c.env, deps.fetch, form, data, from(c)));
+  /** The network and time, for the adaptive captcha (DESIGN §4.54). */
+  const from = (c: AppContext) => ({ ip: clientIp(c), now: deps.now() });
   const minLength = () => setting('password.min_length');
 
   // ---- Sign in -------------------------------------------------------------------------------
@@ -79,7 +81,7 @@ export function registerPasswordRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const reauth = c.req.query('reauth') === '1';
     const session = c.get('session');
     if (session && !reauth) return c.redirect(safeReturnTo(returnTo), 303);
-    const captcha = await captchaFor(c.env, 'password_signin');
+    const captcha = await captchaFor(c.env, 'password_signin', from(c));
     return html(
       c,
       passwordSignInPage({
@@ -110,9 +112,11 @@ export function registerPasswordRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (session && !reauth) return c.redirect(safeReturnTo(returnTo), 303);
     const typed = text(form, 'email', 254);
     const password = text(form, 'password', 512);
-    const captcha = await captchaFor(c.env, 'password_signin');
-    const again = async (error: string, status: 400 | 403 | 429) =>
-      html(
+    // Asked again after this attempt: a failure just logged may be the one that makes the network
+    // busy enough to be asked (DESIGN §4.54).
+    const again = async (error: string, status: 400 | 403 | 429) => {
+      const captcha = await captchaFor(c.env, 'password_signin', from(c));
+      return html(
         c,
         passwordSignInPage({
           returnTo,
@@ -125,6 +129,7 @@ export function registerPasswordRoutes(app: Hono<AppEnv>, deps: Deps): void {
         captcha,
         status,
       );
+    };
     const email = normaliseEmail(typed);
     // A temporary user may be exempt from the captcha (automated reviews, DESIGN §4.47).
     const temporary = email ? await temporaryForEmail(c.env.DB, email) : null;

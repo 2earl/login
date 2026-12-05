@@ -9,6 +9,7 @@
  * Replies reach a person. Sending never throws; a failure is logged by its code only.
  */
 
+import { recordMail } from './mail-health';
 import { DEFAULT_LOCALE, currentLocale, isLocale, translate, type Locale } from './i18n';
 import { instance, rebrand } from './instance';
 
@@ -239,6 +240,15 @@ export function mailHtml(mail: Mail, locale: Locale = DEFAULT_LOCALE): string {
  * Sends `mail` in `locale`: by default the language of the request it is sent from (the person
  * at the browser); notices to an account use the account's language (`notify`).
  */
+/** Counts the send for mail delivery health (DESIGN §4.55); never fails the send. */
+async function countMail(env: Env, ok: boolean, error: string | null = null): Promise<void> {
+  try {
+    await recordMail(env.DB, Math.floor(Date.now() / 1000), ok, error);
+  } catch {
+    // Health counts are best-effort.
+  }
+}
+
 export async function sendMail(
   env: Env,
   to: string,
@@ -265,10 +275,13 @@ export async function sendMail(
       text: brand(mailText(localized, locale)),
       html: brand(mailHtml(localized, locale)),
     });
+    await countMail(env, true);
     return true;
   } catch (error) {
     const code = (error as { code?: unknown }).code;
-    console.error('email failed', typeof code === 'string' ? code : 'unknown');
+    const name = typeof code === 'string' ? code : 'unknown';
+    console.error('email failed', name);
+    await countMail(env, false, name);
     return false;
   }
 }

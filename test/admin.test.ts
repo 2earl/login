@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { authorizationServer, setOAuthClock } from '../src/oauth';
 import { totpCode, totpStep } from '../src/totp';
 import { loadConfig } from '../src/config';
+import { mailHealth, recordMail } from '../src/mail-health';
 import {
   FakeGoogle,
   NOW,
@@ -460,5 +461,81 @@ describe('organizations in /admin (DESIGN §4.14)', () => {
   it('answers 404 to anyone but the owner', async () => {
     const other = await inviteAndSignInOther();
     expect((await call(app, '/admin/orgs', { cookies: as(other.session) })).status).toBe(404);
+  });
+});
+
+describe('long lists in /admin (DESIGN §4.52)', () => {
+  it('page accounts 100 at a time, with the total and a search across all of them', async () => {
+    await giveOwnerAFactor();
+    await env.DB.batch(
+      Array.from({ length: 105 }, (_, i) =>
+        env.DB.prepare(
+          "INSERT INTO users (id, status, primary_email, created_at, updated_at) VALUES (?, 'active', ?, ?, ?)",
+        ).bind(`bulk-${String(i).padStart(3, '0')}`, `bulk${String(i)}@example.com`, i, i),
+      ),
+    );
+    const first = await (await call(app, '/admin/users', { cookies: as(owner) })).text();
+    expect(first).toContain('106 accounts');
+    expect(first).not.toContain('First page');
+    const next = /href="(\/admin\/users\?after=[^"]+)">Next page/.exec(first)?.[1] ?? '';
+    expect(next).not.toBe('');
+    const second = await (
+      await call(app, next.replaceAll('&amp;', '&'), { cookies: as(owner) })
+    ).text();
+    expect(second).toContain('First page');
+    expect(second).not.toContain('Next page');
+    expect((second.match(/class="admin-row/g) ?? []).length).toBe(6);
+
+    const found = await (
+      await call(app, '/admin/users?q=bulk104%40', { cookies: as(owner) })
+    ).text();
+    expect(found).toContain('1 account matching');
+    expect(found).toContain('bulk104@example.com');
+  });
+
+  it('page organizations, filtered and searched in the database', async () => {
+    await giveOwnerAFactor();
+    await env.DB.batch(
+      Array.from({ length: 103 }, (_, i) =>
+        env.DB.prepare(
+          `INSERT INTO organizations (id, name, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        ).bind(
+          `org-${String(i).padStart(3, '0')}`,
+          `Bulk ${String(i)}`,
+          i < 3 ? 'suspended' : 'active',
+          i,
+          i,
+        ),
+      ),
+    );
+    const first = await (await call(app, '/admin/orgs', { cookies: as(owner) })).text();
+    expect(first).toContain('Customers <span class="count">103</span>');
+    expect(first).toContain('Next page');
+    const suspended = await (
+      await call(app, '/admin/orgs?filter=suspended', { cookies: as(owner) })
+    ).text();
+    expect(suspended).toContain('Customers <span class="count">3</span>');
+    expect(suspended).not.toContain('Next page');
+    const found = await (await call(app, '/admin/orgs?q=Bulk%2042', { cookies: as(owner) })).text();
+    expect(found).toContain('Customers <span class="count">1</span>');
+  });
+});
+
+describe('mail delivery health (DESIGN §4.55)', () => {
+  it('counts sends and failures, and asks for attention after a failure', async () => {
+    await giveOwnerAFactor();
+    await env.DB.exec('DELETE FROM mail_stats');
+    await recordMail(env.DB, now, true);
+    await recordMail(env.DB, now, true);
+    let page = await (await call(app, '/admin', { cookies: as(owner) })).text();
+    expect(page).toContain('2 sent this week');
+    expect(page).not.toContain('could not be sent');
+    await recordMail(env.DB, now, false, 'E_SENDER_NOT_VERIFIED');
+    page = await (await call(app, '/admin', { cookies: as(owner) })).text();
+    expect(page).toContain('1 email could not be sent since yesterday');
+    expect(page).toContain('E_SENDER_NOT_VERIFIED');
+    const health = await mailHealth(env.DB, now + 3 * 86400);
+    expect(health).toMatchObject({ sent: 2, failed: 1, recentFailures: 0 });
   });
 });
