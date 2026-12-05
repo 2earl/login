@@ -53,14 +53,17 @@ describe('account, admin and organization pages in Turkish', () => {
     const ownerId =
       (await env.DB.prepare('SELECT id FROM users LIMIT 1').first<{ id: string }>())?.id ?? '';
     const missing = collectMissing();
-    // A test account for app reviewers (DESIGN §4.42): the answer shows its password once.
-    const madeTest = await post('/admin/invitations', {
-      action: 'test_create',
+    // A temporary user (DESIGN §4.47): the answer shows its address and password once.
+    const madeTemporary = await post('/admin/temporary', {
+      action: 'create',
       label: 'OpenAI review',
+      purpose: 'review',
+      days: '14',
+      mfa_exempt: '1',
     });
-    expect(madeTest.status).toBe(200);
+    expect(madeTemporary.status).toBe(200);
+    expect(await madeTemporary.text()).toMatch(/openai-review-[a-z]+-\d{2}@2earl\.com/);
     for (const path of [
-      '/login/test?reauth=1',
       '/account',
       '/account/security',
       '/account/sessions',
@@ -82,6 +85,7 @@ describe('account, admin and organization pages in Turkish', () => {
       '/admin/services',
       '/admin/settings',
       '/admin/deletions',
+      '/admin/temporary',
       '/admin/log',
       '/admin/team',
       `/orgs/${orgId}`,
@@ -95,7 +99,9 @@ describe('account, admin and organization pages in Turkish', () => {
     }
     // Names and addresses from the test data are the person's own words, not ours.
     const ours = [...missing].filter(
-      (m) => !['Acme Bank', 'Acme Bank · 2earl', 'Owner Example', 'OpenAI review'].includes(m),
+      (m) =>
+        !['Acme Bank', 'Acme Bank · 2earl', 'Owner Example', 'OpenAI review'].includes(m) &&
+        !/@2earl\.com$/.test(m),
     );
     expect(ours).toEqual([]);
   });

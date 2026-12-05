@@ -32,6 +32,8 @@ export function registerMethodRoutes(app: Hono<AppEnv>, deps: Deps): void {
   const ready = (c: AppContext, returnTo: string): Session | Response => {
     const session = c.get('session');
     if (!session) return c.redirect(`/login?return_to=${encodeURIComponent(returnTo)}`, 303);
+    // A temporary user has its password and nothing else (DESIGN §4.47).
+    if (session.temporary) return c.html(messagePage(MESSAGES.temporaryAccount), 403);
     const redirect = changeCheck(session, deps.now(), returnTo);
     return redirect ? c.redirect(redirect, 303) : session;
   };

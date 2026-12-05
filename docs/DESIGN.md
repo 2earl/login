@@ -1827,7 +1827,7 @@ A client that asks for none of the resource's permissions (no `scope`, or only a
 service's) is offered all the permissions it may have (less those of §4.32's first-party
 rules), and the person chooses on the consent page as always.
 
-### 4.42 Test accounts for app reviewers (phase 16)
+### 4.42 Test accounts for app reviewers (phase 16; replaced by §4.47)
 
 Asked for on 2026-12-05 by the owner. Directories review an app by signing in to a demo account:
 Anthropic's connector directory (policy 3D), Google's Connected Apps and OpenAI's plugin directory.
@@ -2010,6 +2010,39 @@ saved rules before keep them, without passwords, until they add it).
   challenges.cloudflare.com only). Not on: Google, passkeys, consent, confirming it's you, any API.
 - **Edge.** `/login/password`, `/login/password/forgot` and `/signup` join the zone's sign-in
   rate-limit rule (infra/firewall.tf); the Worker limits per address as for the other routes.
+
+### 4.47 Temporary users (2026-12-05)
+
+Asked for by the owner on 2026-12-05: staff create temporary users with a random but meaningful
+address at 2earl.com, with no mailbox, and a good password; this replaces the test accounts of
+§4.42 (the "ChatGPT" accounts) and their `/login/test` page. `src/temporary-users.ts`,
+migration 0049, `/admin/temporary` (staff who manage users).
+
+- **What staff make.** A label ("OpenAI review"), a purpose (review, demo, pilot, support,
+  other), how many days it lasts (`temp_users.default_days` 30, at most `temp_users.max_days`
+  90), optionally an organization it joins as a member, and two switches: password alone, no
+  second factor (on by default, for directory reviewers) and no captcha (off). The answer shows
+  the address and the password once.
+- **The address** is the label's slug, a word and two digits at `temp_users.email_domain`
+  (default 2earl.com): `openai-review-otter-42@2earl.com`, or `calm-otter-42@…` without a label.
+  Never one in use anywhere or a role address (`legal`, `noreply`, `support`…). It has no
+  mailbox: `sendMail` sends nothing to a temporary address, whoever asks, and answers as if it
+  had, so nothing reveals it.
+- **The password** is generated (24 characters, about 140 bits) and kept like every password
+  (§4.46). It signs in on the ordinary `/login/password`. Staff can make a new one (every
+  session ends) but never see an old one.
+- **What it can't do.** Add Google, an address or a password reset (it has no verified address),
+  become staff (staff are found by verified address), join an organization by invitation, or,
+  when exempt, add a second factor. Apps see `email_verified: false`.
+- **Expiry.** Its sessions end and sign-in is refused at `expires_at`; the daily cron deletes it
+  through §4.45 (reason `temporary_expired`), so every service deletes its data. Staff can extend
+  it or delete it earlier.
+- **The old test accounts** became temporary users in 0049: address `<username>@2earl.com`,
+  their password kept (its PBKDF2 hash verifies as `pbkdf2-test` and is replaced by scrypt at the
+  next sign-in), 30 days left, no second factor, no captcha. `/login/test` answers 410 with the
+  way to sign in now.
+- **The second-factor exemption** is per account (`temporary_users.mfa_exempt`), no longer for
+  any password session.
 
 ## 5. Protocol surface
 

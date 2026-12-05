@@ -248,6 +248,7 @@ function adminLinks(path: string, role: StaffRole): string {
     services: staffCan.manageStaff,
     settings: staffCan.manageStaff,
     deletions: staffCan.view,
+    temporary: staffCan.view,
     guide: staffCan.view,
     log: staffCan.view,
   };
@@ -290,15 +291,11 @@ export function signInPage(
       passkey?: boolean;
       /** The account has a password (DESIGN §4.46). */
       password?: boolean;
-      /** A test account (DESIGN §4.42): its own password page. */
-      test?: boolean;
     } | null;
     error?: string;
     email?: string;
     /** The sign-in methods that are on (DESIGN §4.36); all when not given. */
     methods?: ReadonlySet<string>;
-    /** Test accounts for app reviewers exist (DESIGN §4.42): link to their sign-in. */
-    testAccounts?: boolean;
     /** The site key when sending a code asks for a captcha (DESIGN §4.46). */
     captcha?: string | null;
   } = {},
@@ -330,9 +327,6 @@ export function signInPage(
     : '';
   // A passkey signs in with one step (DESIGN §4.10). Without JavaScript the button stays hidden.
   const passkey = (!reauth || reauth.passkey === true) && on('passkey');
-  const testLink = (reauth ? reauth.test === true : params.testAccounts === true)
-    ? `<p class="note"><a href="${escapeHtml(withReturn('/login/test', returnTo, reauth ? 'reauth=1' : ''))}">${reauth ? 'Sign in with your test account’s password' : 'App reviewers: sign in with a test account'}</a></p>`
-    : '';
   // Email and password (DESIGN §4.46): its own page, so a code stays one step away.
   const passwordOn = on('password') && params.methods !== undefined;
   const passwordLink =
@@ -343,7 +337,7 @@ export function signInPage(
     passwordOn && !reauth && params.mode === 'open'
       ? `<p class="note">No account yet? <a href="${escapeHtml(withReturn('/signup', returnTo))}">Create one with a password</a></p>`
       : '';
-  const none = !google && !showEmail && !passkey && !testLink && !passwordLink;
+  const none = !google && !showEmail && !passkey && !passwordLink;
   const passkeyButton = passkey
     ? `<button class="button secondary wide passkey-button" type="button" hidden data-passkey="sign-in" data-status="passkey-status" data-return-to="${escapeHtml(returnTo ?? '')}"${reauth ? ' data-reauth="1"' : ''}>Sign in with a passkey</button>` +
       '<p class="passkey-status" id="passkey-status" role="status" aria-live="polite"></p>'
@@ -371,7 +365,6 @@ export function signInPage(
       passwordLink +
       passkeyButton +
       signupLink +
-      testLink +
       (reauth
         ? ''
         : invite
@@ -388,45 +381,6 @@ export function signInPage(
         : `<div class="auth-foot"><a href="${escapeHtml(withReturn('/login/sso', returnTo))}">Sign in with your organization (SSO)</a></div>`) +
       '</div>',
     { passkeyScript: passkey, captchaScript: Boolean(params.captcha) && !reauth && showEmail },
-  );
-}
-
-/**
- * Sign-in for test accounts that app-directory reviewers use (DESIGN §4.42): a username and a
- * password that 2earl staff made. Nobody else has a password at 2earl.
- */
-export function testSignInPage(params: {
-  returnTo: string | null;
-  reauth?: boolean;
-  username?: string;
-  error?: string;
-}): string {
-  const describedBy = params.error ? ' aria-invalid="true" aria-describedby="test-error"' : '';
-  return page(
-    'Sign in with a test account',
-    '<div class="auth-card">' +
-      '<div class="auth-head">' +
-      `<div class="auth-icon">${icon('shield', 'icon')}</div>` +
-      '<h1>Sign in with a test account</h1>' +
-      '<p class="lede">For app reviewers who were given a test account by 2earl.</p>' +
-      '</div>' +
-      '<div class="auth-body">' +
-      (params.error
-        ? `<p class="warning auth-alert" role="alert" id="test-error">${escapeHtml(params.error)}</p>`
-        : '') +
-      '<form method="post" action="/login/test" class="email-form">' +
-      returnField(params.returnTo) +
-      (params.reauth ? '<input type="hidden" name="reauth" value="1">' : '') +
-      '<label class="field"><span>Username</span>' +
-      `<input name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="80" value="${escapeHtml(params.username ?? '')}"${describedBy}></label>` +
-      '<label class="field"><span>Password</span>' +
-      `<input name="password" type="password" autocomplete="current-password" required maxlength="200"${describedBy}></label>` +
-      '<button class="button primary wide" type="submit">Sign in</button>' +
-      '</form>' +
-      '<p class="note">Everyone else signs in with Google, a code by email or a passkey. 2earl never asks you to make a password.</p>' +
-      '</div>' +
-      `<div class="auth-foot"><a href="${escapeHtml(withReturn('/login', params.returnTo, params.reauth ? 'reauth=1' : ''))}">Other ways to sign in</a></div>` +
-      '</div>',
   );
 }
 
@@ -1713,6 +1667,16 @@ export const MESSAGES = {
     title: 'This address already has an account',
     body: 'An account that signs in with Google uses this address. Continue with Google, then add email sign-in on your account page if you like.',
     action: { href: '/login/google', label: 'Continue with Google' },
+  },
+  temporaryAccount: {
+    title: 'Not for a temporary account',
+    body: 'This account was made for a while by staff. It signs in with its address and password only, and is deleted when it expires.',
+    action: { href: '/account', label: 'Back to your account' },
+  },
+  testAccountsMoved: {
+    title: 'Test accounts sign in with a password now',
+    body: 'Test accounts became temporary users: sign in with the email address and password you were given.',
+    action: { href: '/login/password', label: 'Sign in with a password' },
   },
   alreadyHasAccount: {
     title: 'You already have an account',

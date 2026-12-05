@@ -2230,10 +2230,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
       graceDays: setting('deletion.org_grace_days') / 86_400,
     });
     if (scheduled.ok) {
-      await record(c, ctx.session, 'org.deleted', {
-        org: ctx.orgId,
-        purge_after: scheduled.purgeAfter,
-      });
+      await record(c, ctx.session, 'org.deleted', { org: ctx.orgId });
     }
     return c.redirect('/account/orgs?saved=org_deleted', 303);
   });

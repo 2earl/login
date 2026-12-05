@@ -29,6 +29,7 @@ import {
   adminNeedsFactorPage,
   adminOrgPage,
   adminDeletionsPage,
+  adminTemporaryPage,
   adminOrgsPage,
   adminOverviewPage,
   adminServicesPage,
@@ -76,7 +77,16 @@ import {
 } from './service-registry';
 import { createResourceServer, deleteResourceServer, listResourceServers } from './introspection';
 import { isStepUpFresh, listFactors, mfaRequired, remainingRecoveryCodes } from './mfa';
-import { createTestAccount, listTestAccounts, resetTestPassword } from './test-accounts';
+import {
+  PURPOSES,
+  createTemporaryUser,
+  extendTemporaryUser,
+  isTemporary,
+  listTemporaryUsers,
+  resetTemporaryPassword,
+  temporaryDomain,
+  type TemporaryPurpose,
+} from './temporary-users';
 import { randomToken } from './crypto';
 import { setSignupMode, signupMode } from './settings';
 import { adminGuidePage } from './guide';
@@ -144,7 +154,6 @@ const LOG_LIMIT = 200;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const NOTICES: Record<string, string> = {
-  test_deleted: 'Test account deleted, with its data in every 2earl service.',
   method_on: 'Sign-in method turned on.',
   method_off: 'Sign-in method turned off. Its button is gone from the sign-in page.',
   suspended: 'User suspended, signed out and disconnected from their apps.',
@@ -693,23 +702,10 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     }));
   }
 
-  const invitationsHtml = async (
-    c: AppContext,
-    view: AdminView,
-    newPassword: { username: string; password: string } | null = null,
-  ) =>
+  const invitationsHtml = async (c: AppContext, view: AdminView) =>
     adminInvitationsPage({
       invitations: await listInvitations(c),
       locked: (await signupMode(c.env)) === 'invite',
-      testAccounts: (await listTestAccounts(c.env.DB)).map((a) => ({
-        userId: a.userId,
-        username: a.username,
-        label: a.label,
-        createdAt: a.createdAt,
-        lastLoginAt: a.lastLoginAt,
-        locked: a.lockedUntil !== null && a.lockedUntil > deps.now(),
-      })),
-      newPassword,
       ...view,
     });
 
@@ -855,73 +851,6 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         return c.redirect('/admin/invitations?done=already_invited', 303);
       await record(c, session, 'admin.invitation_added', {});
       return c.redirect('/admin/invitations?done=invited', 303);
-    }
-
-    // Test accounts for app reviewers (DESIGN §4.42). The password is shown once, on this answer.
-    if (action === 'test_create') {
-      const label = typeof form.get('label') === 'string' ? (form.get('label') as string) : '';
-      const made = await createTestAccount(
-        c.env.DB,
-        c.env.SESSION_PEPPER,
-        deps.now(),
-        label,
-        session.user.id,
-      );
-      if (!made.ok) {
-        const error =
-          made.reason === 'username_taken'
-            ? 'A test account with that name already exists. Choose another name.'
-            : 'Name it with at least three letters or digits, e.g. “OpenAI review”.';
-        return c.html(await invitationsHtml(c, { role, error }), 400);
-      }
-      await record(c, session, 'admin.test_account_created', { target: made.userId });
-      return c.html(
-        await invitationsHtml(
-          c,
-          { role, notice: 'Test account made.' },
-          { username: made.username, password: made.password },
-        ),
-      );
-    }
-    if (action === 'test_reset' || action === 'test_delete') {
-      const userId = typeof form.get('user') === 'string' ? (form.get('user') as string) : '';
-      const account = (await listTestAccounts(c.env.DB)).find((a) => a.userId === userId);
-      if (!account) return c.redirect('/admin/invitations', 303);
-      if (action === 'test_reset') {
-        const password = await resetTestPassword(
-          c.env.DB,
-          c.env.SESSION_PEPPER,
-          deps.now(),
-          userId,
-        );
-        if (!password) return c.redirect('/admin/invitations', 303);
-        await record(c, session, 'admin.test_account_password_reset', { target: userId });
-        return c.html(
-          await invitationsHtml(
-            c,
-            { role, notice: 'New password made. The old one no longer works.' },
-            { username: account.username, password },
-          ),
-        );
-      }
-      // Deleted like any account: every 2earl service deletes its data (DESIGN §4.8).
-      if (
-        !(await removeAccount(c, deps.now(), userId, {
-          reason: 'staff',
-          actor: session.user.id,
-          notify: false,
-        }))
-      ) {
-        return c.html(
-          await invitationsHtml(c, {
-            role,
-            error: 'The test account couldn’t be deleted. Try again.',
-          }),
-          500,
-        );
-      }
-      await record(c, session, 'admin.test_account_deleted', { target: userId });
-      return c.redirect('/admin/invitations?done=test_deleted', 303);
     }
 
     if (action === 'remove') {
@@ -1288,10 +1217,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           graceDays: setting('deletion.org_grace_days') / 86_400,
         });
         if (!scheduled.ok) return fail('That organization is already being deleted.', 409);
-        await record(c, session, 'admin.org_deleted', {
-          org: orgId,
-          purge_after: scheduled.purgeAfter,
-        });
+        await record(c, session, 'admin.org_deleted', { org: orgId });
         return c.redirect(
           `/admin/orgs?done=${scheduled.immediate ? 'org_deleted' : 'org_scheduled'}`,
           303,
@@ -2110,6 +2036,127 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
 
     return c.html(await servicesHtml(c, { role, error: 'Unknown action.' }), 400);
   });
+  // ---- Temporary users (/admin/temporary, DESIGN §4.47) ----------------------------------------
+
+  const temporaryHtml = async (
+    c: AppContext,
+    view: AdminView,
+    made: { email: string; password: string; expiresAt: number } | null = null,
+  ) => {
+    const { results: orgs } = await c.env.DB.prepare(
+      "SELECT id, name FROM organizations WHERE status = 'active' ORDER BY name COLLATE NOCASE LIMIT 500",
+    ).all<{ id: string; name: string }>();
+    return adminTemporaryPage({
+      users: await listTemporaryUsers(c.env.DB),
+      orgs,
+      domain: temporaryDomain(c.env),
+      defaultDays: setting('temp_users.default_days') / 86_400,
+      maxDays: setting('temp_users.max_days') / 86_400,
+      now: deps.now(),
+      made,
+      ...view,
+    });
+  };
+
+  app.get('/admin/temporary', async (c) => {
+    const who = await staff(c);
+    if (who instanceof Response) return who;
+    return c.html(await temporaryHtml(c, flash(c, who.role)));
+  });
+
+  app.post('/admin/temporary', async (c) => {
+    const who = await staffForChange(c, '/admin/temporary', staffCan.manageUsers);
+    if (who instanceof Response) return who;
+    const { session, role } = who;
+    const form = await c.req.raw.formData();
+    const field = (k: string) => {
+      const v = form.get(k);
+      return typeof v === 'string' ? v.trim() : '';
+    };
+    const now = deps.now();
+    const fail = async (error: string, status: 400 | 404 | 409 | 500 = 400) =>
+      c.html(await temporaryHtml(c, { role, error }), status);
+    const action = field('action');
+
+    if (action === 'create') {
+      const purpose = field('purpose') as TemporaryPurpose;
+      const made = await createTemporaryUser(c.env, now, {
+        label: field('label'),
+        purpose: PURPOSES.includes(purpose) ? purpose : 'other',
+        days: Number(field('days') || setting('temp_users.default_days') / 86_400),
+        mfaExempt: form.get('mfa_exempt') === '1',
+        captchaExempt: form.get('captcha_exempt') === '1',
+        orgId: field('org') || null,
+        createdBy: session.user.id,
+      });
+      if (!made.ok) {
+        return fail(
+          made.reason === 'invalid_days'
+            ? 'Choose how many days it lasts, within the longest allowed (Settings → Temporary users).'
+            : made.reason === 'unknown_org'
+              ? 'That organization isn’t active.'
+              : made.reason === 'no_address'
+                ? 'No free address could be made. Try another name.'
+                : 'Say who it’s for, in at least two characters.',
+        );
+      }
+      await record(c, session, 'admin.temp_user_created', { target: made.userId });
+      return c.html(
+        await temporaryHtml(
+          c,
+          { role, notice: 'Temporary user made.' },
+          { email: made.email, password: made.password, expiresAt: made.expiresAt },
+        ),
+      );
+    }
+
+    const userId = field('user');
+    if (!userId || !(await isTemporary(c.env.DB, userId))) {
+      return fail('That temporary user no longer exists.', 404);
+    }
+    if (action === 'reset') {
+      const password = await resetTemporaryPassword(c.env, now, userId);
+      if (!password) return fail('That temporary user no longer exists.', 404);
+      const user = (await listTemporaryUsers(c.env.DB)).find((u) => u.userId === userId);
+      await record(c, session, 'admin.temp_user_password_reset', { target: userId });
+      return c.html(
+        await temporaryHtml(
+          c,
+          { role, notice: 'New password made. The old one no longer works.' },
+          { email: user?.email ?? '', password, expiresAt: user?.expiresAt ?? now },
+        ),
+      );
+    }
+    if (action === 'extend') {
+      const expiresAt = await extendTemporaryUser(c.env.DB, now, userId, Number(field('days')));
+      if (expiresAt === null) {
+        return fail(
+          'Choose how many days from now, within the longest allowed (Settings → Temporary users).',
+        );
+      }
+      await record(c, session, 'admin.temp_user_extended', { target: userId });
+      return c.html(await temporaryHtml(c, { role, notice: 'Expiry moved.' }));
+    }
+    if (action === 'delete') {
+      // Deleted like any account: every service deletes its data (DESIGN §4.45).
+      if (
+        !(await removeAccount(c, now, userId, {
+          reason: 'staff',
+          actor: session.user.id,
+          notify: false,
+        }))
+      ) {
+        return fail(
+          'The deletion couldn’t finish. Access was taken away; it is tried again on its own (Deletions).',
+          500,
+        );
+      }
+      await record(c, session, 'admin.temp_user_deleted', {});
+      return c.html(await temporaryHtml(c, { role, notice: 'Temporary user deleted.' }));
+    }
+    return fail('Unknown action.');
+  });
+
   // ---- Deletions (/admin/deletions, DESIGN §4.45) ----------------------------------------------
 
   const deletionsHtml = async (

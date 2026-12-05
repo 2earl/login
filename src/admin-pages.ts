@@ -8,6 +8,7 @@ import type { RegisteredServiceRecord } from './service-registry';
 import { icon, type IconName } from './icons';
 import { serviceName, type Team } from './customers';
 import type { DeletionRow } from './deletion';
+import type { TemporaryPurpose, TemporaryUser } from './temporary-users';
 import {
   GROUPS,
   ITEMS,
@@ -34,6 +35,7 @@ export type AdminTab =
   | 'services'
   | 'settings'
   | 'deletions'
+  | 'temporary'
   | 'log'
   | 'team';
 
@@ -690,23 +692,10 @@ export interface AdminInvitation {
   isOwner: boolean;
 }
 
-/** A reviewer's test account (DESIGN §4.42). */
-export interface AdminTestAccount {
-  userId: string;
-  username: string;
-  label: string;
-  createdAt: number;
-  lastLoginAt: number | null;
-  locked: boolean;
-}
-
 export function adminInvitationsPage(
   params: AdminView & {
     invitations: AdminInvitation[];
     locked: boolean;
-    testAccounts: AdminTestAccount[];
-    /** A password just made: shown once. */
-    newPassword?: { username: string; password: string } | null;
   },
 ): string {
   const rows = params.invitations
@@ -754,57 +743,9 @@ export function adminInvitationsPage(
       '<p class="hint">A Google address is pinned to that Google account at its first sign-in. Withdrawing an invitation doesn’t sign anyone out; suspend the user for that.</p>' +
       (rows ? `<ul class="admin-list">${rows}</ul>` : '<p class="empty">No invitations.</p>') +
       '</section>' +
-      testAccountsSection(params.testAccounts, params.newPassword ?? null),
+      '<p class="hint">Accounts for an app directory’s reviewers, a demo or a pilot are on <a href="/admin/temporary">Temporary users</a>.</p>',
     params,
     { lead: 'Whether anyone can make a 2earl account, or only the people you invite.' },
-  );
-}
-
-/**
- * Test accounts for app reviewers (DESIGN §4.42): made here, signed in with a username and a
- * password at /login/test, never with a second factor.
- */
-function testAccountsSection(
-  accounts: AdminTestAccount[],
-  newPassword: { username: string; password: string } | null,
-): string {
-  const rows = accounts
-    .map(
-      (a) =>
-        '<li class="admin-row">' +
-        `<div class="app-main"><p class="app-name">${escapeHtml(a.label)}${a.locked ? chip('Locked', 'alert') : a.lastLoginAt ? chip('Used', 'good') : chip('Not used yet', 'wait')}</p>` +
-        facts([
-          `Username <code>${escapeHtml(a.username)}</code>`,
-          `Made ${formatDate(a.createdAt)}`,
-          a.lastLoginAt ? `Last sign-in ${formatDate(a.lastLoginAt)}` : null,
-        ]) +
-        '</div>' +
-        '<div class="row-actions">' +
-        actionForm('/admin/invitations', { action: 'test_reset', user: a.userId }, 'New password') +
-        actionForm(
-          '/admin/invitations',
-          { action: 'test_delete', user: a.userId },
-          'Delete',
-          'danger',
-        ) +
-        '</div></li>',
-    )
-    .join('');
-  return (
-    '<section class="section" aria-labelledby="test-heading">' +
-    `<h2 id="test-heading">Test accounts for app reviewers <span class="count">${String(accounts.length)}</span></h2>` +
-    '<p class="hint">For OpenAI, Anthropic and Google, whose reviewers sign in to a demo account. A test account signs in at <code>https://login.2earl.com/login/test</code> with a username and password, never with a second factor, and can’t be staff or join an organization. Delete it when the review is over: its data goes with it.</p>' +
-    (newPassword
-      ? '<div class="notice" role="status"><p>Copy the password now: it isn’t shown again.</p>' +
-        `<p>Username <code>${escapeHtml(newPassword.username)}</code><br>Password <code>${escapeHtml(newPassword.password)}</code></p></div>`
-      : '') +
-    '<form method="post" action="/admin/invitations" class="search-bar">' +
-    '<input type="hidden" name="action" value="test_create">' +
-    '<label class="field"><span class="visually-hidden">Who it’s for</span>' +
-    '<input name="label" type="text" required maxlength="80" autocomplete="off" placeholder="Who it’s for, e.g. OpenAI review"></label>' +
-    '<button class="button primary" type="submit">Make a test account</button></form>' +
-    (rows ? `<ul class="admin-list">${rows}</ul>` : '<p class="empty">No test accounts.</p>') +
-    '</section>'
   );
 }
 
@@ -1780,6 +1721,11 @@ const EVENT_LABEL: Record<AuditEvent, string> = {
   'admin.test_account_created': 'Test account made',
   'admin.test_account_password_reset': 'Test account password changed',
   'admin.test_account_deleted': 'Test account deleted',
+  'admin.temp_user_created': 'Temporary user made',
+  'admin.temp_user_password_reset': 'Temporary user’s password changed',
+  'admin.temp_user_extended': 'Temporary user extended',
+  'admin.temp_user_deleted': 'Temporary user deleted',
+  'user.temporary_expired': 'Temporary user expired',
   'admin.invitation_removed': 'Invitation removed',
   'admin.user_suspended': 'User suspended',
   'admin.user_reactivated': 'User reactivated',
@@ -2370,6 +2316,113 @@ export function adminDeletionsPage(
     params,
     {
       lead: 'Accounts, organizations, services and apps being deleted, and what is left to do.',
+    },
+  );
+}
+
+// ---- Temporary users (DESIGN §4.47) -------------------------------------------------------------
+
+const PURPOSE_LABEL: Record<TemporaryPurpose, string> = {
+  review: 'App review',
+  demo: 'Demo',
+  pilot: 'Pilot',
+  support: 'Support',
+  other: 'Other',
+};
+
+/** /admin/temporary: accounts made for a while, with a generated address and password. */
+export function adminTemporaryPage(
+  params: AdminView & {
+    users: TemporaryUser[];
+    orgs: { id: string; name: string }[];
+    domain: string;
+    defaultDays: number;
+    maxDays: number;
+    now: number;
+    /** Just made, or a new password: shown once. */
+    made?: { email: string; password: string; expiresAt: number } | null;
+  },
+): string {
+  const can = staffCan.manageUsers(params.role);
+  const soon = params.now + 7 * 86_400;
+  const rows = params.users
+    .map((u) => {
+      const chips =
+        (u.status === 'suspended' ? chip('Suspended', 'alert') : '') +
+        (u.expiresAt <= soon ? chip('Expires soon', 'wait') : '') +
+        (u.mfaExempt ? chip('No second factor', 'muted') : '') +
+        (u.captchaExempt ? chip('No captcha', 'muted') : '');
+      return (
+        '<li class="admin-row"><div class="app-main">' +
+        `<p class="app-name"><a href="/admin/users/${escapeHtml(u.userId)}">${escapeHtml(u.label)}</a>${chip(PURPOSE_LABEL[u.purpose], 'brand')}${chips}</p>` +
+        `<p class="app-sub"><code>${escapeHtml(u.email)}</code></p>` +
+        facts([
+          `Expires ${dateTime(u.expiresAt)} UTC`,
+          u.lastLoginAt ? `Last sign-in ${dateTime(u.lastLoginAt)} UTC` : 'Never signed in',
+          u.orgs.length ? `In ${u.orgs.map(escapeHtml).join(', ')}` : null,
+          `Made ${formatDate(u.createdAt)}`,
+        ]) +
+        '</div>' +
+        (can
+          ? '<div class="row-actions">' +
+            actionForm('/admin/temporary', { action: 'reset', user: u.userId }, 'New password') +
+            '<form method="post" action="/admin/temporary" class="inline-form">' +
+            '<input type="hidden" name="action" value="extend">' +
+            `<input type="hidden" name="user" value="${escapeHtml(u.userId)}">` +
+            `<label class="field compact"><span class="visually-hidden">Days from now</span><input name="days" type="number" min="1" max="${String(params.maxDays)}" value="${String(params.defaultDays)}" required></label>` +
+            '<button class="button secondary small" type="submit">Extend</button></form>' +
+            actionForm(
+              '/admin/temporary',
+              { action: 'delete', user: u.userId },
+              'Delete',
+              'danger',
+            ) +
+            '</div>'
+          : '') +
+        '</li>'
+      );
+    })
+    .join('');
+  const made = params.made
+    ? '<div class="secret-once" role="status"><p class="section-text">Copy these now: the password isn’t shown again. Nothing is emailed: the address has no mailbox.</p>' +
+      `<p>Address <code class="secret">${escapeHtml(params.made.email)}</code></p>` +
+      `<p>Password <code class="secret">${escapeHtml(params.made.password)}</code></p>` +
+      `<p class="hint">Sign in at <code>/login/password</code>. Expires ${dateTime(params.made.expiresAt)} UTC.</p></div>`
+    : '';
+  const orgOptions =
+    '<option value="">No organization</option>' +
+    params.orgs
+      .map((o) => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`)
+      .join('');
+  const form = can
+    ? '<section class="section" aria-labelledby="temp-new"><h2 id="temp-new">New temporary user</h2>' +
+      '<form method="post" action="/admin/temporary" class="stack-form">' +
+      '<input type="hidden" name="action" value="create">' +
+      '<label class="field"><span>Who it’s for</span><input name="label" type="text" required maxlength="80" autocomplete="off" placeholder="e.g. OpenAI review"></label>' +
+      '<label class="field"><span>Purpose</span><select name="purpose">' +
+      (Object.keys(PURPOSE_LABEL) as TemporaryPurpose[])
+        .map((p) => `<option value="${p}">${escapeHtml(PURPOSE_LABEL[p])}</option>`)
+        .join('') +
+      '</select></label>' +
+      `<label class="field"><span>Days until it is deleted</span><input name="days" type="number" min="1" max="${String(params.maxDays)}" value="${String(params.defaultDays)}" required></label>` +
+      `<label class="field"><span>Organization</span><select name="org">${orgOptions}</select><span class="hint">It joins as a member, to see what members see.</span></label>` +
+      '<label class="confirm"><input type="checkbox" name="mfa_exempt" value="1" checked><span>Signs in with the password alone (app directories’ reviewers can’t use a second factor)</span></label>' +
+      '<label class="confirm"><input type="checkbox" name="captcha_exempt" value="1"><span>Isn’t asked for a captcha (automated reviews)</span></label>' +
+      `<p class="hint">Its address will be at <code>${escapeHtml(params.domain)}</code>, such as <code>${escapeHtml(`calm-otter-42@${params.domain}`)}</code>. No mailbox is needed: login never sends mail there.</p>` +
+      '<button class="button primary" type="submit">Make temporary user</button></form></section>'
+    : '';
+  return adminPage(
+    'temporary',
+    'Temporary users',
+    made +
+      form +
+      '<section class="section" aria-labelledby="temp-list">' +
+      `<h2 id="temp-list">Temporary users <span class="count">${String(params.users.length)}</span></h2>` +
+      (rows ? `<ul class="admin-list">${rows}</ul>` : '<p class="empty">No temporary users.</p>') +
+      '</section>',
+    params,
+    {
+      lead: 'Accounts for an app directory’s reviewers, a demo or a pilot: a generated address and password, deleted with their data when they expire.',
     },
   );
 }

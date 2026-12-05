@@ -32,6 +32,7 @@ import { captchaHtml } from './security-headers';
 import { signupMode } from './settings';
 import { notifyLater, signInRefusal, startSession } from './sign-in';
 import { isMethodOn } from './sign-in-methods';
+import { temporaryForEmail, touchTemporaryUser } from './temporary-users';
 import { isUserActive, listIdentities } from './users';
 
 /**
@@ -123,8 +124,12 @@ export function registerPasswordRoutes(app: Hono<AppEnv>, deps: Deps): void {
         captcha,
         status,
       );
-    if (!(await captchaOk(c, 'password_signin', form))) return again(CAPTCHA_MESSAGE, 400);
     const email = normaliseEmail(typed);
+    // A temporary user may be exempt from the captcha (automated reviews, DESIGN §4.47).
+    const temporary = email ? await temporaryForEmail(c.env.DB, email) : null;
+    if (!temporary?.captchaExempt && !(await captchaOk(c, 'password_signin', form))) {
+      return again(CAPTCHA_MESSAGE, 400);
+    }
     if (!email) return again('Enter an email address like name@example.com.', 400);
     // An address of an organization with single sign-on signs in there (DESIGN §4.25).
     if (!reauth && (await ssoOrgForEmail(c.env.DB, email))) {
@@ -163,6 +168,15 @@ export function registerPasswordRoutes(app: Hono<AppEnv>, deps: Deps): void {
         detail: { reason: 'policy', method: 'password' },
       });
       return c.html(messagePage(refusal), 403);
+    }
+    if (temporary) {
+      const expired = await c.env.DB.prepare(
+        'SELECT 1 AS x FROM temporary_users WHERE user_id = ? AND expires_at <= ?',
+      )
+        .bind(result.userId, now)
+        .first();
+      if (expired) return again('This temporary account has expired.', 403);
+      await touchTemporaryUser(c.env.DB, now, result.userId);
     }
     // Staff asked for a new password: it is set first, then on to where the person was going.
     const next = result.mustChange
@@ -315,7 +329,7 @@ export function registerPasswordRoutes(app: Hono<AppEnv>, deps: Deps): void {
         canRemove: others > 0 || session?.hasPasskey === true,
         minLength: minLength(),
         mustChange: extra.mustChange ?? state.mustChange,
-        temporary: session?.mfaExempt === true,
+        temporary: session?.temporary === true,
         returnTo: extra.returnTo ?? null,
         ...(extra.error ? { error: extra.error } : {}),
       }),
@@ -365,7 +379,7 @@ export function registerPasswordRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (action === 'remove') {
       const others = (await listIdentities(c.env, userId)).length;
       if (!state.set) return c.redirect('/account/security', 303);
-      if (session.mfaExempt || (others === 0 && !session.hasPasskey)) {
+      if (session.temporary || (others === 0 && !session.hasPasskey)) {
         return accountView(
           c,
           userId,

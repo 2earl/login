@@ -135,7 +135,7 @@ function forgetUserStatements(db: D1Database, userId: string): D1PreparedStateme
     ['registered_services', 'created_by'],
     ['org_service_removals', 'removed_by'],
     ['authz_assignments', 'granted_by'],
-    ['test_accounts', 'created_by'],
+    ['temporary_users', 'created_by'],
   ];
   return [
     ...byColumns.map(([table, column]) =>
