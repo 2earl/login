@@ -1,5 +1,5 @@
 import { staffRoleOf } from '../staff';
-import { resolveAuthzOf, resolveSystemRole } from '../service-registry';
+import { resolveAuthzOf, resolveService, resolveSystemRole } from '../service-registry';
 import { conditionHolds, parseCondition } from './conditions';
 import { evaluateIamDecision, type IamEffect } from './iam';
 import { CUSTOM_ROLE_PATTERN, serviceOf, type BaseOrgRole, type BaseStaffRole } from './types';
@@ -96,6 +96,8 @@ async function effectiveRbac(
   const roleIds: { role: string; resource: string }[] = [];
   // The app's team the subject acts through, across 2earl (DESIGN §4.35).
   let team: string | null = null;
+  // The service's staff side is for its team, and this person is not on it (DESIGN §4.58).
+  let closed = false;
 
   // Every service but login itself is used by an organization only once it is turned on there.
   if (orgId !== null && query.service !== 'login') {
@@ -193,7 +195,11 @@ async function effectiveRbac(
   } else {
     const staff = await staffRoleOf(env, subject.id);
     result.baseRole = staff;
-    const implied = staff ? manifest.staffDefaults?.[staff] : undefined;
+    // A service whose staff side is only for its team (DESIGN §4.58): a 2earl staff role
+    // carries nothing there, except the owner's.
+    const catalog = await resolveService(env, query.service);
+    closed = (catalog?.teamOnly === true || catalog?.staffTeamOnly === true) && staff !== 'owner';
+    const implied = staff && !closed ? manifest.staffDefaults?.[staff] : undefined;
     if (implied) roleIds.push({ role: implied, resource: '' });
     const member = await db
       .prepare(
@@ -205,6 +211,7 @@ async function effectiveRbac(
       .first<{ id: string; role: BaseOrgRole }>();
     if (member) {
       team = member.id;
+      closed = false;
       result.baseRole ??= member.role;
       const fromTeam = manifest.teamDefaults?.[member.role];
       if (fromTeam) roleIds.push({ role: fromTeam, resource: '' });
@@ -213,7 +220,7 @@ async function effectiveRbac(
 
   const { results: assigned } = await db
     .prepare(
-      `SELECT a.role, a.resource, a.condition FROM authz_assignments a
+      `SELECT a.role, a.resource, a.condition, a.scope_kind FROM authz_assignments a
        WHERE a.service = ?1
          AND (a.expires_at IS NULL OR a.expires_at > ?2)
          AND ((?3 IS NULL AND a.scope_kind = 'platform')
@@ -232,10 +239,12 @@ async function effectiveRbac(
        LIMIT 500`,
     )
     .bind(query.service, now, orgId, subject.id, subject.type, team)
-    .all<{ role: string; resource: string; condition: string }>();
+    .all<{ role: string; resource: string; condition: string; scope_kind: string }>();
   // Conditions (src/authz/conditions.ts): a role with one counts only when it holds now.
   let managed: boolean | undefined;
   for (const row of assigned) {
+    // Given across 2earl to someone who is not on the team of a service that is for its team.
+    if (closed && row.scope_kind === 'platform') continue;
     if (row.condition !== '') {
       let condition;
       try {

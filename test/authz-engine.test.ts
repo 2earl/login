@@ -10,7 +10,17 @@ import {
   revokeAssignment,
   updateCustomRole,
 } from '../src/authz/store';
-import { T0, group, member, org, owner, resetAuthz, staff, user } from './authz-fixtures';
+import {
+  T0,
+  group,
+  member,
+  org,
+  owner,
+  resetAuthz,
+  staff,
+  staffSide,
+  user,
+} from './authz-fixtures';
 import { setting } from '../src/config';
 
 /** What Merkez admins hold: review and the six areas. */
@@ -79,6 +89,7 @@ describe('base roles (DESIGN §4.32)', () => {
   });
 
   it('gives KYC roles from the base roles: owner operates, members get nothing', async () => {
+    await staffSide('kyc', false);
     await owner('boss');
     await user('help');
     await staff('help', 'support');
@@ -104,6 +115,7 @@ describe('base roles (DESIGN §4.32)', () => {
   });
 
   it('lets a Merkez finance role move money and confirm deliveries, and nothing else', async () => {
+    await staffSide('emanet', false);
     await owner('boss');
     await user('fin');
     await staff('fin', 'support');
@@ -124,6 +136,7 @@ describe('base roles (DESIGN §4.32)', () => {
   });
 
   it('give staff what Emanet Merkez’s `can` map gave, across 2earl only', async () => {
+    await staffSide('emanet', false);
     await owner('boss');
     await user('ops');
     await staff('ops', 'admin');
@@ -308,6 +321,7 @@ describe('assignments', () => {
 
 describe('platform assignments (staff)', () => {
   it('go only to staff, and end when the staff role does', async () => {
+    await staffSide('emanet', false);
     await user('ops');
     await user('outsider');
     expect(
@@ -343,6 +357,66 @@ describe('platform assignments (staff)', () => {
         grantedBy: 'boss',
       }),
     ).toEqual({ ok: false, reason: 'not_assignable' });
+  });
+});
+
+describe('an app whose staff side is only for its team (DESIGN §4.58)', () => {
+  const team = async (service: string, members: [string, 'owner' | 'admin' | 'member'][]) => {
+    await env.DB.prepare(
+      `INSERT INTO organizations (id, name, status, kind, internal_service, created_at, updated_at)
+       VALUES (?1, ?2, 'active', 'internal', ?3, ?4, ?4)`,
+    )
+      .bind(`team_${service}`, `${service} team`, service, T0)
+      .run();
+    for (const [id, role] of members) await member(`team_${service}`, id, role);
+  };
+
+  it('gives 2earl staff nothing there, the owner everything, and the team its roles', async () => {
+    await staffSide('emanet', true);
+    await owner('boss');
+    await user('ops');
+    await staff('ops', 'admin');
+    await user('help');
+    await staff('help', 'support');
+    await user('reviewer');
+    expect(await perms('ops', 'emanet', null)).toEqual([]);
+    expect(await perms('help', 'emanet', null)).toEqual([]);
+    expect(await perms('boss', 'emanet', null)).toEqual(MERKEZ_ADMIN);
+    // On the team: what the team's base role implies. Being 2earl staff adds nothing to it.
+    await team('emanet', [
+      ['reviewer', 'admin'],
+      ['ops', 'owner'],
+    ]);
+    expect(await perms('reviewer', 'emanet', null)).toEqual(['emanet:control.review']);
+    expect(await perms('ops', 'emanet', null)).toEqual(MERKEZ_ADMIN);
+    expect(await perms('help', 'emanet', null)).toEqual([]);
+    // Off the team again: nothing, at once.
+    await env.DB.prepare("DELETE FROM org_members WHERE user_id = 'ops'").run();
+    expect(await perms('ops', 'emanet', null)).toEqual([]);
+  });
+
+  it('gives its roles in the team only: none across 2earl, and one given before counts no more', async () => {
+    await staffSide('emanet', false);
+    await owner('boss');
+    await user('fin');
+    await staff('fin', 'support');
+    const before = await assignRole(env, T0, {
+      orgId: null,
+      principal: { kind: 'user', id: 'fin' },
+      role: 'emanet:staff_finance',
+      grantedBy: 'boss',
+    });
+    expect(before.ok).toBe(true);
+    await staffSide('emanet', true);
+    expect(await perms('fin', 'emanet', null)).toEqual([]);
+    expect(
+      await assignRole(env, T0, {
+        orgId: null,
+        principal: { kind: 'user', id: 'fin' },
+        role: 'emanet:staff_reviewer',
+        grantedBy: 'boss',
+      }),
+    ).toEqual({ ok: false, reason: 'team_only' });
   });
 });
 

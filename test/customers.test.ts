@@ -11,7 +11,7 @@ import {
   setEnrolmentStatus,
   unenrol,
 } from '../src/customers';
-import { T0, member, owner, resetAuthz, staff, user } from './authz-fixtures';
+import { T0, member, owner, resetAuthz, staff, staffSide, user } from './authz-fixtures';
 
 /** Customers and app teams (DESIGN §4.35). */
 
@@ -229,6 +229,8 @@ describe('app teams', () => {
 
 describe('Authorization.enrol, from an app’s back office', () => {
   it('turns the app on when the person deciding holds its enrol permission, and only then', async () => {
+    // Whoever decides holds Emanet's staff role: here as 2earl staff, with the staff side open.
+    await staffSide('emanet', false);
     const emanet = exports.Authorization({ props: { service: 'emanet' } });
     await user('boss');
     await user('nobody');

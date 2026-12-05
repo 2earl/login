@@ -2246,18 +2246,41 @@ Before, `openid` with a service's scopes was refused outright. Emanet's three ap
 `openid emanet:…` since their back-channel logout (2026-12-02), and every sign-in there failed
 with `invalid_scope` from then until this change.
 
-### 4.58 Services only their team may use (2026-12-05)
+### 4.58 Who may use a service (2026-12-05)
 
-Some services are not for every 2earl account. 2earl Books is the first: a private library whose
-books are under copyright. A service marked **team only** in the catalog
-(`registered_services.team_only`, the "Only its team may use it" switch on `/admin/services`) is
-for:
+Every service in the catalog carries one choice, "Who may use it" on `/admin/services`
+(`registered_services.team_only`, `staff_team_only`):
 
-- the members of its app team (§4.35: the internal organization whose `internal_service` is the
-  service), while that team is active;
-- the 2earl owner.
+| Choice | Customer side | Staff side |
+|---|---|---|
+| **Anyone with a 2earl account** (MCP gateway, Prompt Share) | Anyone | 2earl staff, by the manifest's `staffDefaults` and platform roles |
+| **Anyone, but its staff side only its team** (Emanet, 2earl KYC, 2earl HR) | Anyone | Only its team and the 2earl owner |
+| **Only its team** (2earl Books) | Only its team and the 2earl owner | Only its team and the 2earl owner |
 
-Nobody else can sign in to it or give an app its permissions (`src/team-only.ts`):
+A service's team is its app team (§4.35: the internal organization whose `internal_service` is the
+service), while that team is active. People are let in and taken out by changing the team; there is
+no second list to keep.
+
+**Its people.** A person is not added to an open service by hand. The first time they sign in to
+it or give an app its permissions (token exchange or refresh), a row is written to
+`service_people (service_id, user_id, first_at, last_at)`; `last_at` moves at most once a day.
+`/admin/services/:id/people` shows who may get in (the team) and who has used it. Rows go with the
+account (`ON DELETE CASCADE`). Impersonated (`act`) grants and login itself are not recorded.
+
+**A staff side only for its team** (`src/authz/engine.ts`, `src/authz/store.ts`). For such a
+service, at platform scope, for anyone who is neither on the team nor the owner:
+
+- the manifest's `staffDefaults` give nothing (a 2earl admin or support role is not a role there);
+- platform-scope rows in `authz_assignments` are skipped, and `assignRole` refuses new ones
+  (`team_only`). `/admin/team` does not offer those roles; it lists the apps run by their own team
+  with a link to each team instead;
+- a scope only the staff side can hold (`staffScopes`: every permission behind it belongs to
+  platform roles alone, e.g. `emanet:control`) is refused at sign-in like a team-only scope.
+
+Customer roles (organization scope) are untouched.
+
+**Only its team** (`src/team-only.ts`). Nobody else can sign in to it or give an app its
+permissions:
 
 | Where | What happens for someone off the team |
 |---|---|
@@ -2269,10 +2292,10 @@ The rule follows the service to the MCP gateway. A gateway permission is named
 service's: at `https://mcp.2earl.com/books` an outsider is refused; at `/mcp` the Books scopes are
 dropped and the rest goes on.
 
-There is no registration for such a service: its people are the ones 2earl put on its team
-(`/admin` → the service's team). What each may do there is the service's own manifest
-(`teamDefaults`), read live by the service through `Authorization.permissionsOf`, so the service
-does not depend on this check alone.
+What each team member may do is the service's own manifest (`teamDefaults`), read live by the
+service through `Authorization.permissionsOf`, so the service does not depend on the sign-in check
+alone. A service with no team yet is open, on the closed side, to the owner only; the services
+list says so.
 
 Service accounts are not people on a team: a team-only service gives them nothing.
 

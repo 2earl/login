@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { effective } from '../src/authz/engine';
+import { staffSide } from './authz-fixtures';
 import { createApp } from '../src/app';
 import { setOAuthClock } from '../src/oauth';
 import { totpCode, totpStep } from '../src/totp';
@@ -296,6 +297,7 @@ describe('staff roles', () => {
 describe('app roles for staff (DESIGN §4.32)', () => {
   it('are given by the owner for one app, and end when the person leaves staff', async () => {
     await giveFactor(owner);
+    await staffSide('emanet', false);
     await post(owner, '/admin/team', { action: 'grant', email: ada.email, role: 'support' });
     const page = await (await get(owner, '/admin/team')).text();
     expect(page).toContain('Roles in 2earl’s apps');
@@ -347,8 +349,27 @@ describe('app roles for staff (DESIGN §4.32)', () => {
     expect(await count('audit_events', "event = 'admin.platform_role_given'")).toBe(1);
   });
 
+  it('are not offered for an app its own team runs: the page sends to the team instead', async () => {
+    await giveFactor(owner);
+    await post(owner, '/admin/team', { action: 'grant', email: ada.email, role: 'admin' });
+    await staffSide('emanet', true);
+    const page = await (await get(owner, '/admin/team')).text();
+    expect(page).not.toContain('<optgroup label="Emanet">');
+    expect(page).toContain('These apps are run by their own team, not by 2earl staff');
+    expect(page).toContain('href="/admin/orgs">Make its team</a>');
+    const given = await post(owner, '/admin/team', {
+      action: 'platform_grant',
+      user: ada.id,
+      role: 'emanet:staff_admin',
+    });
+    expect(given.status).toBe(409);
+    expect(await given.text()).toContain('That app’s roles are given in its team');
+    expect(await count('authz_assignments')).toBe(0);
+  });
+
   it('can be taken back', async () => {
     await giveFactor(owner);
+    await staffSide('emanet', false);
     await post(owner, '/admin/team', { action: 'grant', email: ada.email, role: 'admin' });
     await post(owner, '/admin/team', {
       action: 'platform_grant',

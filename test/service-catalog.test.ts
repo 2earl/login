@@ -189,6 +189,8 @@ describe('the service catalog', () => {
       organizations: 1,
       serviceAccounts: 0,
       team: false,
+      teamId: null,
+      teamMembers: 0,
     });
     expect(await deleteService(env.DB, 'promptshare')).toEqual({ ok: false, reason: 'in_use' });
     expect(await getService(env.DB, 'promptshare')).not.toBeNull();

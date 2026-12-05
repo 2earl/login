@@ -83,6 +83,8 @@ describe('account, admin and organization pages in Turkish', () => {
       '/admin/invitations',
       '/admin/apps',
       '/admin/services',
+      '/admin/services/kyc/people',
+      '/admin/services/promptshare/people',
       '/admin/settings',
       '/admin/deletions',
       '/admin/temporary',

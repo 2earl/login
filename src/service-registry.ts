@@ -72,6 +72,8 @@ export interface RegisteredServiceRecord {
   organizationEvents: boolean;
   /** Only its team may use it (DESIGN §4.57). */
   teamOnly: boolean;
+  /** Its staff side is only for its team (DESIGN §4.58). */
+  staffTeamOnly: boolean;
   deletionBinding: string;
   deletionWebhookUrl: string | null;
   authz: ServiceAuthz | null;
@@ -97,6 +99,7 @@ interface Row {
   dpop: number;
   organization_events: number;
   team_only: number;
+  staff_team_only: number;
   deletion_binding: string;
   deletion_webhook_url: string | null;
   authz_json: string | null;
@@ -129,6 +132,7 @@ function toRecord(row: Row): RegisteredServiceRecord {
     dpop: row.dpop === 1,
     organizationEvents: row.organization_events === 1,
     teamOnly: row.team_only === 1,
+    staffTeamOnly: row.staff_team_only === 1,
     deletionBinding: row.deletion_binding,
     deletionWebhookUrl: row.deletion_webhook_url,
     authz: parseJson<ServiceAuthz | null>(row.authz_json, null),
@@ -155,6 +159,7 @@ export function toService(rec: RegisteredServiceRecord): Service {
     deletionBinding: rec.deletionBinding,
     ...(rec.organizationEvents ? { organizationEvents: true } : {}),
     ...(rec.teamOnly ? { teamOnly: true } : {}),
+    ...(rec.staffTeamOnly ? { staffTeamOnly: true } : {}),
     ...(rec.dpop ? { dpop: true } : {}),
     ...(rec.endpoints.length > 0
       ? {
@@ -381,6 +386,8 @@ export interface ServiceInput {
   organizationEvents?: boolean;
   /** Only its team may use it. Left as it is when not given. */
   teamOnly?: boolean;
+  /** Its staff side is only for its team. Left as it is when not given. */
+  staffTeamOnly?: boolean;
   deletionBinding?: string;
   deletionWebhookUrl?: string | null;
   authz?: unknown;
@@ -480,8 +487,8 @@ export async function upsertService(
   await db
     .prepare(
       `INSERT INTO registered_services
-         (id, name, resource, endpoints_json, scopes_json, first_party_clients_json, dpop, organization_events, deletion_binding, deletion_webhook_url, authz_json, enabled, created_at, updated_at, created_by, directory_json, events_json, icon_url, team_only)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12, ?13, ?14, ?15, ?16, COALESCE(?18, 0))
+         (id, name, resource, endpoints_json, scopes_json, first_party_clients_json, dpop, organization_events, deletion_binding, deletion_webhook_url, authz_json, enabled, created_at, updated_at, created_by, directory_json, events_json, icon_url, team_only, staff_team_only)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12, ?13, ?14, ?15, ?16, COALESCE(?18, 0), COALESCE(?19, 0))
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          resource = excluded.resource,
@@ -497,6 +504,7 @@ export async function upsertService(
          events_json = COALESCE(excluded.events_json, registered_services.events_json),
          icon_url = CASE WHEN ?17 = 1 THEN excluded.icon_url ELSE registered_services.icon_url END,
          team_only = COALESCE(?18, registered_services.team_only),
+         staff_team_only = COALESCE(?19, registered_services.staff_team_only),
          updated_at = excluded.updated_at,
          version = registered_services.version + 1`,
     )
@@ -519,6 +527,7 @@ export async function upsertService(
       iconUrl || null,
       input.iconUrl === undefined ? 0 : 1,
       input.teamOnly === undefined ? null : input.teamOnly ? 1 : 0,
+      input.staffTeamOnly === undefined ? null : input.staffTeamOnly ? 1 : 0,
     )
     .run();
   changed();
@@ -553,6 +562,9 @@ export interface ServiceUse {
   organizations: number;
   serviceAccounts: number;
   team: boolean;
+  /** Its team's organization, and how many people are on it. */
+  teamId: string | null;
+  teamMembers: number;
 }
 
 /** Who depends on a service: organizations it is on for, their service accounts, its team. */
@@ -566,9 +578,12 @@ export async function serviceUse(db: D1Database, id: string): Promise<ServiceUse
       .bind(id)
       .first<{ n: number }>(),
     db
-      .prepare('SELECT COUNT(*) AS n FROM organizations WHERE internal_service = ?')
+      .prepare(
+        `SELECT o.id, (SELECT COUNT(*) FROM org_members m WHERE m.org_id = o.id) AS n
+         FROM organizations o WHERE o.internal_service = ? ORDER BY o.created_at LIMIT 1`,
+      )
       .bind(id)
-      .first<{ n: number }>(),
+      .first<{ id: string; n: number }>(),
     resources.length > 0
       ? db
           .prepare(`SELECT COUNT(*) AS n FROM service_accounts WHERE resource IN (${marks})`)
@@ -579,7 +594,9 @@ export async function serviceUse(db: D1Database, id: string): Promise<ServiceUse
   return {
     organizations: orgs?.n ?? 0,
     serviceAccounts: accounts?.n ?? 0,
-    team: (team?.n ?? 0) > 0,
+    team: team !== null,
+    teamId: team?.id ?? null,
+    teamMembers: team?.n ?? 0,
   };
 }
 

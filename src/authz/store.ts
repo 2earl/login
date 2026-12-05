@@ -1,7 +1,7 @@
 import { randomToken } from '../crypto';
 import { orgName } from '../orgs';
 import { staffRoleOf } from '../staff';
-import { resolveAuthzOfDb, resolveSystemRoleDb } from '../service-registry';
+import { resolveService, resolveAuthzOfDb, resolveSystemRoleDb } from '../service-registry';
 import { parseCondition, type Condition } from './conditions';
 import { effective, resourceKey } from './engine';
 import { NEVER_ASSIGNABLE } from './login-manifest';
@@ -289,6 +289,7 @@ export type AssignResult =
       reason:
         | 'unknown_role'
         | 'wrong_scope'
+        | 'team_only'
         | 'not_assignable'
         | 'unknown_principal'
         | 'invalid_resource'
@@ -347,7 +348,12 @@ async function rolesHeld(
     if (implied) held.add(implied);
   } else {
     const staff = await staffRoleOf(env, userId);
-    const implied = staff ? manifest?.staffDefaults?.[staff] : undefined;
+    // Where the staff side is only for the service's team (DESIGN §4.58), a 2earl staff role
+    // carries nothing, except the owner's.
+    const catalog = await resolveService(env, service);
+    const closed =
+      (catalog?.teamOnly === true || catalog?.staffTeamOnly === true) && staff !== 'owner';
+    const implied = staff && !closed ? manifest?.staffDefaults?.[staff] : undefined;
     if (implied) held.add(implied);
   }
   const { results } = await db
@@ -394,6 +400,14 @@ export async function assignRole(
   }
   if (info.permissions.some((p) => NEVER_ASSIGNABLE.has(p))) {
     return { ok: false, reason: 'not_assignable' };
+  }
+  // A service whose staff side is only for its team (DESIGN §4.58): its roles are given in the
+  // team, to its members, and to nobody across 2earl.
+  if (orgId === null) {
+    const catalog = await resolveService(env, info.service);
+    if (catalog?.teamOnly === true || catalog?.staffTeamOnly === true) {
+      return { ok: false, reason: 'team_only' };
+    }
   }
 
   let resource = '';

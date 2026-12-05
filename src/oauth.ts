@@ -1,4 +1,5 @@
 import { appAllowed } from './app-access';
+import { recordServicePerson } from './service-people';
 import { teamOnlyBlocked } from './team-only';
 import {
   GrantType,
@@ -302,6 +303,10 @@ function buildServer(
           throw new OAuthError('invalid_grant', {
             description: 'This app is only for its team.',
           });
+        }
+        // The service's people (DESIGN §4.58): whoever gets a token for it is one of them.
+        if (service && service.id !== IDENTITY.id && !grantProps.act) {
+          await recordServicePerson(env.DB, service.id, userId, clock());
         }
         const binding = await dpopBinding(env, grantProps, resource);
         if (grantProps.stsExpiresAt !== undefined) {
