@@ -464,11 +464,11 @@ export function orgPage(params: {
           '<summary>Invite many at once</summary>' +
           `<form method="post" action="${base}/invitations/bulk" enctype="multipart/form-data" class="bulk-form" novalidate>` +
           '<p class="section-text">One person a line: an email address, and a role if it isn’t the one chosen below (member, admin or auditor). Paste the list or choose a CSV file; up to 100 at a time.</p>' +
-          '<label class="field"><span>Email addresses</span>' +
+          '<label class="field"><span>People to invite</span>' +
           '<textarea name="list" rows="6" spellcheck="false" autocomplete="off" placeholder="ada@example.com&#10;grace@example.com, admin"></textarea></label>' +
           '<label class="field"><span>Or a CSV file <span class="optional">(optional)</span></span>' +
           '<input name="csv" type="file" accept=".csv,.txt,text/csv,text/plain"></label>' +
-          '<div class="bulk-actions"><label class="field invite-role"><span>Role for lines without one</span><select name="role">' +
+          '<div class="bulk-actions"><label class="field invite-role"><span>Unless a line says otherwise</span><select name="role">' +
           '<option value="member">Member</option><option value="auditor">Auditor (read-only)</option><option value="admin">Admin</option></select></label>' +
           '<button class="button primary" type="submit">Send invitations</button></div>' +
           '</form></details>' +

@@ -3742,13 +3742,13 @@ export const tr: Catalog = {
     'Last error {0}: <0/>': 'Son hata {0}: <0/>',
     'Ask on the password and code forms only after this many failed sign-ins or code requests from the network in an hour (0: always ask)':
       'Parola ve kod formlarında yalnızca ağdan bir saat içinde bu kadar başarısız giriş ya da kod isteği olduktan sonra sor (0: her zaman sor)',
-    'Email addresses': 'E-posta adresleri',
+    'People to invite': 'Davet edilecek kişiler',
     'Invite many at once': 'Birçok kişiyi aynı anda davet et',
     'Mail settings': 'E-posta ayarları',
     'One person a line: an email address, and a role if it isn’t the one chosen below (member, admin or auditor). Paste the list or choose a CSV file; up to 100 at a time.':
       'Her satıra bir kişi: bir e-posta adresi ve aşağıda seçilenden farklıysa bir rol (member, admin ya da auditor; üye, yönetici ya da denetçi de olur). Listeyi yapıştırın ya da bir CSV dosyası seçin; bir seferde en çok 100 kişi.',
     'Or a CSV file <0>(optional)</0>': 'Ya da bir CSV dosyası <0>(isteğe bağlı)</0>',
-    'Role for lines without one': 'Rolü olmayan satırlar için rol',
+    'Unless a line says otherwise': 'Satırda başkası yazmıyorsa',
     'Send invitations': 'Davetleri gönder',
     Working: 'Çalışıyor',
     Failing: 'Başarısız oluyor',
