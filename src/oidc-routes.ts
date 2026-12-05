@@ -128,6 +128,9 @@ async function serverMetadata(c: AppContext): Promise<Record<string, unknown>> {
     .then((r) => r.json<Record<string, unknown>>());
   return {
     ...meta,
+    // The keys login signs with. Optional in RFC 8414, but agents and scanners that read only the
+    // OAuth metadata (not OpenID discovery) look for it here.
+    jwks_uri: `${c.env.ISSUER}/.well-known/jwks.json`,
     introspection_endpoint: `${c.env.ISSUER}/oauth/introspect`,
     introspection_endpoint_auth_methods_supported: ['client_secret_basic'],
     revocation_endpoint: `${c.env.ISSUER}/oauth/revoke`,
@@ -178,7 +181,6 @@ export function registerOidcRoutes(app: Hono<AppEnv>, deps: Deps): void {
       {
         ...oauthMeta,
         userinfo_endpoint: `${c.env.ISSUER}/userinfo`,
-        jwks_uri: `${c.env.ISSUER}/.well-known/jwks.json`,
         end_session_endpoint: `${c.env.ISSUER}/oidc/logout`,
         backchannel_logout_supported: true,
         backchannel_logout_session_supported: true,
