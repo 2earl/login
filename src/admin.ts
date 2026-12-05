@@ -1,12 +1,17 @@
 import { NEVER_ASSIGNABLE } from './authz/login-manifest';
 import { assignRole, listAssignments, revokeAssignment } from './authz/store';
 import type { Hono } from 'hono';
-import { deleteAccount, revokeAllGrants } from './account';
+import { revokeAllGrants } from './account';
 import {
-  deleteBackchannelLogout,
-  isValidLogoutUri,
-  setBackchannelLogout,
-} from './backchannel-logout';
+  MAX_ATTEMPTS,
+  deleteClient,
+  deleteServiceEverywhere,
+  listDeletions,
+  restoreOrganization,
+  retryDeletion,
+  scheduleOrganizationDeletion,
+} from './deletion';
+import { isValidLogoutUri, logoutEverywhere, setBackchannelLogout } from './backchannel-logout';
 import {
   createSamlIdpApp,
   deleteSamlIdpApp,
@@ -23,6 +28,7 @@ import {
   adminLogPage,
   adminNeedsFactorPage,
   adminOrgPage,
+  adminDeletionsPage,
   adminOrgsPage,
   adminOverviewPage,
   adminServicesPage,
@@ -46,7 +52,13 @@ import {
   type AppContext,
   type AppEnv,
 } from './http';
-import { deliverDeletionNotices, pendingNotices } from './deletion-notices';
+import {
+  deliverDeletionNotices,
+  hasWebhookSecret,
+  pendingNotices,
+  retryDeadNotices,
+  rotateWebhookSecret,
+} from './deletion-notices';
 import { createTeam, enrol, setEnrolmentStatus, teams, unenrol } from './customers';
 import {
   deleteService,
@@ -98,8 +110,7 @@ import {
 } from './config';
 import { notFoundPage } from './pages';
 import { listSessions, type Session } from './sessions';
-import { removeAccount, tellNewOwners } from './sign-in';
-import { deleteOrganization } from './orgs';
+import { removeAccount } from './sign-in';
 import { ssoOnSql } from './managed';
 import { notify, orgSetupMail, sendMail } from './mail';
 import {
@@ -155,6 +166,9 @@ const NOTICES: Record<string, string> = {
   org_suspended: 'Organization suspended.',
   org_reactivated: 'Organization reactivated.',
   org_deleted: 'Organization deleted.',
+  org_scheduled:
+    'Organization scheduled for deletion. Access ended now; its data goes after the grace period, and it can be restored until then.',
+  org_restored: 'Organization restored as it was.',
   signed_out: 'Signed out everywhere and disconnected from their apps. They were told by email.',
   setup_sent: 'Invitation sent. It works for 14 days.',
   setup_resent: 'Invitation sent again. It works for another 14 days.',
@@ -572,6 +586,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         // For someone who lost a device or fears a session was taken: every session and app
         // grant ends; the account stays as it is, and they can sign in again at once.
         await c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId).run();
+        await logoutEverywhere(c.env, deps.fetch, now, userId);
         const grants = await revokeAllGrants(oauth(c), userId);
         await record(c, session, 'admin.user_signed_out', { target: userId, grants });
         workerCtx(c).waitUntil(
@@ -588,6 +603,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           ).bind(now, userId),
           c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
         ]);
+        await logoutEverywhere(c.env, deps.fetch, now, userId);
         const grants = await revokeAllGrants(oauth(c), userId);
         await record(c, session, 'admin.user_suspended', { target: userId, grants });
         return c.redirect('/admin/users?done=suspended', 303);
@@ -616,9 +632,13 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         return c.redirect('/admin/users?done=mfa_reset', 303);
       case 'delete':
         if (form.get('confirm') !== 'on') return fail('Tick the box to confirm the deletion.');
-        tellNewOwners(c, await deleteAccount(c.env.DB, oauth(c), userId, now, clientIp(c)));
-        workerCtx(c).waitUntil(deliverDeletionNotices(c.env, now));
-        // The target's own events were re-keyed by deleteAccount; this one names no one.
+        // The same pipeline as every deletion (DESIGN §4.45); a failure is retried by the cron.
+        if (!(await removeAccount(c, now, userId, { reason: 'staff', actor: session.user.id }))) {
+          return fail(
+            'The deletion couldn’t finish. Access was taken away; it is tried again on its own (Deletions).',
+          );
+        }
+        // The target's own events were re-keyed by the deletion; this one names no one.
         await record(c, session, 'admin.user_deleted', {});
         return c.redirect('/admin/users?done=deleted', 303);
       default:
@@ -866,7 +886,13 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         );
       }
       // Deleted like any account: every 2earl service deletes its data (DESIGN §4.8).
-      if (!(await removeAccount(c, deps.now(), userId))) {
+      if (
+        !(await removeAccount(c, deps.now(), userId, {
+          reason: 'staff',
+          actor: session.user.id,
+          notify: false,
+        }))
+      ) {
         return c.html(
           await invitationsHtml(c, {
             role,
@@ -980,7 +1006,8 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
                  FROM org_policies p WHERE p.org_id = o.id) AS rules,
               o.kind, o.internal_service,
               (SELECT GROUP_CONCAT(s.service || ':' || s.status, ',') FROM org_services s
-                 WHERE s.org_id = o.id) AS apps
+                 WHERE s.org_id = o.id) AS apps,
+              o.purge_after
        FROM organizations o WHERE ?2 IS NULL OR o.id = ?2 ORDER BY o.created_at LIMIT 1000`,
     )
       .bind(deps.now(), onlyId ?? null)
@@ -1003,6 +1030,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         kind: 'customer' | 'internal';
         internal_service: string | null;
         apps: string | null;
+        purge_after: number | null;
       }>();
     return results.map((r) => ({
       id: r.id,
@@ -1025,6 +1053,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         const [service = '', status = ''] = entry.split(':');
         return { service, status: status === 'active' ? 'active' : 'suspended' } as const;
       }),
+      purgeAfter: r.purge_after,
     }));
   }
 
@@ -1199,11 +1228,24 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!staffCan.manageOrgs(role)) return fail('Your role can’t do that. Ask an admin.');
     const orgId = form.get('org');
     if (typeof orgId !== 'string') return fail('No organization given.');
-    const exists = await c.env.DB.prepare('SELECT 1 AS ok FROM organizations WHERE id = ?')
+    const exists = await c.env.DB.prepare(
+      'SELECT name, delete_requested_at FROM organizations WHERE id = ?',
+    )
       .bind(orgId)
-      .first<{ ok: number }>();
+      .first<{ name: string; delete_requested_at: number | null }>();
     if (!exists) return fail('That organization no longer exists.');
+    // Scheduled for deletion: suspending, reactivating or deleting again means nothing; restore.
+    if (exists.delete_requested_at !== null && action !== 'restore') {
+      return fail('That organization is scheduled for deletion. Restore it first.', 409);
+    }
     switch (action) {
+      case 'restore': {
+        if (!(await restoreOrganization(c.env.DB, now, orgId))) {
+          return fail('That organization isn’t scheduled for deletion.', 409);
+        }
+        await record(c, session, 'org.restored', { org: orgId });
+        return c.redirect('/admin/orgs?done=org_restored', 303);
+      }
       case 'suspend':
       case 'reactivate': {
         const suspend = action === 'suspend';
@@ -1215,12 +1257,27 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         });
         return c.redirect(`/admin/orgs?done=${suspend ? 'org_suspended' : 'org_reactivated'}`, 303);
       }
-      case 'delete':
-        if (form.get('confirm') !== 'on') return fail('Tick the box to confirm the deletion.');
-        await deleteOrganization(c.env.DB, now, orgId);
-        workerCtx(c).waitUntil(deliverDeletionNotices(c.env, now));
-        await record(c, session, 'admin.org_deleted', { org: orgId });
-        return c.redirect('/admin/orgs?done=org_deleted', 303);
+      case 'delete': {
+        const typed = form.get('confirm_name');
+        if (typeof typed !== 'string' || typed.trim() !== exists.name) {
+          return fail('Type the organization’s name exactly to delete it. Nothing was deleted.');
+        }
+        const scheduled = await scheduleOrganizationDeletion(c.env, now, {
+          orgId,
+          reason: 'staff',
+          actor: session.user.id,
+          graceDays: setting('deletion.org_grace_days') / 86_400,
+        });
+        if (!scheduled.ok) return fail('That organization is already being deleted.', 409);
+        await record(c, session, 'admin.org_deleted', {
+          org: orgId,
+          purge_after: scheduled.purgeAfter,
+        });
+        return c.redirect(
+          `/admin/orgs?done=${scheduled.immediate ? 'org_deleted' : 'org_scheduled'}`,
+          303,
+        );
+      }
       default:
         return fail('Unknown action.');
     }
@@ -1663,11 +1720,10 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       case 'unregister': {
         const clientId = field('client_id');
         if (!clientId || clientId.startsWith('https://')) return fail('Not a registered app.');
-        await oauth(c).deleteClient(clientId);
-        await deleteBackchannelLogout(c.env.DB, clientId);
-        await c.env.DB.prepare('DELETE FROM trusted_clients WHERE client_id = ?')
-          .bind(clientId)
-          .run();
+        // Its grants and tokens first, then the client and what names it (DESIGN §4.45).
+        if (!(await deleteClient(c.env, now, clientId, session.user.id))) {
+          return fail('That app couldn’t be deleted. It is tried again on its own (Deletions).');
+        }
         await record(c, session, 'admin.client_deleted', { client: clientId });
         return c.redirect('/admin/apps?done=unregistered', 303);
       }
@@ -1799,12 +1855,21 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
 
   // ---- Dynamic Service Registry (/admin/services) ----------------------------------------------
 
-  const servicesHtml = async (c: AppContext, view: AdminView) => {
+  const servicesHtml = async (
+    c: AppContext,
+    view: AdminView,
+    newSecret?: { service: string; secret: string },
+  ) => {
     const services = await listServices(c.env.DB, true);
     return adminServicesPage({
       services: await Promise.all(
-        services.map(async (s) => ({ ...s, use: await serviceUse(c.env.DB, s.id) })),
+        services.map(async (s) => ({
+          ...s,
+          use: await serviceUse(c.env.DB, s.id),
+          signed: await hasWebhookSecret(c.env.DB, s.id),
+        })),
       ),
+      ...(newSecret ? { newSecret } : {}),
       ...view,
     });
   };
@@ -1948,6 +2013,63 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
       );
     }
 
+    // A signing secret for the service's deletion webhook (DESIGN §4.45), shown once.
+    if (action === 'webhook_secret') {
+      const id = field('id');
+      const secret = await rotateWebhookSecret(c.env, id);
+      if (!secret) {
+        return c.html(
+          await servicesHtml(c, { role, error: 'That service is no longer in the catalog.' }),
+          404,
+        );
+      }
+      await record(c, session, 'admin.webhook_secret_rotated', { service: id });
+      // Notices given up for want of a secret go again.
+      await retryDeadNotices(c.env.DB, id, now);
+      return c.html(
+        await servicesHtml(
+          c,
+          { role, notice: 'Signing secret made. The earlier one, if any, no longer works.' },
+          { service: id, secret },
+        ),
+      );
+    }
+
+    // Even while organizations use it (DESIGN §4.45): turned off for them, then removed.
+    if (action === 'delete_everywhere') {
+      const id = field('id');
+      if (field('confirm_id') !== id) {
+        return c.html(
+          await servicesHtml(c, {
+            role,
+            error: 'Type the service ID exactly to remove it. Nothing changed.',
+          }),
+          400,
+        );
+      }
+      const removed = await deleteServiceEverywhere(c.env, now, id, session.user.id);
+      if (!removed.ok) {
+        return c.html(
+          await servicesHtml(c, {
+            role,
+            error:
+              removed.reason === 'team'
+                ? 'That service has an app team. Delete the team organization first.'
+                : removed.reason === 'unknown'
+                  ? 'That service is no longer in the catalog.'
+                  : 'The service couldn’t be removed completely. It is tried again on its own (Deletions).',
+          }),
+          removed.reason === 'failed' ? 500 : 409,
+        );
+      }
+      await record(c, session, 'admin.service_removed_everywhere', {
+        service: id,
+        organizations: removed.organizations,
+        service_accounts: removed.serviceAccounts,
+      });
+      return c.html(await servicesHtml(c, { role, notice: 'Service removed everywhere.' }));
+    }
+
     if (action === 'delete') {
       const id = field('id');
       const removed = await deleteService(c.env.DB, id);
@@ -1969,6 +2091,60 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
 
     return c.html(await servicesHtml(c, { role, error: 'Unknown action.' }), 400);
   });
+  // ---- Deletions (/admin/deletions, DESIGN §4.45) ----------------------------------------------
+
+  const deletionsHtml = async (
+    c: AppContext,
+    view: AdminView,
+    filter: { state: string | null; kind: string | null } = { state: null, kind: null },
+  ) =>
+    adminDeletionsPage({
+      deletions: await listDeletions(c.env.DB, filter),
+      pending: await pendingNotices(c.env.DB),
+      maxAttempts: MAX_ATTEMPTS,
+      filter,
+      ...view,
+    });
+
+  app.get('/admin/deletions', async (c) => {
+    const who = await staff(c);
+    if (who instanceof Response) return who;
+    const pick = (raw: string | undefined, allowed: readonly string[]) =>
+      raw && allowed.includes(raw) ? raw : null;
+    return c.html(
+      await deletionsHtml(c, flash(c, who.role), {
+        state: pick(c.req.query('state'), ['scheduled', 'running', 'done', 'failed', 'cancelled']),
+        kind: pick(c.req.query('kind'), ['user', 'organization', 'service', 'client']),
+      }),
+    );
+  });
+
+  app.post('/admin/deletions', async (c) => {
+    const who = await staffForChange(c, '/admin/deletions', staffCan.manageOrgs);
+    if (who instanceof Response) return who;
+    const { session, role } = who;
+    const form = await c.req.raw.formData();
+    const action = form.get('action');
+    if (action === 'retry') {
+      const id = form.get('id');
+      if (typeof id === 'string' && (await retryDeletion(c.env.DB, id))) {
+        await record(c, session, 'admin.deletion_retried', { deletion: id });
+        return c.html(await deletionsHtml(c, { role, notice: 'It runs again within 15 minutes.' }));
+      }
+      return c.html(await deletionsHtml(c, { role, error: 'Nothing to try again.' }), 409);
+    }
+    if (action === 'retry_notices') {
+      const service = form.get('service');
+      if (typeof service === 'string' && service) {
+        await retryDeadNotices(c.env.DB, service, deps.now());
+        await record(c, session, 'admin.notices_retried', { service });
+        workerCtx(c).waitUntil(deliverDeletionNotices(c.env, deps.now()));
+        return c.html(await deletionsHtml(c, { role, notice: 'The notices are sent again.' }));
+      }
+    }
+    return c.html(await deletionsHtml(c, { role, error: 'Unknown action.' }), 400);
+  });
+
   // ---- Configuration (/admin/settings, DESIGN §4.39) -------------------------------------------
 
   /** What a text field must be, said once per kind. */

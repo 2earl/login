@@ -58,10 +58,12 @@ boundary → mitigations → residual risks. Re-review whenever a phase changes 
 | Token used at a different resource (confused deputy, token passthrough) | RFC 8707 `resource` required; tokens bound to one audience; gateway checks audience; gateway **never forwards** user tokens upstream | Protocol test + gateway contract |
 | Code replay | Single-use codes; reuse must invalidate the grant | Protocol test (if the library does not revoke on reuse, add it in `tokenExchangeCallback`) |
 | Refresh token theft | Rotation on use; 7-day idle and 90-day absolute cap; revocation endpoint; grant revoke from `/account` | Protocol test |
-| Long-lived access token after client deletion | Library revokes asynchronously; **access TTL 15 min** bounds the gap | Config review |
+| Long-lived access token after client deletion | Every grant to the client is revoked before the client is deleted (DESIGN §4.45); **access TTL 15 min** bounds what is left | `test/deletion.test.ts` |
 | Scope escalation | Consent lists each scope; user may reduce; `admin` never grantable to OAuth clients; new scope re-prompts | Unit test |
 | Scope escalation through an altered consent form (the library grants any supported scope the form submits) | The page carries its offered scopes, HMAC-signed and bound to the consent handle; only offered and ticked scopes of the requested service are granted | `test/services.test.ts` |
-| A service keeps a deleted user's data | Deletion notices to every service, written with the deletion, retried until confirmed, visible in `/admin` (DESIGN §4.8) | `test/services.test.ts` |
+| A service keeps a deleted user's data | Deletion notices to every service, written with the deletion, retried with backoff, given up only after two weeks and then listed on `/admin/deletions` (DESIGN §4.8, §4.45) | `test/services.test.ts`, `test/deletion.test.ts` |
+| A forged deletion webhook makes a service delete someone's data | Webhooks are signed (HMAC-SHA-256, timestamped); one without a secret is sent nothing (DESIGN §4.45) | `test/deletion.test.ts` |
+| A deletion that fails halfway leaves access, or a half-deleted account | Access goes first (suspend, sessions, back-channel logout, grants), the data in one transaction; the ledger lets the cron finish it (DESIGN §4.45) | `test/deletion.test.ts` |
 | DCR abuse (mass client registration) | DCR disabled | Metadata test |
 
 ### B2/B4 — Client ID Metadata Documents

@@ -1920,6 +1920,52 @@ move onto it in §4.48.
 - **Still not a setting:** the security log's 90 days, which the privacy policy and many pages
   state (§4.39 still holds).
 
+### 4.45 One deletion pipeline for every entity (2026-12-05)
+
+Asked for by the owner on 2026-12-05 ("deletion functionalities are not well"). Before this, five
+code paths deleted an account with different side effects, nothing recorded a deletion that
+failed halfway, rows without foreign keys kept the deleted ID, apps with an OpenID Connect
+session were never told, deletion webhooks were unsigned, one failing service could hold up every
+notice, and an organization went at once behind a tick-box. `src/deletion.ts`, migration 0047.
+
+- **Ledger (`deletions`).** Every deletion of an account, organization, service or app is a row:
+  reason (self, staff, organization, directory, owner, temporary_expired, api), who asked, state
+  (`scheduled`, `running`, `done`, `failed`, `cancelled`), the step it is on, tries and the last
+  error's name. A finished account deletion keeps only the random correlation ID its security
+  log entries were re-keyed to: the ledger never says whom it was about. `/admin/deletions` lists
+  it; the cron (every 15 minutes) runs failed and interrupted ones again, up to eight tries, then
+  they wait for staff ("Try again").
+- **Accounts (`deleteUser`).** Every path goes through it: the person, staff, an organization, a
+  directory's scheduled deletion, the cron. Access goes before data: (1) ledger row, account
+  suspended, sessions ended, in one batch; (2) back-channel logout to every app with an OpenID
+  Connect session; (3) every app grant revoked; (4) one transaction for the rows, including what
+  names the account without a foreign key (`created_by`, `granted_by`, `removed_by` columns set
+  to NULL; staff log entries' `target` replaced; agent registrations naming its address) and a
+  notice for every service; (5) a second grant sweep, notices delivered, new owners and the
+  person emailed. Triggers now remove IAM policy attachments with their user, group or service
+  account, like role assignments (0029), and 0047 removes what earlier deletions left.
+- **Organizations.** Deleting one suspends it at once (every check asks for `active`), revokes
+  its service accounts' tokens and emails its owners; its data goes after
+  `deletion.org_grace_days` (default 30, 0 = at once), when the cron purges it. Until then
+  staff restore it to the status it had. Staff type its name to delete, as owners already did.
+  An organization with no other member, deleted with its only owner's account, still goes at once.
+- **Services.** "Remove everywhere" on `/admin/services` turns a service off for every
+  organization, deletes its service accounts through their own path, its custom roles,
+  assignments and notices, then removes it. A service with an app team is refused: the team
+  organization is deleted first.
+- **Apps.** Unregistering revokes every grant to the client first (the library deletes only the
+  client), then the client, its back-channel logout URI, trust, organizations' allow-list rows,
+  open device codes and pushed requests.
+- **Back-channel logout** also goes out when staff suspend or sign out an account and when an
+  organization deactivates or signs out an account it manages (pages and API).
+- **Notices to services.** Read only for services that can take them now (a binding or a webhook):
+  a service that isn't deployed yet holds nobody up. Due ones first; a failure is tried again
+  after 1, 2, 4… minutes, at most six hours apart; after two weeks the notice is given up
+  (`dead`), listed on `/admin/deletions` until staff send it again. **Webhooks are signed**:
+  `X-2earl-Signature: t=<unix>,v1=<HMAC-SHA-256 of "t.body">` with a secret made on
+  `/admin/services` and shown once, stored encrypted like audit-stream secrets. A webhook
+  without a secret gets nothing (`webhook_no_secret`).
+
 ## 5. Protocol surface
 
 ### 5.1 Endpoints

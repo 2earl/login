@@ -242,6 +242,7 @@ function adminLinks(path: string, role: StaffRole): string {
     apps: staffCan.manageApps,
     services: staffCan.manageStaff,
     settings: staffCan.manageStaff,
+    deletions: staffCan.view,
     guide: staffCan.view,
     log: staffCan.view,
   };

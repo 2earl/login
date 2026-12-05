@@ -153,3 +153,20 @@ export async function dispatchBackchannelLogout(
   }
   return sent;
 }
+
+/**
+ * Tells every app with an OpenID Connect session for the account that it ended (DESIGN §4.45):
+ * on deletion, suspension, deactivation and "sign out everywhere". Never throws. Must run before
+ * the account's grants are revoked: the apps to tell are found from them.
+ */
+export async function logoutEverywhere(
+  env: Env,
+  fetchFn: typeof fetch,
+  now: number,
+  userId: string,
+): Promise<number> {
+  return dispatchBackchannelLogout(env, fetchFn, { now, userId }).catch((error: unknown) => {
+    console.error('back-channel logout failed', error instanceof Error ? error.name : 'unknown');
+    return 0;
+  });
+}

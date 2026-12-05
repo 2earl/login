@@ -1,5 +1,4 @@
 import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider';
-import { ownershipPlan, ownershipStatements, type OwnershipPlan } from './orgs';
 import { instance } from './instance';
 
 /**
@@ -30,82 +29,6 @@ export async function revokeAllGrants(oauth: OAuthHelpers, userId: string): Prom
   const ids = await grantIds(oauth, userId);
   for (const id of ids) await oauth.revokeGrant(id, userId);
   return ids.length;
-}
-
-/**
- * Deletes the account (DESIGN §6.3): grants first, so no app keeps access if a later step fails;
- * then, in one D1 transaction, the account rows and the invitation, with the user's audit events
- * re-keyed to a random correlation ID, and a deletion notice for every service; then a second sweep for any grant created in between.
- * Returns what happened to the account's organizations, so new owners can be told.
- */
-export async function deleteAccount(
-  db: D1Database,
-  oauth: OAuthHelpers,
-  userId: string,
-  now: number,
-  ipPrefix: string | null,
-): Promise<OwnershipPlan> {
-  const revoked = await revokeAllGrants(oauth, userId);
-  const correlationId = `deleted:${crypto.randomUUID()}`;
-  // Organizations it alone owns pass to the next person in line, or go with it (DESIGN §4.14).
-  const plan = await ownershipPlan(db, userId);
-
-  await db.batch([
-    ...ownershipStatements(db, now, plan),
-    ...plan.passed.map((p) =>
-      db
-        .prepare(
-          `INSERT INTO audit_events (id, at, event, actor_user_id, client_id, ip_prefix, detail)
-           VALUES (?, ?, 'org.ownership_passed', ?, NULL, NULL, ?)`,
-        )
-        .bind(crypto.randomUUID(), now, p.to, JSON.stringify({ org: p.orgId })),
-    ),
-    db
-      .prepare('UPDATE audit_events SET actor_user_id = ? WHERE actor_user_id = ?')
-      .bind(correlationId, userId),
-    db.prepare('DELETE FROM login_tx WHERE user_id = ?').bind(userId),
-    // Codes sent to the account's addresses, used or not: they hold the address.
-    db
-      .prepare(
-        `DELETE FROM email_codes WHERE user_id = ?1
-            OR email IN (SELECT subject FROM identities WHERE user_id = ?1 AND provider = 'email')`,
-      )
-      .bind(userId),
-    // The invitation goes too: while sign-up is closed, signing in again needs a new one.
-    db
-      .prepare(
-        `DELETE FROM allowlist
-         WHERE (kind = 'google_sub'
-                AND value IN (SELECT subject FROM identities WHERE user_id = ? AND provider = 'google'))
-            OR (kind = 'email' AND value = (SELECT primary_email FROM users WHERE id = ?))
-            OR (kind = 'email'
-                AND value IN (SELECT subject FROM identities WHERE user_id = ? AND provider = 'email'))`,
-      )
-      .bind(userId, userId, userId),
-    db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').bind(userId),
-    db.prepare('DELETE FROM mfa_factors WHERE user_id = ?').bind(userId),
-    db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
-    db.prepare('DELETE FROM identities WHERE user_id = ?').bind(userId),
-    db.prepare('DELETE FROM users WHERE id = ?').bind(userId),
-    db
-      .prepare(
-        `INSERT INTO audit_events (id, at, event, actor_user_id, client_id, ip_prefix, detail)
-         VALUES (?, ?, 'user.deleted', ?, NULL, ?, ?)`,
-      )
-      .bind(crypto.randomUUID(), now, correlationId, ipPrefix, JSON.stringify({ grants: revoked })),
-    // Every service is told to delete its data too (deletion-notices.ts delivers these).
-    // Every one in the catalog, also one that is switched off: it still holds what it kept.
-    db
-      .prepare(
-        `INSERT INTO deletion_notices (service, user_id, created_at)
-         SELECT id, ?, ? FROM registered_services WHERE true
-         ON CONFLICT (service, user_id) DO NOTHING`,
-      )
-      .bind(userId, now),
-  ]);
-
-  await revokeAllGrants(oauth, userId);
-  return plan;
 }
 
 /** What the account holds, as a JSON document the user downloads (DATA_PROTECTION §6). */

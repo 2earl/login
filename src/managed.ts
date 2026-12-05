@@ -313,6 +313,8 @@ export async function deactivate(
   userId: string,
   orgId: string,
   deleteAfter: number | null = null,
+  /** Back-channel logout to apps (DESIGN §4.45), run before their grants are revoked. */
+  logout?: () => Promise<unknown>,
 ): Promise<boolean> {
   const [updated] = await db.batch([
     db
@@ -331,6 +333,7 @@ export async function deactivate(
       .bind(userId, orgId),
   ]);
   if (!updated || updated.meta.changes === 0) return false;
+  if (logout) await logout();
   await revokeAllGrants(oauth, userId);
   return true;
 }
@@ -455,9 +458,11 @@ export async function signOutEverywhere(
   oauth: OAuthHelpers,
   userId: string,
   orgId: string,
+  logout?: () => Promise<unknown>,
 ): Promise<boolean> {
   if (!(await isManagedBy(db, userId, orgId))) return false;
   await db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId).run();
+  if (logout) await logout();
   await revokeAllGrants(oauth, userId);
   return true;
 }
