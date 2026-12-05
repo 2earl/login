@@ -267,6 +267,13 @@ export const OPERATIONS: readonly Op[] = [
     'admin',
   ),
   op(
+    'post',
+    '/api/v1/admin/services/{id}/events/retry',
+    'Send a service’s given-up account events again',
+    'platform',
+    'admin',
+  ),
+  op(
     'get',
     '/api/v1/admin/settings',
     'Every setting with its value, default and bounds',

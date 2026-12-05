@@ -2,6 +2,7 @@
  * Security audit trail (DESIGN §6.1). Never pass tokens, codes, cookies, full URLs or email
  * addresses in `detail`. Writing an audit event never fails the request.
  */
+import { enqueueFromAudit } from './account-events';
 export type AuditEvent =
   | 'login.started'
   | 'login.succeeded'
@@ -218,5 +219,11 @@ export async function audit(
       .run();
   } catch (error) {
     console.error('audit write failed', event, error instanceof Error ? error.name : 'unknown');
+  }
+  // What services subscribed to hear (DESIGN §4.51).
+  try {
+    await enqueueFromAudit(db, now, event, fields.actorUserId ?? null, fields.detail ?? {});
+  } catch (error) {
+    console.error('account event failed', event, error instanceof Error ? error.name : 'unknown');
   }
 }

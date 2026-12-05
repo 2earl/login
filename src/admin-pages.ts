@@ -1935,6 +1935,20 @@ function serviceFields(s: RegisteredServiceRecord | null): string {
     '<label class="field"><span>First-party clients (optional JSON): scopes only these client IDs may ask for, such as the app’s own sign-in. Organizations can’t give these scopes to service accounts</span>' +
     `<textarea name="first_party_clients_json" rows="3" spellcheck="false" placeholder='{"billing:console":["https://billing.2earl.com/oauth/client.json"]}'>${escapeHtml(json(s?.firstPartyClients, !s || Object.keys(s.firstPartyClients).length === 0))}</textarea></label>` +
     `<label class="field"><span>Account deletion and export: Service Binding name (optional; must exist in login’s wrangler.jsonc)</span><input name="deletion_binding" type="text" pattern="[A-Z][A-Z0-9_]{0,62}" value="${escapeHtml(s?.deletionBinding ?? '')}" placeholder="BILLING_EVENTS" autocomplete="off" spellcheck="false"></label>` +
+    '<fieldset class="field"><legend>Account events it hears (by its binding’s <code>accountEvent</code>, else its signed webhook)</legend>' +
+    (
+      [
+        ['user', 'Accounts: created, suspended, reactivated'],
+        ['membership', 'Memberships of organizations that use it'],
+        ['organization', 'Organizations that use it: created, renamed, suspended, deleted, apps'],
+      ] as const
+    )
+      .map(
+        ([key, label]) =>
+          `<label class="confirm"><input type="checkbox" name="ev_${key}" value="1"${s?.events.includes(key) ? ' checked' : ''}><span>${label}</span></label>`,
+      )
+      .join('') +
+    '</fieldset>' +
     '<fieldset class="field"><legend>People directory (the <code>Directory</code> entrypoint)</legend>' +
     (
       [
@@ -1964,6 +1978,8 @@ export function adminServicesPage(
       use: { organizations: number; serviceAccounts: number; team: boolean };
       /** The webhook has a signing secret (DESIGN §4.45). */
       signed?: boolean;
+      /** Account events waiting and given up (DESIGN §4.51). */
+      backlog?: { pending: number; dead: number; lastError: string | null };
     })[];
     /** A signing secret just made: shown once. */
     newSecret?: { service: string; secret: string };
@@ -2000,6 +2016,33 @@ export function adminServicesPage(
                 : '') +
               (s.deletionWebhookUrl
                 ? `<p class="app-meta">Deletion webhook: <code>${escapeHtml(s.deletionWebhookUrl)}</code> ${s.signed ? chip('Signed', 'good') : chip('No signing secret: nothing is sent', 'alert')}</p>`
+                : '') +
+              (s.events.length > 0
+                ? `<p class="app-meta">${s.events
+                    .map((g) =>
+                      chip(
+                        g === 'user'
+                          ? 'Accounts'
+                          : g === 'membership'
+                            ? 'Memberships'
+                            : 'Organizations',
+                        'muted',
+                      ),
+                    )
+                    .join(
+                      '',
+                    )}${s.backlog && s.backlog.pending > 0 ? chip(`${String(s.backlog.pending)} waiting`, 'muted') : ''}</p>` +
+                  (s.backlog && s.backlog.dead > 0
+                    ? `<p class="app-meta">${chip(`${String(s.backlog.dead)} events given up`, 'alert')}</p>` +
+                      (s.backlog.lastError
+                        ? `<p class="app-meta">Last error: ${escapeHtml(s.backlog.lastError)}</p>`
+                        : '') +
+                      actionForm(
+                        '/admin/services',
+                        { action: 'retry_events', id: s.id },
+                        'Send again',
+                      )
+                    : '')
                 : '') +
               (params.newSecret?.service === s.id
                 ? '<div class="secret-once" role="status"><p class="section-text">The webhook’s signing secret, shown once. Give it to the service: it checks <code>X-2earl-Signature</code> (<code>t=…,v1=</code> HMAC-SHA-256 of <code>t.body</code>).</p>' +

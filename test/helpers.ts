@@ -152,6 +152,7 @@ export async function resetDatabase(): Promise<void> {
     env.DB.prepare('DELETE FROM deletions'),
     env.DB.prepare('DELETE FROM deletion_notices'),
     env.DB.prepare('DELETE FROM org_deletion_notices'),
+    env.DB.prepare('DELETE FROM account_events'),
     env.DB.prepare('DELETE FROM iam_policy_attachments'),
     env.DB.prepare('DELETE FROM iam_policies'),
     env.DB.prepare('DELETE FROM saml_idp_apps'),

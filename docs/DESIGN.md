@@ -2122,6 +2122,32 @@ From the backlog of the 2026-12-05 plan. `src/known-devices.ts`, migration 0052.
   "Forget" and "Forget all" make the next sign-in there new again. Browsers unseen for about 400
   days are deleted daily; all go with the account.
 
+### 4.51 Account events to services (2026-12-05)
+
+From the backlog of the 2026-12-05 plan. `src/account-events.ts`, migration 0053.
+
+- **Subscribing.** A service picks, on /admin/services (and `account_events` in
+  `GET /api/v1/admin/services`), the groups it hears: `user` (user.created, user.suspended,
+  user.reactivated: every subscribed service), `membership` (membership.added, .role_changed,
+  .removed) and `organization` (organization.created, .updated, .suspended, .reactivated,
+  .deletion_scheduled, .restored, .service_enabled, .service_disabled). Membership and
+  organization events go only to services the organization uses; `service_enabled` and
+  `service_disabled` also reach the service they are about, so a service learns of a new customer
+  organization from `organization.service_enabled` (an organization is created before it uses
+  anything). Team organizations are not customers and send no organization events.
+- **One hook.** Events come from the security log as it is written (`audit`), so pages, the
+  platform and organization APIs, SCIM and the cron are all covered. A failure to queue never
+  fails the action.
+- **IDs only.** `{id, type, time, data}` with account, organization, role and service IDs; no
+  names or addresses. A service that needs more asks the `Directory` entrypoint (§4.48).
+- **Delivery** like deletion notices (§4.45): the service's binding (`accountEvent(event)`), else
+  its signed webhook (`X-2earl-Signature`, body `{event, service, id, type, time, data}`), every
+  15 minutes, due ones first, with backoff, given up after two weeks. /admin/services shows what
+  waits and what was given up, with "Send again"
+  (`POST /api/v1/admin/services/{id}/events/retry`). Order is not guaranteed; `time` and the
+  event `id` let a receiver ignore stale or repeated events. Account deletion keeps its own
+  mandatory notices.
+
 ## 5. Protocol surface
 
 ### 5.1 Endpoints

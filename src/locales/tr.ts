@@ -3726,5 +3726,15 @@ export const tr: Catalog = {
     'Another service already answers at one of these addresses.':
       'Bu adreslerden birinde zaten başka bir hizmet yanıt veriyor.',
     'Sign in again to continue.': 'Devam etmek için yeniden giriş yapın.',
+    'Account events it hears (by its binding’s <0/>, else its signed webhook)':
+      'Duyduğu hesap olayları (bağlantısının <0/> yöntemiyle, yoksa imzalı webhook’uyla)',
+    'Accounts: created, suspended, reactivated':
+      'Hesaplar: oluşturulması, askıya alınması, yeniden etkinleştirilmesi',
+    'Memberships of organizations that use it': 'Onu kullanan kuruluşlardaki üyelikler',
+    'Organizations that use it: created, renamed, suspended, deleted, apps':
+      'Onu kullanan kuruluşlar: oluşturulması, adının değişmesi, askıya alınması, silinmesi, uygulamaları',
+    Memberships: 'Üyelikler',
+    '{0} events given up': '{0} olay bırakıldı',
+    'The events are sent again.': 'Olaylar yeniden gönderiliyor.',
   },
 };

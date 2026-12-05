@@ -21,6 +21,13 @@ export interface AccountEventsBinding {
    * delete what the service keeps for it (DESIGN §4.14).
    */
   deleteOrganization?(orgId: string): Promise<void>;
+  /** Only for services that subscribed to account events (DESIGN §4.51). */
+  accountEvent?(event: {
+    id: string;
+    type: string;
+    time: string;
+    data: Record<string, string | null>;
+  }): Promise<void>;
 }
 
 export interface DeliveryResult {
@@ -89,14 +96,14 @@ export function accountEventsBinding(env: Env, name: string): AccountEventsBindi
     : null;
 }
 
-class WebhookError extends Error {
+export class WebhookError extends Error {
   constructor(name: string) {
     super(name);
     this.name = name;
   }
 }
 
-async function postDeletionWebhook(
+export async function postServiceWebhook(
   fetchFn: typeof fetch,
   env: Env,
   serviceId: string,
@@ -198,7 +205,7 @@ export async function deliverDeletionNotices(
       if (binding) {
         await binding.deleteUser(notice.user_id);
       } else if (webhookUrl) {
-        await postDeletionWebhook(fetchFn, env, notice.service, webhookUrl, now, {
+        await postServiceWebhook(fetchFn, env, notice.service, webhookUrl, now, {
           event: 'user.deleted',
           service: notice.service,
           userId: notice.user_id,
@@ -258,7 +265,7 @@ async function deliverOrganizationNotices(
       if (binding?.deleteOrganization) {
         await binding.deleteOrganization(notice.org_id);
       } else if (webhookUrl) {
-        await postDeletionWebhook(fetchFn, env, notice.service, webhookUrl, now, {
+        await postServiceWebhook(fetchFn, env, notice.service, webhookUrl, now, {
           event: 'organization.deleted',
           service: notice.service,
           orgId: notice.org_id,

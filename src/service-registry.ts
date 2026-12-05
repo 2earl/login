@@ -1,3 +1,4 @@
+import { EVENT_GROUPS, groupsOf, type EventGroup } from './account-events';
 import {
   PERMISSION_PATTERN,
   SYSTEM_ROLE_PATTERN,
@@ -74,6 +75,8 @@ export interface RegisteredServiceRecord {
   authz: ServiceAuthz | null;
   /** What the service may ask the people directory (DESIGN §4.48). */
   directory: DirectoryCapabilities;
+  /** The account events it hears (DESIGN §4.51). */
+  events: EventGroup[];
   enabled: boolean;
   createdAt: number;
   updatedAt: number;
@@ -93,6 +96,7 @@ interface Row {
   deletion_webhook_url: string | null;
   authz_json: string | null;
   directory_json: string | null;
+  events_json: string | null;
   enabled: number;
   created_at: number;
   updated_at: number;
@@ -122,6 +126,7 @@ function toRecord(row: Row): RegisteredServiceRecord {
     deletionWebhookUrl: row.deletion_webhook_url,
     authz: parseJson<ServiceAuthz | null>(row.authz_json, null),
     directory: directoryOf(parseJson<unknown>(row.directory_json, null)),
+    events: groupsOf(row.events_json),
     enabled: row.enabled === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -368,6 +373,7 @@ export interface ServiceInput {
   deletionWebhookUrl?: string | null;
   authz?: unknown;
   directory?: Partial<DirectoryCapabilities>;
+  events?: EventGroup[];
 }
 
 const BINDING_NAME = /^[A-Z][A-Z0-9_]{0,62}$/;
@@ -455,8 +461,8 @@ export async function upsertService(
   await db
     .prepare(
       `INSERT INTO registered_services
-         (id, name, resource, endpoints_json, scopes_json, first_party_clients_json, dpop, organization_events, deletion_binding, deletion_webhook_url, authz_json, enabled, created_at, updated_at, created_by, directory_json)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12, ?13, ?14)
+         (id, name, resource, endpoints_json, scopes_json, first_party_clients_json, dpop, organization_events, deletion_binding, deletion_webhook_url, authz_json, enabled, created_at, updated_at, created_by, directory_json, events_json)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12, ?13, ?14, ?15)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          resource = excluded.resource,
@@ -469,6 +475,7 @@ export async function upsertService(
          deletion_webhook_url = excluded.deletion_webhook_url,
          authz_json = excluded.authz_json,
          directory_json = COALESCE(excluded.directory_json, registered_services.directory_json),
+         events_json = COALESCE(excluded.events_json, registered_services.events_json),
          updated_at = excluded.updated_at,
          version = registered_services.version + 1`,
     )
@@ -487,6 +494,7 @@ export async function upsertService(
       now,
       actorId,
       input.directory ? JSON.stringify(directoryOf(input.directory)) : null,
+      input.events ? JSON.stringify(EVENT_GROUPS.filter((g) => input.events?.includes(g))) : null,
     )
     .run();
   changed();
