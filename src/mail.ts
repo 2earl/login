@@ -320,6 +320,7 @@ export type Notice =
   | { kind: 'recovery_codes' }
   | { kind: 'app_connected'; app: string }
   | { kind: 'account_deleted' }
+  | { kind: 'org_deletion_scheduled'; org: string; purgeAfter: number; immediate: boolean }
   | { kind: 'org_owner'; org: string }
   | { kind: 'domain_managed'; org: string; domain: string }
   | { kind: 'account_deactivated'; org: string }
@@ -597,6 +598,30 @@ export function noticeMail(notice: Notice, context?: NoticeContext): Mail {
         ...(base.facts ? { facts: base.facts } : {}),
         accountLink: false,
       };
+    case 'org_deletion_scheduled':
+      return notice.immediate
+        ? {
+            subject: `The organization “${notice.org}” was deleted`,
+            preview: 'Its members, settings and access are gone.',
+            heading: 'Your organization was deleted',
+            body: [
+              `The organization “${notice.org}”, which you own, was deleted with its members, settings and machine access. Accounts it managed are their people’s own again.`,
+              'If you didn’t expect this, reply to this email.',
+            ],
+            alert: true,
+            ...(base.facts ? { facts: base.facts } : {}),
+          }
+        : {
+            subject: `The organization “${notice.org}” will be deleted`,
+            preview: `Access ended now; its data goes on ${when(notice.purgeAfter)}.`,
+            heading: 'Your organization is scheduled for deletion',
+            body: [
+              `The organization “${notice.org}”, which you own, was scheduled for deletion. Its members can’t use it any more, and its service accounts lost their access.`,
+              `Its data is deleted for good on ${when(notice.purgeAfter)}. Until then it can be restored as it was: reply to this email if that’s what you want.`,
+            ],
+            alert: true,
+            ...(base.facts ? { facts: base.facts } : {}),
+          };
   }
 }
 

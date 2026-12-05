@@ -159,7 +159,6 @@ import {
   createInvitation,
   createOrganization,
   deleteInvitation,
-  deleteOrganization,
   invitationByToken,
   inviterLabel,
   isOrgRole,
@@ -178,6 +177,8 @@ import { MESSAGES, messagePage, notFoundPage } from './pages';
 import type { Session } from './sessions';
 import { setting } from './config';
 
+import { scheduleOrganizationDeletion } from './deletion';
+import { logoutEverywhere } from './backchannel-logout';
 /**
  * Organizations (DESIGN §4.14): creating one, its page, invitations, roles, leaving and deleting.
  * Every route is for a signed-in member; to anyone else an organization doesn't exist (404).
@@ -2221,8 +2222,19 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
       );
     }
     const now = deps.now();
-    await deleteOrganization(c.env.DB, now, ctx.orgId);
-    await record(c, ctx.session, 'org.deleted', { org: ctx.orgId });
+    // Access ends now; the data goes after the grace period (DESIGN §4.45).
+    const scheduled = await scheduleOrganizationDeletion(c.env, now, {
+      orgId: ctx.orgId,
+      reason: 'owner',
+      actor: ctx.session.user.id,
+      graceDays: setting('deletion.org_grace_days') / 86_400,
+    });
+    if (scheduled.ok) {
+      await record(c, ctx.session, 'org.deleted', {
+        org: ctx.orgId,
+        purge_after: scheduled.purgeAfter,
+      });
+    }
     return c.redirect('/account/orgs?saved=org_deleted', 303);
   });
 
@@ -2846,7 +2858,11 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (who instanceof Response) return who;
     const now = deps.now();
     const oauth = authorizationServer(c.env).getOAuthApi(c.env);
-    if (await deactivate(c.env.DB, oauth, now, who.userId, ctx.orgId)) {
+    if (
+      await deactivate(c.env.DB, oauth, now, who.userId, ctx.orgId, null, () =>
+        logoutEverywhere(c.env, deps.fetch, now, who.userId),
+      )
+    ) {
       await record(c, ctx.session, 'org.account_deactivated', {
         org: ctx.orgId,
         target: who.userId,
@@ -2871,7 +2887,11 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (who instanceof Response) return who;
     const now = deps.now();
     const oauth = authorizationServer(c.env).getOAuthApi(c.env);
-    if (await signOutEverywhere(c.env.DB, oauth, who.userId, ctx.orgId)) {
+    if (
+      await signOutEverywhere(c.env.DB, oauth, who.userId, ctx.orgId, () =>
+        logoutEverywhere(c.env, deps.fetch, now, who.userId),
+      )
+    ) {
       await record(c, ctx.session, 'org.account_signed_out', {
         org: ctx.orgId,
         target: who.userId,
@@ -2962,7 +2982,12 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         400,
       );
     }
-    if (!(await removeAccount(c, now, found.member.userId))) {
+    if (
+      !(await removeAccount(c, now, found.member.userId, {
+        reason: 'organization',
+        actor: ctx.session.user.id,
+      }))
+    ) {
       return c.html(
         deleteManagedAccountPage({
           org: found.org,

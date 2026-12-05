@@ -7,6 +7,7 @@ import { authzOf, type Service } from './services';
 import type { RegisteredServiceRecord } from './service-registry';
 import { icon, type IconName } from './icons';
 import { serviceName, type Team } from './customers';
+import type { DeletionRow } from './deletion';
 import {
   GROUPS,
   ITEMS,
@@ -32,6 +33,7 @@ export type AdminTab =
   | 'apps'
   | 'services'
   | 'settings'
+  | 'deletions'
   | 'log'
   | 'team';
 
@@ -791,12 +793,18 @@ export interface AdminOrg {
   team: string | null;
   /** The apps a customer is enrolled in. */
   apps: { service: string; status: 'active' | 'suspended' }[];
+  /** Scheduled for deletion (DESIGN §4.45): when its data goes. Null otherwise. */
+  purgeAfter: number | null;
 }
 
 /** The organization's chips: suspended, its team, the apps it uses. */
 function orgChips(org: AdminOrg): string {
   return (
-    (org.status === 'suspended' ? chip('Suspended', 'alert') : '') +
+    (org.purgeAfter !== null
+      ? chip(`Deleted on ${formatDate(org.purgeAfter)}`, 'alert')
+      : org.status === 'suspended'
+        ? chip('Suspended', 'alert')
+        : '') +
     (org.team ? chip(`${serviceName(org.team)} team`, 'brand') : '') +
     org.apps
       .map((a) =>
@@ -811,6 +819,10 @@ function orgChips(org: AdminOrg): string {
 
 /** Suspend, reactivate and delete an organization; behind "More" on lists. */
 function orgManageForms(org: AdminOrg): string {
+  // Scheduled for deletion: only restoring it is left (DESIGN §4.45).
+  if (org.purgeAfter !== null) {
+    return actionForm('/admin/orgs', { action: 'restore', org: org.id }, 'Restore organization');
+  }
   return (
     (org.status === 'suspended'
       ? actionForm('/admin/orgs', { action: 'reactivate', org: org.id }, 'Reactivate')
@@ -819,7 +831,9 @@ function orgManageForms(org: AdminOrg): string {
     '<form method="post" action="/admin/orgs">' +
     '<input type="hidden" name="action" value="delete">' +
     `<input type="hidden" name="org" value="${escapeHtml(org.id)}">` +
-    `<label class="confirm"><input type="checkbox" name="confirm" value="on" required><span>Delete ${escapeHtml(org.name)}, its memberships and invitations. Members keep their accounts. This can’t be undone.</span></label>` +
+    '<label class="field"><span>Type the organization’s name to confirm</span>' +
+    '<input name="confirm_name" type="text" required autocomplete="off" spellcheck="false"></label>' +
+    '<p class="hint">Access ends at once; its data is deleted after the grace period set on Settings, and it can be restored until then. Members keep their accounts.</p>' +
     '<button class="button danger small" type="submit">Delete organization</button></form></details>'
   );
 }
@@ -1704,6 +1718,13 @@ const EVENT_LABEL: Record<AuditEvent, string> = {
   'account.deletion_started': 'Account deletion started',
   'account.deletion_stopped': 'Account deletion stopped',
   'user.deleted': 'Account deleted',
+  'org.deletion_scheduled': 'Organization scheduled for deletion',
+  'org.restored': 'Organization restored',
+  'org.purged': 'Organization’s data deleted',
+  'admin.deletion_retried': 'Deletion tried again',
+  'admin.notices_retried': 'Deletion notices sent again',
+  'admin.webhook_secret_rotated': 'Webhook signing secret made',
+  'admin.service_removed_everywhere': 'Service removed from every organization',
   'user.deletion_delivered': 'Deletion delivered to a service',
   'mfa.enrolled': 'Second factor added',
   'mfa.removed': 'Second factor removed',
@@ -1931,7 +1952,11 @@ export function adminServicesPage(
   params: AdminView & {
     services: (RegisteredServiceRecord & {
       use: { organizations: number; serviceAccounts: number; team: boolean };
+      /** The webhook has a signing secret (DESIGN §4.45). */
+      signed?: boolean;
     })[];
+    /** A signing secret just made: shown once. */
+    newSecret?: { service: string; secret: string };
   },
 ): string {
   const rows =
@@ -1964,7 +1989,11 @@ export function adminServicesPage(
                 ? `<p class="app-meta">Deletion binding: <code>${escapeHtml(s.deletionBinding)}</code></p>`
                 : '') +
               (s.deletionWebhookUrl
-                ? `<p class="app-meta">Deletion webhook: <code>${escapeHtml(s.deletionWebhookUrl)}</code></p>`
+                ? `<p class="app-meta">Deletion webhook: <code>${escapeHtml(s.deletionWebhookUrl)}</code> ${s.signed ? chip('Signed', 'good') : chip('No signing secret: nothing is sent', 'alert')}</p>`
+                : '') +
+              (params.newSecret?.service === s.id
+                ? '<div class="secret-once" role="status"><p class="section-text">The webhook’s signing secret, shown once. Give it to the service: it checks <code>X-2earl-Signature</code> (<code>t=…,v1=</code> HMAC-SHA-256 of <code>t.body</code>).</p>' +
+                  `<p><code class="secret">${escapeHtml(params.newSecret.secret)}</code></p></div>`
                 : '') +
               '<details class="panel"><summary class="panel-summary"><span>Edit service</span></summary><div class="panel-body">' +
               '<form method="post" action="/admin/services" class="stack-form">' +
@@ -1977,8 +2006,23 @@ export function adminServicesPage(
                 { action: s.enabled ? 'disable' : 'enable', id: s.id },
                 s.enabled ? 'Disable' : 'Enable',
               ) +
+              (s.deletionWebhookUrl
+                ? actionForm(
+                    '/admin/services',
+                    { action: 'webhook_secret', id: s.id },
+                    s.signed ? 'New signing secret' : 'Make signing secret',
+                  )
+                : '') +
               (inUse
-                ? ''
+                ? s.use.team
+                  ? ''
+                  : '<details class="confirm-delete"><summary>Remove everywhere…</summary>' +
+                    '<form method="post" action="/admin/services" class="stack-form">' +
+                    '<input type="hidden" name="action" value="delete_everywhere">' +
+                    `<input type="hidden" name="id" value="${escapeHtml(s.id)}">` +
+                    `<p class="section-text">Turns <strong>${escapeHtml(s.name)}</strong> off for every organization using it (${String(s.use.organizations)}), deletes its service accounts (${String(s.use.serviceAccounts)}) and its roles, then removes it from the catalog. Tokens for it stop working. This can’t be undone.</p>` +
+                    '<label class="field"><span>Type the service ID to confirm</span><input name="confirm_id" type="text" required autocomplete="off" spellcheck="false"></label>' +
+                    '<button class="button danger small" type="submit">Remove everywhere</button></form></details>'
                 : '<details class="confirm-delete"><summary>Delete…</summary>' +
                   '<form method="post" action="/admin/services" class="stack-form">' +
                   '<input type="hidden" name="action" value="delete">' +
@@ -2133,4 +2177,138 @@ export function adminSettingsPage(
   return adminPage('settings', 'Settings', groups, params, {
     lead: 'Names, links, limits and lifetimes for the whole service. A change counts from the next request; no deploy.',
   });
+}
+
+// ---- Deletions (DESIGN §4.45) --------------------------------------------------------------------
+
+const KIND_LABEL: Record<DeletionRow['kind'], string> = {
+  user: 'Account',
+  organization: 'Organization',
+  service: 'Service',
+  client: 'App',
+};
+
+const REASON_LABEL: Record<DeletionRow['reason'], string> = {
+  self: 'By its person',
+  staff: 'By staff',
+  organization: 'By its organization',
+  directory: 'By the directory',
+  temporary_expired: 'Temporary account expired',
+  api: 'Through the API',
+  owner_left: 'Its only owner left',
+  owner: 'By its owner',
+};
+
+const STATE_CHIP: Record<DeletionRow['state'], [string, 'good' | 'wait' | 'alert' | 'muted']> = {
+  scheduled: ['Scheduled', 'wait'],
+  running: ['Running', 'wait'],
+  done: ['Done', 'good'],
+  failed: ['Failed', 'alert'],
+  cancelled: ['Restored', 'muted'],
+};
+
+/** /admin/deletions: every deletion, while it runs and after, and notices services still owe. */
+export function adminDeletionsPage(
+  params: AdminView & {
+    deletions: DeletionRow[];
+    pending: PendingNotices[];
+    maxAttempts: number;
+    filter: { state: string | null; kind: string | null };
+  },
+): string {
+  const canManage = staffCan.manageOrgs(params.role);
+  const filterLink = (label: string, state: string | null, kind: string | null) => {
+    const q = [state ? `state=${state}` : '', kind ? `kind=${kind}` : ''].filter(Boolean).join('&');
+    const current = params.filter.state === state && params.filter.kind === kind;
+    return `<a class="filter${current ? ' current' : ''}" href="/admin/deletions${q ? `?${q}` : ''}"${current ? ' aria-current="true"' : ''}>${escapeHtml(label)}</a>`;
+  };
+  const filters =
+    '<nav class="filters" aria-label="Show">' +
+    filterLink('All', null, null) +
+    filterLink('Open', 'scheduled', null) +
+    filterLink('Failed', 'failed', null) +
+    filterLink('Accounts', null, 'user') +
+    filterLink('Organizations', null, 'organization') +
+    filterLink('Services', null, 'service') +
+    filterLink('Apps', null, 'client') +
+    '</nav>';
+  const rows = params.deletions
+    .map((d) => {
+      const [state, tone] = STATE_CHIP[d.state];
+      const name =
+        d.kind === 'user'
+          ? d.state === 'done'
+            ? 'Deleted account'
+            : 'Account being deleted'
+          : (d.subjectLabel ?? d.subjectId);
+      const link =
+        d.kind === 'organization' && d.state === 'scheduled'
+          ? `<a href="/admin/orgs/${escapeHtml(d.subjectId)}">${escapeHtml(name)}</a>`
+          : d.kind === 'user' && d.state !== 'done'
+            ? `<a href="/admin/users/${escapeHtml(d.subjectId)}">${escapeHtml(name)}</a>`
+            : escapeHtml(name);
+      const actions =
+        canManage && d.kind === 'organization' && d.state === 'scheduled'
+          ? actionForm('/admin/orgs', { action: 'restore', org: d.subjectId }, 'Restore')
+          : canManage && d.state === 'failed' && d.attempts >= params.maxAttempts
+            ? actionForm('/admin/deletions', { action: 'retry', id: d.id }, 'Try again')
+            : '';
+      return (
+        '<li class="admin-row"><div class="app-main">' +
+        `<p class="app-name">${link}${chip(KIND_LABEL[d.kind], 'muted')}${chip(state, tone)}</p>` +
+        facts([
+          REASON_LABEL[d.reason],
+          `Asked ${dateTime(d.requestedAt)}`,
+          d.purgeAfter && d.state === 'scheduled'
+            ? `Data deleted on ${dateTime(d.purgeAfter)}`
+            : null,
+          d.finishedAt ? `Finished ${dateTime(d.finishedAt)}` : null,
+          d.state === 'failed' || d.state === 'running'
+            ? `Step: ${d.step ?? '–'} · tries: ${String(d.attempts)}`
+            : null,
+          d.lastError ? `Last error: ${d.lastError}` : null,
+        ]) +
+        `</div>${actions ? `<div class="row-actions">${actions}</div>` : ''}</li>`
+      );
+    })
+    .join('');
+  const notices = params.pending
+    .map(
+      (p) =>
+        '<li class="admin-row"><div class="app-main">' +
+        `<p class="app-name">${escapeHtml(p.name)}${p.dead > 0 ? chip(`${String(p.dead)} given up`, 'alert') : ''}</p>` +
+        facts([
+          `${String(p.count)} waiting`,
+          `Oldest ${dateTime(p.oldest)}`,
+          p.attempts > 0 ? `Tries: ${String(p.attempts)}` : null,
+          p.lastError ? `Last error: ${p.lastError}` : null,
+        ]) +
+        '</div>' +
+        (canManage && p.dead > 0
+          ? `<div class="row-actions">${actionForm('/admin/deletions', { action: 'retry_notices', service: p.service }, 'Send again')}</div>`
+          : '') +
+        '</li>',
+    )
+    .join('');
+  return adminPage(
+    'deletions',
+    'Deletions',
+    filters +
+      '<section class="section" aria-labelledby="del-heading">' +
+      '<h2 id="del-heading">Deletions</h2>' +
+      '<p class="section-text">Access is taken away first, then the data. A step that fails is tried again on its own every 15 minutes; after eight tries it waits here.</p>' +
+      (rows ? `<ul class="admin-list">${rows}</ul>` : '<p class="empty">No deletions.</p>') +
+      '</section>' +
+      '<section class="section" aria-labelledby="notice-heading">' +
+      '<h2 id="notice-heading">Notices services still owe</h2>' +
+      '<p class="section-text">Each service is told to delete its data. Failures are tried again, less often each time; after two weeks a notice is given up until someone sends it again.</p>' +
+      (notices
+        ? `<ul class="admin-list">${notices}</ul>`
+        : '<p class="empty">Every service has been told.</p>') +
+      '</section>',
+    params,
+    {
+      lead: 'Accounts, organizations, services and apps being deleted, and what is left to do.',
+    },
+  );
 }

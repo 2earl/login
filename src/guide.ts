@@ -319,6 +319,22 @@ const ADMIN: Guide = {
       ],
     },
     {
+      id: 'deletions',
+      icon: 'trash',
+      title: 'Deletions',
+      href: '/admin/deletions',
+      intro:
+        'Every deletion of an account, organization, service or app, while it runs and after, and the notices services still owe.',
+      can: [
+        'Restore an organization during its grace period.',
+        'Try a deletion again after it stopped, and send given-up notices again.',
+      ],
+      know: [
+        'Access is taken away before data: a deletion that stops halfway leaves nobody signed in.',
+        'A finished account deletion no longer names the person: only a random reference stays.',
+      ],
+    },
+    {
       id: 'log',
       icon: 'log',
       title: 'Security log',

@@ -20,6 +20,7 @@ import { alertFor, alertOwners } from './org-alerts';
 import { page } from './pages';
 import { deactivate, isManagedBy, reactivate, signOutEverywhere } from './managed';
 import { authorizationServer } from './oauth';
+import { logoutEverywhere } from './backchannel-logout';
 import { listDomains } from './org-domains';
 import { orgAuditEvents, publicRecord } from './org-audit';
 import { listMembers, removeMember, setRole } from './orgs';
@@ -282,6 +283,8 @@ export function registerOrgApiRoutes(app: Hono<AppEnv>, deps: Deps): void {
               now,
               member.userId,
               auth.orgId,
+              null,
+              () => logoutEverywhere(c.env, deps.fetch, now, member.userId),
             )
           : await reactivate(c.env.DB, now, member.userId, auth.orgId);
       if (changed) {
@@ -450,6 +453,7 @@ export function registerOrgApiRoutes(app: Hono<AppEnv>, deps: Deps): void {
       authorizationServer(c.env).getOAuthApi(c.env),
       member.userId,
       auth.orgId,
+      () => logoutEverywhere(c.env, deps.fetch, deps.now(), member.userId),
     );
     if (!signedOut) {
       return problem(409, 'not_managed', 'The organization doesn’t manage this account.');

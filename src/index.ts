@@ -8,7 +8,7 @@ import { warnExpiringSso } from './sso-upkeep';
 import { GOOGLE_JWKS_URL } from './google';
 import { authorizationServer, type GrantProps } from './oauth';
 import { deliverDeletionNotices } from './deletion-notices';
-import { deleteAccount } from './account';
+import { deleteUser, resumeDeletions } from './deletion';
 import { audit } from './audit';
 import { dueDeletions } from './managed';
 import { deliverStreams } from './org-audit';
@@ -153,6 +153,11 @@ export default class LoginWorker extends WorkerEntrypoint<Env> {
       if (notices && (notices.failed > 0 || notices.waiting > 0)) {
         console.warn('deletion notices pending', notices.failed, notices.waiting);
       }
+      // Deletions that failed or were interrupted, and organizations whose grace period is over
+      // (DESIGN §4.45).
+      await resumeDeletions(this.env, now).catch((error: unknown) => {
+        console.error('deletions failed', error instanceof Error ? error.name : 'unknown');
+      });
       // Tokens and library clients of deleted service accounts (DESIGN §4.33).
       await cleanUpServiceAccounts(this.env).catch((error: unknown) => {
         console.error(
@@ -217,15 +222,20 @@ export default class LoginWorker extends WorkerEntrypoint<Env> {
  * like any account, and every service is told.
  */
 async function deleteDueManagedAccounts(env: Env, now: number): Promise<void> {
-  const oauth = authorizationServer(env).getOAuthApi(env);
   for (const userId of await dueDeletions(env.DB, now)) {
     const org = await env.DB.prepare('SELECT managed_by FROM users WHERE id = ?')
       .bind(userId)
       .first<{ managed_by: string | null }>();
-    await deleteAccount(env.DB, oauth, userId, now, null);
-    await audit(env.DB, now, 'org.account_deletion_due', {
-      detail: { org: org?.managed_by ?? null },
+    const result = await deleteUser(env, now, {
+      userId,
+      reason: 'directory',
+      actor: org?.managed_by ?? null,
+      ipPrefix: null,
     });
+    if (result.ok) {
+      await audit(env.DB, now, 'org.account_deletion_due', {
+        detail: { org: org?.managed_by ?? null },
+      });
+    }
   }
-  await deliverDeletionNotices(env, now);
 }

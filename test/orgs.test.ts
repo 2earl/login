@@ -1,9 +1,9 @@
 import { env, exports } from 'cloudflare:workers';
 import { makeStaff } from './staff-helpers';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { deleteAccount } from '../src/account';
+import { deleteUser, resumeDeletions } from '../src/deletion';
 import { deliverDeletionNotices } from '../src/deletion-notices';
-import { authorizationServer, setOAuthClock } from '../src/oauth';
+import { setOAuthClock } from '../src/oauth';
 import { userClaims } from '../src/oidc';
 import { canRemove, canSetRole, orgName } from '../src/orgs';
 import {
@@ -382,15 +382,34 @@ describe('deleting', () => {
     expect(await wrong.text()).toContain('doesn’t match');
     const done = await post(ada, `/orgs/${orgId}/delete`, { name: 'Acme Research' });
     expect(done.headers.get('Location')).toBe('/account/orgs?saved=org_deleted');
+    // Access ends at once; the data stays for the grace period (DESIGN §4.45).
+    expect(await count('organizations', "status = 'suspended' AND purge_after IS NOT NULL")).toBe(
+      1,
+    );
+    expect(await count('deletions', "kind = 'organization' AND state = 'scheduled'")).toBe(1);
+    expect(await count('org_deletion_notices')).toBe(0);
+    // Not yet due: nothing happens.
+    await resumeDeletions(env, now + 86_400);
+    expect(await count('organizations')).toBe(1);
+    // After 30 days the cron purges it.
+    await resumeDeletions(env, now + 31 * 86_400);
     expect(await count('organizations')).toBe(0);
+    expect(await count('deletions', "kind = 'organization' AND state = 'done'")).toBe(1);
     expect(await count('org_members')).toBe(0);
     expect(await count('org_invitations')).toBe(0);
-    // Emanet keeps data for organizations (its creditors): a notice is recorded in the same step,
-    // and the scheduled delivery tells it.
-    // Services that keep data for organizations hear of it: Emanet, KYC, and HR (organizationEvents).
-    expect(await count('org_deletion_notices', "service = 'emanet' AND org_id = ?", orgId)).toBe(1);
-    expect(await count('org_deletion_notices', "service = 'kyc' AND org_id = ?", orgId)).toBe(1);
-    expect(await count('org_deletion_notices', "service = 'hr' AND org_id = ?", orgId)).toBe(1);
+    // Services that keep data for organizations hear of it: Emanet, KYC, and HR
+    // (organizationEvents). The purge tells them at once; what isn't taken waits for the cron.
+    const keepers = ['emanet', 'kyc', 'hr'];
+    for (const service of keepers) {
+      const told =
+        (await count('org_deletion_notices', 'service = ? AND org_id = ?', service, orgId)) +
+        (await count(
+          'audit_events',
+          "event = 'org.deletion_delivered' AND json_extract(detail, '$.service') = ?",
+          service,
+        ));
+      expect(told, service).toBe(1);
+    }
     expect(await count('org_deletion_notices', "service NOT IN ('emanet', 'kyc', 'hr')")).toBe(0);
   });
 
@@ -408,9 +427,15 @@ describe('deleting', () => {
     expect(page).toContain('The organization “Alone”, which has no other members');
     expect(page).toContain('Your ownership of “Shared”: Cy Example becomes its owner');
 
-    const oauth = authorizationServer(env).getOAuthApi(env);
-    const plan = await deleteAccount(env.DB, oauth, ada.id, now, null);
-    expect(plan.passed.map((p) => p.to)).toEqual([cy.id]);
+    const result = await deleteUser(env, now, {
+      userId: ada.id,
+      reason: 'self',
+      actor: ada.id,
+      ipPrefix: null,
+      notify: false,
+    });
+    if (!result.ok) throw new Error('deletion failed');
+    expect(result.plan.passed.map((p) => p.to)).toEqual([cy.id]);
     expect(await roleOf(shared, cy.id)).toBe('owner');
     expect(await roleOf(shared, bob.id)).toBe('member');
     expect(await count('organizations', 'id = ?', alone)).toBe(0);

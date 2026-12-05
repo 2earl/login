@@ -149,6 +149,7 @@ export async function signIn(
 
 export async function resetDatabase(): Promise<void> {
   await env.DB.batch([
+    env.DB.prepare('DELETE FROM deletions'),
     env.DB.prepare('DELETE FROM deletion_notices'),
     env.DB.prepare('DELETE FROM org_deletion_notices'),
     env.DB.prepare('DELETE FROM iam_policy_attachments'),

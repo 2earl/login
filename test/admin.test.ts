@@ -4,6 +4,7 @@ import { makeStaff } from './staff-helpers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { authorizationServer, setOAuthClock } from '../src/oauth';
 import { totpCode, totpStep } from '../src/totp';
+import { loadConfig } from '../src/config';
 import {
   FakeGoogle,
   NOW,
@@ -418,11 +419,42 @@ describe('organizations in /admin (DESIGN §4.14)', () => {
     expect((await post('/admin/orgs', { action: 'reactivate', org: orgId })).status).toBe(303);
     expect(await count('organizations', "status = 'active'")).toBe(1);
 
+    // The name must be typed (DESIGN §4.45).
     expect((await post('/admin/orgs', { action: 'delete', org: orgId })).status).toBe(400);
-    const deleted = await post('/admin/orgs', { action: 'delete', org: orgId, confirm: 'on' });
-    expect(deleted.headers.get('Location')).toBe('/admin/orgs?done=org_deleted');
+    expect(
+      (await post('/admin/orgs', { action: 'delete', org: orgId, confirm_name: 'Other' })).status,
+    ).toBe(400);
+    const deleted = await post('/admin/orgs', {
+      action: 'delete',
+      org: orgId,
+      confirm_name: 'Other’s team',
+    });
+    expect(deleted.headers.get('Location')).toBe('/admin/orgs?done=org_scheduled');
+    expect(await count('organizations', "status = 'suspended' AND purge_after IS NOT NULL")).toBe(
+      1,
+    );
+    // Its owner may not undo the suspension; staff can't reactivate it either: only restore.
+    expect((await post('/admin/orgs', { action: 'reactivate', org: orgId })).status).toBe(409);
+    const restored = await post('/admin/orgs', { action: 'restore', org: orgId });
+    expect(restored.headers.get('Location')).toBe('/admin/orgs?done=org_restored');
+    expect(await count('organizations', "status = 'active' AND purge_after IS NULL")).toBe(1);
+    expect(await count('deletions', "state = 'cancelled'")).toBe(1);
+
+    // With no grace period it goes at once.
+    await env.DB.prepare(
+      "INSERT INTO settings (key, value, updated_at) VALUES ('config.deletion.org_grace_days', '0', 0)",
+    ).run();
+    await loadConfig(env.DB);
+    const gone = await post('/admin/orgs', {
+      action: 'delete',
+      org: orgId,
+      confirm_name: 'Other’s team',
+    });
+    expect(gone.headers.get('Location')).toBe('/admin/orgs?done=org_deleted');
     expect(await count('organizations')).toBe(0);
-    expect(await count('audit_events', "event = 'admin.org_deleted'")).toBe(1);
+    expect(await count('audit_events', "event = 'admin.org_deleted'")).toBe(2);
+    await env.DB.prepare("DELETE FROM settings WHERE key = 'config.deletion.org_grace_days'").run();
+    await loadConfig(env.DB);
   });
 
   it('answers 404 to anyone but the owner', async () => {

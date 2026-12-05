@@ -378,7 +378,7 @@ describe('account deletion', () => {
       "SELECT actor_user_id, detail FROM audit_events WHERE event = 'user.deleted'",
     ).first<{ actor_user_id: string; detail: string }>();
     expect(deleted?.actor_user_id).toMatch(/^deleted:/);
-    expect(JSON.parse(deleted?.detail ?? '{}')).toEqual({ grants: 1 });
+    expect(JSON.parse(deleted?.detail ?? '{}')).toEqual({ grants: 1, reason: 'self' });
     expect(
       await count('audit_events', 'actor_user_id = ?', deleted?.actor_user_id),
     ).toBeGreaterThan(1);

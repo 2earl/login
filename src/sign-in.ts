@@ -1,4 +1,4 @@
-import { deleteAccount } from './account';
+import { deleteUser, type DeletionReason } from './deletion';
 import type { OwnershipPlan } from './orgs';
 import { claimProvisioned } from './scim';
 import { managerOf, ssoRequiredBy } from './managed';
@@ -11,7 +11,6 @@ const METHOD_LABEL: Record<PolicyMethod, string> = {
 };
 import { audit } from './audit';
 import { sha256Hex } from './crypto';
-import { deliverDeletionNotices } from './deletion-notices';
 import {
   CONSENT_APPROVALS_COOKIE,
   SESSION_COOKIE,
@@ -21,8 +20,7 @@ import {
   workerCtx,
   type AppContext,
 } from './http';
-import { notify, sendMail, noticeMail, type Notice, type NoticeContext } from './mail';
-import { authorizationServer } from './oauth';
+import { notify, type Notice, type NoticeContext } from './mail';
 import { MESSAGES, messagePage, type Message } from './pages';
 import { safeReturnTo } from './return-to';
 import { createSession, deleteSession, type SignInMethod } from './sessions';
@@ -147,26 +145,22 @@ export function managedDeletion(org: string): Message {
  * Deletes the account and tells everyone who needs to know: services, new owners of its
  * organizations, and the person, at the address it had. False if the deletion failed.
  */
-export async function removeAccount(c: AppContext, now: number, userId: string): Promise<boolean> {
-  const address = await c.env.DB.prepare('SELECT primary_email FROM users WHERE id = ?')
-    .bind(userId)
-    .first<{ primary_email: string | null }>();
-  const oauth = authorizationServer(c.env).getOAuthApi(c.env);
-  try {
-    const plan = await deleteAccount(c.env.DB, oauth, userId, now, clientIp(c));
-    tellNewOwners(c, plan);
-    // Tell every service now; the cron retries whatever doesn't go through.
-    workerCtx(c).waitUntil(deliverDeletionNotices(c.env, now));
-  } catch (error) {
-    console.error('account deletion failed', error instanceof Error ? error.name : 'unknown');
-    return false;
-  }
-  // The account is gone, so the address is taken from before; this is the last email.
-  if (address?.primary_email) {
-    const mail = noticeMail({ kind: 'account_deleted' }, noticeContext(c, now));
-    workerCtx(c).waitUntil(sendMail(c.env, address.primary_email, mail));
-  }
-  return true;
+export async function removeAccount(
+  c: AppContext,
+  now: number,
+  userId: string,
+  options: { reason?: DeletionReason; actor?: string | null; notify?: boolean } = {},
+): Promise<boolean> {
+  // One pipeline for every deletion (DESIGN §4.45): access first, then data, then everyone told.
+  const result = await deleteUser(c.env, now, {
+    userId,
+    reason: options.reason ?? 'self',
+    actor: options.actor === undefined ? userId : options.actor,
+    ipPrefix: clientIp(c),
+    notify: options.notify ?? true,
+    context: noticeContext(c, now),
+  });
+  return result.ok;
 }
 
 /** The person's own deletion: the account goes, and so does this browser's session. */

@@ -3260,6 +3260,119 @@ export const tr: Catalog = {
     '“{0}” must be a whole number from {1} to {2}. Nothing was saved.':
       '“{0}” {1} ile {2} arasında bir tam sayı olmalıdır. Hiçbir şey kaydedilmedi.',
     'Setting changed': 'Ayar değiştirildi',
+    // Deletions (DESIGN §4.45).
+    Deletions: 'Silmeler',
+    Deletion: 'Silme',
+    'Accounts, organizations, services and apps being deleted, and what is left to do.':
+      'Silinmekte olan hesaplar, kurumlar, hizmetler ve uygulamalar ile geriye kalan işler.',
+    All: 'Tümü',
+    Failed: 'Başarısız',
+    Scheduled: 'Planlandı',
+    Running: 'Sürüyor',
+    Restored: 'Geri alındı',
+    Service: 'Hizmet',
+    Restore: 'Geri al',
+    'Restore organization': 'Kurumu geri al',
+    'Access is taken away first, then the data. A step that fails is tried again on its own every 15 minutes; after eight tries it waits here.':
+      'Önce erişim, sonra veriler kaldırılır. Başarısız olan bir adım her 15 dakikada bir kendiliğinden yeniden denenir; sekiz denemeden sonra burada bekler.',
+    'No deletions.': 'Silme yok.',
+    'Notices services still owe': 'Hizmetlerin henüz yerine getirmediği bildirimler',
+    'Each service is told to delete its data. Failures are tried again, less often each time; after two weeks a notice is given up until someone sends it again.':
+      'Her hizmete verilerini silmesi bildirilir. Başarısız olanlar her seferinde daha seyrek olarak yeniden denenir; iki hafta sonra bir bildirim, biri onu yeniden gönderene kadar bırakılır.',
+    'Every service has been told.': 'Tüm hizmetlere bildirildi.',
+    'Deleted account': 'Silinmiş hesap',
+    'Account being deleted': 'Silinmekte olan hesap',
+    'By its person': 'Sahibi tarafından',
+    'By staff': 'Personel tarafından',
+    'By its organization': 'Kurumu tarafından',
+    'By the directory': 'Dizin tarafından',
+    'Temporary account expired': 'Geçici hesabın süresi doldu',
+    'Through the API': 'API üzerinden',
+    'Its only owner left': 'Tek sahibi ayrıldı',
+    'By its owner': 'Sahibi tarafından',
+    'Asked {0}': 'İstendi: {0}',
+    'Data deleted on {0}': 'Verilerin silineceği tarih: {0}',
+    'Deleted on {0}': '{0} tarihinde silinecek',
+    'Finished {0}': 'Bitti: {0}',
+    'Step: {0} · tries: {1}': 'Adım: {0} · deneme: {1}',
+    'Last error: {0}': 'Son hata: {0}',
+    'Oldest {0}': 'En eskisi {0}',
+    'Tries: {0}': 'Deneme: {0}',
+    '{0} given up': '{0} bırakıldı',
+    'It runs again within 15 minutes.': '15 dakika içinde yeniden çalışır.',
+    'Nothing to try again.': 'Yeniden denenecek bir şey yok.',
+    'The notices are sent again.': 'Bildirimler yeniden gönderiliyor.',
+    'Accounts are deleted at once when their person or staff ask. An organization loses access at once and its data goes after the grace period; staff can restore it until then.':
+      'Hesaplar, sahibi ya da personel istediğinde hemen silinir. Bir kurum erişimini hemen kaybeder ve verileri bekleme süresinden sonra silinir; personel o zamana kadar onu geri alabilir.',
+    'A deleted organization can be restored for':
+      'Silinen bir kurum şu süre boyunca geri alınabilir',
+    'Access ends at once; its data is deleted after the grace period set on Settings, and it can be restored until then. Members keep their accounts.':
+      'Erişim hemen sona erer; verileri Ayarlar’da belirlenen bekleme süresinden sonra silinir ve o zamana kadar geri alınabilir. Üyeler hesaplarını korur.',
+    'Type the organization’s name exactly to delete it. Nothing was deleted.':
+      'Silmek için kurumun adını tam olarak yazın. Hiçbir şey silinmedi.',
+    'That organization is scheduled for deletion. Restore it first.':
+      'Bu kurum silinmek üzere planlandı. Önce geri alın.',
+    'That organization isn’t scheduled for deletion.': 'Bu kurum silinmek üzere planlanmadı.',
+    'That organization is already being deleted.': 'Bu kurum zaten siliniyor.',
+    'Organization scheduled for deletion. Access ended now; its data goes after the grace period, and it can be restored until then.':
+      'Kurum silinmek üzere planlandı. Erişim şimdi sona erdi; verileri bekleme süresinden sonra silinir ve o zamana kadar geri alınabilir.',
+    'Organization restored as it was.': 'Kurum olduğu gibi geri alındı.',
+    'The deletion couldn’t finish. Access was taken away; it is tried again on its own (Deletions).':
+      'Silme tamamlanamadı. Erişim kaldırıldı; kendiliğinden yeniden denenecek (Silmeler).',
+    'That app couldn’t be deleted. It is tried again on its own (Deletions).':
+      'Bu uygulama silinemedi. Kendiliğinden yeniden denenecek (Silmeler).',
+    Signed: 'İmzalı',
+    'No signing secret: nothing is sent': 'İmzalama sırrı yok: hiçbir şey gönderilmiyor',
+    'New signing secret': 'Yeni imzalama sırrı',
+    'Make signing secret': 'İmzalama sırrı oluştur',
+    'The webhook’s signing secret, shown once. Give it to the service: it checks <0>X-2earl-Signature</0> (<1>t=…,v1=</1> HMAC-SHA-256 of <2>t.body</2>).':
+      'Webhook’un imzalama sırrı, yalnızca bir kez gösterilir. Hizmete verin: hizmet <0>X-2earl-Signature</0> başlığını denetler (<2>t.body</2> üzerinden <1>t=…,v1=</1> HMAC-SHA-256).',
+    'Signing secret made. The earlier one, if any, no longer works.':
+      'İmzalama sırrı oluşturuldu. Varsa öncekisi artık çalışmaz.',
+    'Remove everywhere…': 'Her yerden kaldır…',
+    'Remove everywhere': 'Her yerden kaldır',
+    'Turns <0>{0}</0> off for every organization using it ({1}), deletes its service accounts ({2}) and its roles, then removes it from the catalog. Tokens for it stop working. This can’t be undone.':
+      '<0>{0}</0> hizmetini onu kullanan her kurum için kapatır ({1}), hizmet hesaplarını ({2}) ve rollerini siler, ardından katalogdan kaldırır. Onun için verilen belirteçler çalışmaz olur. Bu geri alınamaz.',
+    'Type the service ID to confirm': 'Onaylamak için hizmet kimliğini yazın',
+    'Type the service ID exactly to remove it. Nothing changed.':
+      'Kaldırmak için hizmet kimliğini tam olarak yazın. Hiçbir şey değişmedi.',
+    'That service has an app team. Delete the team organization first.':
+      'Bu hizmetin bir uygulama ekibi var. Önce ekip kurumunu silin.',
+    'The service couldn’t be removed completely. It is tried again on its own (Deletions).':
+      'Hizmet tamamen kaldırılamadı. Kendiliğinden yeniden denenecek (Silmeler).',
+    'Service removed everywhere.': 'Hizmet her yerden kaldırıldı.',
+    'Organization scheduled for deletion': 'Kurum silinmek üzere planlandı',
+    'Organization restored': 'Kurum geri alındı',
+    'Organization’s data deleted': 'Kurumun verileri silindi',
+    'Deletion tried again': 'Silme yeniden denendi',
+    'Deletion notices sent again': 'Silme bildirimleri yeniden gönderildi',
+    'Webhook signing secret made': 'Webhook imzalama sırrı oluşturuldu',
+    'Service removed from every organization': 'Hizmet her kurumdan kaldırıldı',
+    'The organization “{0}” was deleted': '“{0}” kurumu silindi',
+    'Its members, settings and access are gone.': 'Üyeleri, ayarları ve erişimi kaldırıldı.',
+    'Your organization was deleted': 'Kurumunuz silindi',
+    'The organization “{0}”, which you own, was deleted with its members, settings and machine access. Accounts it managed are their people’s own again.':
+      'Sahibi olduğunuz “{0}” kurumu üyeleri, ayarları ve makine erişimiyle birlikte silindi. Yönettiği hesaplar yeniden sahiplerine ait.',
+    'If you didn’t expect this, reply to this email.':
+      'Bunu beklemiyorsanız bu e-postayı yanıtlayın.',
+    'The organization “{0}” will be deleted': '“{0}” kurumu silinecek',
+    'Access ended now; its data goes on {0}.':
+      'Erişim şimdi sona erdi; verileri {0} tarihinde silinecek.',
+    'Your organization is scheduled for deletion': 'Kurumunuz silinmek üzere planlandı',
+    'The organization “{0}”, which you own, was scheduled for deletion. Its members can’t use it any more, and its service accounts lost their access.':
+      'Sahibi olduğunuz “{0}” kurumu silinmek üzere planlandı. Üyeleri artık onu kullanamaz ve hizmet hesapları erişimlerini kaybetti.',
+    'Its data is deleted for good on {0}. Until then it can be restored as it was: reply to this email if that’s what you want.':
+      'Verileri {0} tarihinde kalıcı olarak silinecek. O zamana kadar olduğu gibi geri alınabilir: bunu istiyorsanız bu e-postayı yanıtlayın.',
+    'Every deletion of an account, organization, service or app, while it runs and after, and the notices services still owe.':
+      'Bir hesabın, kurumun, hizmetin ya da uygulamanın her silinmesi, sürerken ve sonrasında, ve hizmetlerin henüz yerine getirmediği bildirimler.',
+    'Restore an organization during its grace period.':
+      'Bir kurumu bekleme süresi içinde geri alın.',
+    'Try a deletion again after it stopped, and send given-up notices again.':
+      'Duran bir silmeyi yeniden deneyin ve bırakılmış bildirimleri yeniden gönderin.',
+    'Access is taken away before data: a deletion that stops halfway leaves nobody signed in.':
+      'Erişim verilerden önce kaldırılır: yarıda kalan bir silme kimseyi oturumda bırakmaz.',
+    'A finished account deletion no longer names the person: only a random reference stays.':
+      'Tamamlanmış bir hesap silme artık kişiyi adlandırmaz: yalnızca rastgele bir başvuru kalır.',
     // Words and addresses (DESIGN §4.44).
     'Names, links, limits and lifetimes for the whole service. A change counts from the next request; no deploy.':
       'Tüm hizmet için adlar, bağlantılar, sınırlar ve süreler. Değişiklik bir sonraki istekten itibaren geçerlidir; dağıtım gerekmez.',

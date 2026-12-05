@@ -27,7 +27,8 @@ interface Item {
   max: number;
 }
 
-export type GroupId = 'brand' | 'mail' | 'signin' | 'mfa' | 'orgs' | 'machines' | 'access';
+export type GroupId =
+  'brand' | 'mail' | 'signin' | 'mfa' | 'orgs' | 'machines' | 'access' | 'deletion';
 
 export const GROUPS: Readonly<Record<GroupId, { name: string; about: string }>> = {
   brand: {
@@ -61,6 +62,11 @@ export const GROUPS: Readonly<Record<GroupId, { name: string; about: string }>> 
   access: {
     name: 'Roles and access',
     about: 'Limits for custom roles, role assignments, policies and temporary access.',
+  },
+  deletion: {
+    name: 'Deletion',
+    about:
+      'Accounts are deleted at once when their person or staff ask. An organization loses access at once and its data goes after the grace period; staff can restore it until then.',
   },
 };
 
@@ -329,6 +335,15 @@ export const ITEMS = {
     5,
     1,
     50,
+  ),
+
+  'deletion.org_grace_days': item(
+    'deletion',
+    'A deleted organization can be restored for',
+    'days',
+    30,
+    0,
+    90,
   ),
 } as const satisfies Record<string, Item>;
 
