@@ -223,6 +223,42 @@ describe('signing in with 2earl', () => {
     expect(wrongAudience.status).toBe(401);
   });
 
+  it('signs the person in to a service’s app too: openid beside its scopes (§4.57)', async () => {
+    const both = await authorizePath({
+      scope: 'openid mcp:tools.read',
+      resource: RES.MCP_RESOURCE,
+    });
+    const { location, html } = await approve(both.path, ['openid', 'mcp:tools.read']);
+    expect(html).toContain('value="mcp:tools.read"');
+    const { body } = await token({
+      grant_type: 'authorization_code',
+      code: location.searchParams.get('code') ?? '',
+      redirect_uri: REDIRECT_URI,
+      client_id: clientId,
+      code_verifier: both.verifier,
+      resource: RES.MCP_RESOURCE,
+    });
+    expect(String(body.scope).split(' ').sort()).toEqual(['mcp:tools.read', 'openid']);
+    const { payload } = await verified(body.id_token);
+    expect(payload.sid).toEqual(expect.any(String));
+    expect(payload.nonce).toBe('rp-nonce-123');
+    // No address or name without login's own scopes, and the token still isn't for UserInfo.
+    expect(payload.email).toBeUndefined();
+    const info = await call(app, '/userinfo', {
+      headers: { Authorization: `Bearer ${String(body.access_token)}` },
+    });
+    expect(info.status).toBe(401);
+
+    // The account's details stay login's own.
+    const details = await authorizePath({
+      scope: 'openid email mcp:tools.read',
+      resource: RES.MCP_RESOURCE,
+    });
+    const refused = await call(app, details.path, { cookies: { '__Host-session': session } });
+    const back = new URL(refused.headers.get('Location') ?? 'about:blank');
+    expect(back.searchParams.get('error')).toBe('invalid_scope');
+  });
+
   it('gives each site its own subject, and the same one again on the next sign-in', async () => {
     const first = decodeJwt(String((await signInWith2earl()).body.id_token)).sub;
     const again = decodeJwt(String((await signInWith2earl()).body.id_token)).sub;
@@ -275,9 +311,9 @@ describe('signing in with 2earl', () => {
     expect(response.status).toBe(400);
   });
 
-  it('never mixes openid with a service’s scopes, and needs a resource it can tell without openid', async () => {
+  it('never mixes the account’s details with a service’s scopes, and needs a resource it can tell without openid', async () => {
     const mixed = await authorizePath({
-      scope: 'openid mcp:tools.read',
+      scope: 'openid profile mcp:tools.read',
       resource: RES.MCP_RESOURCE,
     });
     const one = await call(app, mixed.path, { cookies: { '__Host-session': session } });
