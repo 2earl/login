@@ -1,9 +1,10 @@
+import { clientIconPath, serviceIconPath } from './app-icons';
 import type { MailHealth } from './mail-health';
 import type { AuditEvent } from './audit';
 import type { PendingNotices } from './deletion-notices';
 import type { ResourceServer } from './introspection';
 import type { SetupInvitation } from './org-setup';
-import { escapeHtml, formatDate, page } from './pages';
+import { appIcon, escapeHtml, formatDate, page } from './pages';
 import { authzOf, type Service } from './services';
 import type { RegisteredServiceRecord } from './service-registry';
 import { icon, type IconName } from './icons';
@@ -1565,6 +1566,7 @@ export function adminAppsPage(
           .map(
             (app) =>
               '<li class="admin-row">' +
+              appIcon(clientIconPath(app.clientId)) +
               `<div class="app-main"><p class="app-name">${escapeHtml(hostOf(app.clientId))}${chip('Verified', 'good')}</p>` +
               `<p class="app-sub"><code>${escapeHtml(app.clientId)}</code></p>` +
               facts([
@@ -1583,6 +1585,7 @@ export function adminAppsPage(
           .map(
             (app) =>
               '<li class="admin-row">' +
+              appIcon(clientIconPath(app.clientId)) +
               `<div class="app-main"><p class="app-name">${escapeHtml(app.name ?? 'Unnamed app')}</p>` +
               `<p class="app-meta">Client ID <code>${escapeHtml(app.clientId)}</code></p>` +
               `<p class="app-meta">${app.redirectUris.map((u) => escapeHtml(u)).join('<br>')}</p></div>` +
@@ -2013,6 +2016,7 @@ function serviceFields(s: RegisteredServiceRecord | null): string {
       : '<label class="field"><span>Service ID (lowercase, e.g. billing; never changes)</span><input name="id" type="text" required pattern="[a-z][a-z0-9_-]{1,30}" maxlength="31" placeholder="billing" autocomplete="off" spellcheck="false"></label>') +
     `<label class="field"><span>Display name</span><input name="name" type="text" required maxlength="80" value="${escapeHtml(s?.name ?? '')}" placeholder="2earl Billing" autocomplete="off"></label>` +
     `<label class="field"><span>Canonical resource URL (https): the audience of its tokens</span><input name="resource" type="url" required value="${escapeHtml(s?.resource ?? '')}" placeholder="https://billing.2earl.com" autocomplete="off"></label>` +
+    `<label class="field"><span>Icon URL (optional, https: PNG, JPEG, WebP, ICO or SVG; empty uses the site’s own icon)</span><input name="icon_url" type="url" maxlength="500" value="${escapeHtml(s?.iconUrl ?? '')}" placeholder="https://billing.2earl.com/icon.png" autocomplete="off"></label>` +
     `<label class="field"><span>Scopes (one per line: <code>${escapeHtml(id)}:&lt;scope&gt; = Consent description</code>)</span>` +
     `<textarea name="scopes" rows="${String(Math.max(3, Object.keys(s?.scopes ?? {}).length + 1))}" required spellcheck="false" placeholder="billing:invoices.read = Read your organization’s invoices">${escapeHtml(scopesText)}</textarea></label>` +
     '<label class="field"><span>Endpoints (optional JSON): narrower addresses of the service, each with some of its scopes</span>' +
@@ -2077,7 +2081,9 @@ export function adminServicesPage(
           .map((s) => {
             const inUse = s.use.organizations > 0 || s.use.serviceAccounts > 0 || s.use.team;
             return (
-              '<li class="admin-row"><div class="app-main">' +
+              '<li class="admin-row">' +
+              appIcon(serviceIconPath(s.id)) +
+              '<div class="app-main">' +
               `<p class="app-name">${escapeHtml(s.name)} ${chip(s.enabled ? 'Enabled' : 'Disabled', s.enabled ? 'good' : 'alert')}` +
               (s.authz?.customers ? ` ${chip('Customer app', 'good')}` : '') +
               (s.authz ? ` ${chip('Roles', 'muted')}` : '') +

@@ -34,6 +34,7 @@ export async function connectedApps(
           : grant.scope.map(scopeLabel);
         return {
           grantId: grant.id,
+          clientId: grant.clientId,
           name,
           domain,
           scopes,

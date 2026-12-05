@@ -1,3 +1,4 @@
+import { registerIconRoutes } from './app-icons';
 import {
   AuthorizationError,
   CimdFetchError,
@@ -63,7 +64,7 @@ import { registerIntrospection } from './introspection';
 import { CLAIM_GRANT, claimTokenResponse, registerAgentRoutes } from './agent-registration';
 import { DEVICE_GRANT, deviceTokenResponse, registerDeviceRoutes } from './device';
 import { resolveScopeLabel, resolveServiceForResource } from './service-registry';
-import { catalogLoaded, scopesFor, type Service } from './services';
+import { IDENTITY, catalogLoaded, scopesFor, type Service } from './services';
 import {
   MESSAGES,
   accountDeletedPage,
@@ -1006,6 +1007,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   // password (§4.47): the old address says where to go.
   app.get('/login/test', (c) => c.html(messagePage(MESSAGES.testAccountsMoved, 'Moved'), 410));
   registerPasswordRoutes(app, deps);
+  registerIconRoutes(app, deps);
   registerAdminRoutes(app, deps);
   registerOrgRoutes(app, deps);
   registerScimRoutes(app, deps);
@@ -1311,6 +1313,9 @@ export function createApp(deps: Deps): Hono<AppEnv> {
           ? null
           : { value: orgParam, name: orgName, mac: await orgMac(c.env, consent.handle, orgParam) },
       clientName: details.clientName,
+      clientId: request.clientId,
+      // login's own (OpenID Connect) has no service icon: the 2earl mark is already shown.
+      serviceId: service.id === IDENTITY.id ? null : service.id,
       account: session.user.primaryEmail ?? session.user.displayName ?? null,
       clientDomain: details.clientDomain ?? null,
       trusted: Boolean(trusted),

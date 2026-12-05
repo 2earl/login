@@ -2003,6 +2003,8 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           organizationEvents: form.get('organization_events') === '1',
           deletionBinding: field('deletion_binding'),
           deletionWebhookUrl: field('deletion_webhook_url') || null,
+          // Its icon on consent and in lists (DESIGN §4.56); empty: its site's.
+          ...(form.has('icon_url') ? { iconUrl: field('icon_url') } : {}),
           // The account events it hears (DESIGN §4.51).
           events: (['user', 'membership', 'organization'] as const).filter(
             (g) => form.get(`ev_${g}`) === '1',
@@ -2046,6 +2048,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
             'First-party clients: each scope of this service maps to a list of https client IDs.',
           invalid_binding: 'The Service Binding name is upper case, as in wrangler.jsonc.',
           invalid_webhook: 'Deletion webhook URL must be https.',
+          invalid_icon: 'The icon URL must be https.',
           invalid_authz:
             'The permissions and roles are invalid, or name something not prefixed with the service ID.',
         };
