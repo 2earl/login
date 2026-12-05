@@ -134,7 +134,7 @@ export function registerIntrospection(app: Hono<AppEnv>, deps: Deps): void {
     if (!server) {
       return c.json({ error: 'invalid_client' }, 401, {
         ...NO_STORE,
-        'WWW-Authenticate': 'Basic realm="login.2earl.com", charset="UTF-8"',
+        'WWW-Authenticate': `Basic realm="${new URL(c.env.ISSUER).host}", charset="UTF-8"`,
       });
     }
     const form = await c.req.raw.formData().catch(() => null);

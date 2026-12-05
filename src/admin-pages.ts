@@ -1929,6 +1929,21 @@ function serviceFields(s: RegisteredServiceRecord | null): string {
     '<label class="field"><span>First-party clients (optional JSON): scopes only these client IDs may ask for, such as the app’s own sign-in. Organizations can’t give these scopes to service accounts</span>' +
     `<textarea name="first_party_clients_json" rows="3" spellcheck="false" placeholder='{"billing:console":["https://billing.2earl.com/oauth/client.json"]}'>${escapeHtml(json(s?.firstPartyClients, !s || Object.keys(s.firstPartyClients).length === 0))}</textarea></label>` +
     `<label class="field"><span>Account deletion and export: Service Binding name (optional; must exist in login’s wrangler.jsonc)</span><input name="deletion_binding" type="text" pattern="[A-Z][A-Z0-9_]{0,62}" value="${escapeHtml(s?.deletionBinding ?? '')}" placeholder="BILLING_EVENTS" autocomplete="off" spellcheck="false"></label>` +
+    '<fieldset class="field"><legend>People directory (the <code>Directory</code> entrypoint)</legend>' +
+    (
+      [
+        ['findByEmail', 'Find an account by its verified address'],
+        ['profiles', 'Read accounts’ address and name by ID'],
+        ['search', 'Search people by address or name'],
+        ['searchOrganizations', 'Search customer organizations'],
+      ] as const
+    )
+      .map(
+        ([key, label]) =>
+          `<label class="confirm"><input type="checkbox" name="dir_${key}" value="1"${s?.directory[key] ? ' checked' : ''}><span>${label}</span></label>`,
+      )
+      .join('') +
+    '</fieldset>' +
     `<label class="field"><span>Account deletion: webhook URL (optional, https; needs no deploy)</span><input name="deletion_webhook_url" type="url" value="${escapeHtml(s?.deletionWebhookUrl ?? '')}" placeholder="https://billing.2earl.com/webhooks/account-events" autocomplete="off"></label>` +
     `<label class="confirm"><input type="checkbox" name="dpop" value="1"${s?.dpop ? ' checked' : ''}><span>The resource checks DPoP proofs</span></label>` +
     `<label class="confirm"><input type="checkbox" name="organization_events" value="1"${s?.organizationEvents ? ' checked' : ''}><span>Keeps data for organizations: tell it when one is deleted</span></label>` +

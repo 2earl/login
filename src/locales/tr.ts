@@ -3260,6 +3260,13 @@ export const tr: Catalog = {
     '“{0}” must be a whole number from {1} to {2}. Nothing was saved.':
       '“{0}” {1} ile {2} arasında bir tam sayı olmalıdır. Hiçbir şey kaydedilmedi.',
     'Setting changed': 'Ayar değiştirildi',
+    // Configurable for other companies (DESIGN §4.48).
+    'People directory (the <0>Directory</0> entrypoint)':
+      'Kişi dizini (<0>Directory</0> giriş noktası)',
+    'Find an account by its verified address': 'Bir hesabı doğrulanmış adresiyle bul',
+    'Read accounts’ address and name by ID': 'Hesapların adresini ve adını kimlikle oku',
+    'Search people by address or name': 'Kişileri adrese ya da ada göre ara',
+    'Search customer organizations': 'Müşteri kurumlarını ara',
     // Temporary users (DESIGN §4.47).
     'Temporary users': 'Geçici kullanıcılar',
     'Temporary user': 'Geçici kullanıcı',

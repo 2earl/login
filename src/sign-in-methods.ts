@@ -1,3 +1,4 @@
+import { ownerUserId } from './staff';
 /**
  * The ways people sign in to 2earl (DESIGN §4.36), switched on and off on /admin/sign-in without
  * a deploy. A provider's credentials stay Worker settings (its client ID a var, its secret a
@@ -102,14 +103,13 @@ export async function setMethod(db: D1Database, now: number, id: MethodId, on: b
  */
 export async function ownerWays(env: Env): Promise<Set<MethodId>> {
   const ways = new Set<MethodId>();
-  const ownerSub: string = env.OWNER_GOOGLE_SUB;
-  if (!ownerSub) return ways;
-  const owner = await env.DB.prepare(
-    "SELECT user_id FROM identities WHERE provider = 'google' AND subject = ?",
-  )
-    .bind(ownerSub)
-    .first<{ user_id: string }>();
-  if (!owner) return new Set(['google']);
+  const ownerId = await ownerUserId(env);
+  // Not signed in yet: with a Google owner, Google is how they will.
+  if (!ownerId) {
+    const sub: string = env.OWNER_GOOGLE_SUB;
+    return sub.length >= 5 ? new Set(['google']) : ways;
+  }
+  const owner = { user_id: ownerId };
   const { results } = await env.DB.prepare(
     `SELECT DISTINCT provider AS way FROM identities WHERE user_id = ?1
      UNION SELECT 'passkey' FROM mfa_factors WHERE user_id = ?1 AND kind = 'webauthn'

@@ -469,7 +469,8 @@ export function tokenError(
   status = 400,
 ): Response {
   const headers: Record<string, string> = { ...NO_STORE };
-  if (error === 'invalid_client') headers['WWW-Authenticate'] = 'Basic realm="login.2earl.com"';
+  if (error === 'invalid_client')
+    headers['WWW-Authenticate'] = `Basic realm="${new URL(c.env.ISSUER).host}"`;
   return c.json({ error, error_description: description }, status as 400, headers);
 }
 

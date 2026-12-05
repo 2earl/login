@@ -12,16 +12,67 @@ import { LOGIN_AUTHZ } from './authz/login-manifest';
  *
  * Every staff page needs a second factor; every change a fresh one (§4.6).
  */
-/** Whether `userId` is the owner: the account whose Google identity is OWNER_GOOGLE_SUB. */
-export async function isOwnerUser(env: Env, userId: string): Promise<boolean> {
-  const ownerSub: string = env.OWNER_GOOGLE_SUB;
-  if (ownerSub.length === 0) return false;
+const OWNER_PIN = 'owner.user_id';
+
+/** OWNER_GOOGLE_SUB when it names a Google account (a placeholder such as "-" doesn't). */
+function ownerGoogleSub(env: Env): string | null {
+  const sub: string = env.OWNER_GOOGLE_SUB;
+  return sub.length >= 5 ? sub : null;
+}
+
+/** OWNER_EMAIL, for an instance whose owner doesn't sign in with Google (DESIGN §4.48). */
+function ownerEmail(env: Env): string | null {
+  const raw = (env as unknown as Record<string, unknown>).OWNER_EMAIL;
+  return typeof raw === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw.trim())
+    ? raw.trim().toLowerCase()
+    : null;
+}
+
+/**
+ * The owner's account (DESIGN §4.29, §4.48): the account whose Google identity is
+ * OWNER_GOOGLE_SUB; else, on an instance without it, the account pinned the first time an account
+ * with a verified OWNER_EMAIL signed in. Once pinned, the account decides, not the address: a
+ * later account that gets the same address is not the owner.
+ */
+export async function ownerUserId(env: Env): Promise<string | null> {
+  const sub = ownerGoogleSub(env);
+  if (sub) {
+    const row = await env.DB.prepare(
+      "SELECT user_id FROM identities WHERE provider = 'google' AND subject = ?",
+    )
+      .bind(sub)
+      .first<{ user_id: string }>();
+    return row?.user_id ?? null;
+  }
+  const pinned = await env.DB.prepare('SELECT value FROM settings WHERE key = ?')
+    .bind(OWNER_PIN)
+    .first<{ value: string }>();
+  if (pinned) {
+    const exists = await env.DB.prepare('SELECT 1 AS ok FROM users WHERE id = ?')
+      .bind(pinned.value)
+      .first();
+    return exists ? pinned.value : null;
+  }
+  const email = ownerEmail(env);
+  if (!email) return null;
   const row = await env.DB.prepare(
-    "SELECT 1 AS ok FROM identities WHERE user_id = ? AND provider = 'google' AND subject = ?",
+    `SELECT user_id FROM identities WHERE email = ? COLLATE NOCASE AND email_verified = 1
+     ORDER BY created_at LIMIT 1`,
   )
-    .bind(userId, ownerSub)
-    .first<{ ok: number }>();
-  return row !== null;
+    .bind(email)
+    .first<{ user_id: string }>();
+  if (!row) return null;
+  await env.DB.prepare(
+    `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING`,
+  )
+    .bind(OWNER_PIN, row.user_id, Math.floor(Date.now() / 1000))
+    .run();
+  return row.user_id;
+}
+
+/** Whether `userId` is the owner (`ownerUserId`). */
+export async function isOwnerUser(env: Env, userId: string): Promise<boolean> {
+  return (await ownerUserId(env)) === userId;
 }
 
 export type StaffRole = 'owner' | 'admin' | 'support';

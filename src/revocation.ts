@@ -106,7 +106,10 @@ export function registerRevocation(app: Hono<AppEnv>, deps: Deps): void {
         { error: auth.error },
         auth.status,
         auth.status === 401
-          ? { ...NO_STORE, 'WWW-Authenticate': 'Basic realm="login.2earl.com", charset="UTF-8"' }
+          ? {
+              ...NO_STORE,
+              'WWW-Authenticate': `Basic realm="${new URL(c.env.ISSUER).host}", charset="UTF-8"`,
+            }
           : NO_STORE,
       );
     }

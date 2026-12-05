@@ -30,6 +30,36 @@ import {
 
 const SERVICE_ID = /^[a-z][a-z0-9_-]{1,30}$/;
 
+/** What a service may ask the people directory (`Directory` entrypoint, DESIGN §4.48). */
+export interface DirectoryCapabilities {
+  /** The one active account with a verified address. */
+  findByEmail: boolean;
+  /** Accounts by ID: address, name, active. */
+  profiles: boolean;
+  /** Accounts whose address or name contains a query. */
+  search: boolean;
+  /** Customer organizations by name, ID or owner's address. */
+  searchOrganizations: boolean;
+}
+
+export const NO_DIRECTORY: DirectoryCapabilities = {
+  findByEmail: false,
+  profiles: false,
+  search: false,
+  searchOrganizations: false,
+};
+
+export function directoryOf(raw: unknown): DirectoryCapabilities {
+  if (!raw || typeof raw !== 'object') return { ...NO_DIRECTORY };
+  const r = raw as Record<string, unknown>;
+  return {
+    findByEmail: r.findByEmail === true,
+    profiles: r.profiles === true,
+    search: r.search === true,
+    searchOrganizations: r.searchOrganizations === true,
+  };
+}
+
 export interface RegisteredServiceRecord {
   id: string;
   name: string;
@@ -42,6 +72,8 @@ export interface RegisteredServiceRecord {
   deletionBinding: string;
   deletionWebhookUrl: string | null;
   authz: ServiceAuthz | null;
+  /** What the service may ask the people directory (DESIGN §4.48). */
+  directory: DirectoryCapabilities;
   enabled: boolean;
   createdAt: number;
   updatedAt: number;
@@ -60,6 +92,7 @@ interface Row {
   deletion_binding: string;
   deletion_webhook_url: string | null;
   authz_json: string | null;
+  directory_json: string | null;
   enabled: number;
   created_at: number;
   updated_at: number;
@@ -88,6 +121,7 @@ function toRecord(row: Row): RegisteredServiceRecord {
     deletionBinding: row.deletion_binding,
     deletionWebhookUrl: row.deletion_webhook_url,
     authz: parseJson<ServiceAuthz | null>(row.authz_json, null),
+    directory: directoryOf(parseJson<unknown>(row.directory_json, null)),
     enabled: row.enabled === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -333,6 +367,7 @@ export interface ServiceInput {
   deletionBinding?: string;
   deletionWebhookUrl?: string | null;
   authz?: unknown;
+  directory?: Partial<DirectoryCapabilities>;
 }
 
 const BINDING_NAME = /^[A-Z][A-Z0-9_]{0,62}$/;
@@ -420,8 +455,8 @@ export async function upsertService(
   await db
     .prepare(
       `INSERT INTO registered_services
-         (id, name, resource, endpoints_json, scopes_json, first_party_clients_json, dpop, organization_events, deletion_binding, deletion_webhook_url, authz_json, enabled, created_at, updated_at, created_by)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12, ?13)
+         (id, name, resource, endpoints_json, scopes_json, first_party_clients_json, dpop, organization_events, deletion_binding, deletion_webhook_url, authz_json, enabled, created_at, updated_at, created_by, directory_json)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12, ?13, ?14)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          resource = excluded.resource,
@@ -433,6 +468,7 @@ export async function upsertService(
          deletion_binding = excluded.deletion_binding,
          deletion_webhook_url = excluded.deletion_webhook_url,
          authz_json = excluded.authz_json,
+         directory_json = COALESCE(excluded.directory_json, registered_services.directory_json),
          updated_at = excluded.updated_at,
          version = registered_services.version + 1`,
     )
@@ -450,6 +486,7 @@ export async function upsertService(
       authz ? JSON.stringify(authz) : null,
       now,
       actorId,
+      input.directory ? JSON.stringify(directoryOf(input.directory)) : null,
     )
     .run();
   changed();

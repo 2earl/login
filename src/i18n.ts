@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { rebranded } from './instance';
 import { tr } from './locales/tr';
 
 /**
@@ -383,12 +384,15 @@ function tokenize(html: string): Token[] {
 
 /** Translates an element's text attributes and, for a submit input, its value. */
 function translateTag(tag: string, locale: Locale): string {
-  // 2earl.com has every page in every language: /privacy → /tr/privacy.
-  let out = tag.replace(
-    /\shref="https:\/\/2earl\.com(\/[a-z-]*)?(#[^"]*)?"/,
-    (_, path: string | undefined, hash: string | undefined) =>
-      ` href="https://2earl.com/${locale}${path && path !== '/' ? path : ''}${hash ?? ''}"`,
-  );
+  // 2earl.com has every page in every language: /privacy → /tr/privacy. Another instance's site
+  // gives its links with {locale} where it wants the language (DESIGN §4.48).
+  let out = rebranded()
+    ? tag
+    : tag.replace(
+        /\shref="https:\/\/2earl\.com(\/[a-z-]*)?(#[^"]*)?"/,
+        (_, path: string | undefined, hash: string | undefined) =>
+          ` href="https://2earl.com/${locale}${path && path !== '/' ? path : ''}${hash ?? ''}"`,
+      );
   out = out.replace(ATTRIBUTES, (whole, attr: string, value: string) =>
     value ? ` ${attr}="${translate(value, locale)}"` : whole,
   );

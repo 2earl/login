@@ -104,6 +104,7 @@ import { registerManagedRoutes } from './managed-routes';
 import { registerOrgApiRoutes } from './org-api';
 import { registerPasskeyRoutes } from './passkey-routes';
 import { registerPasswordRoutes } from './password-routes';
+import { rebrand, rebranded, setInstanceEnv } from './instance';
 import { passwordState } from './passwords';
 import { captchaFor } from './captcha';
 import { captchaHtml } from './security-headers';
@@ -332,6 +333,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   // already has serve the request: a moment of stale catalog beats refusing every sign-in.
   app.use('*', async (c, next) => {
     try {
+      setInstanceEnv(c.env);
       await ready(c.env.DB);
     } catch (error) {
       if (!catalogLoaded()) throw error;
@@ -398,8 +400,17 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     }
     c.header('Content-Language', locale);
     c.header('Vary', 'Accept-Language, Cookie', { append: true });
-    if (locale === DEFAULT_LOCALE) return;
     const type = c.res.headers.get('Content-Type') ?? '';
+    if (locale === DEFAULT_LOCALE) {
+      // Another company's instance (DESIGN §4.48): its name and links, in English too.
+      if (type.startsWith('text/html') && rebranded(c.env)) {
+        const html = await c.res.text();
+        const headers = new Headers(c.res.headers);
+        headers.delete('Content-Length');
+        c.res = new Response(rebrand(html, c.env), { status: c.res.status, headers });
+      }
+      return;
+    }
     // Messages written for people in JSON answers to our own pages (passkeys).
     if (type.startsWith('application/json') && !c.req.path.startsWith('/oauth/')) {
       const text = await c.res.clone().text();
@@ -420,7 +431,10 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     const html = await c.res.text();
     const headers = new Headers(c.res.headers);
     headers.delete('Content-Length');
-    c.res = new Response(localizeHtml(html, locale), { status: c.res.status, headers });
+    c.res = new Response(rebrand(localizeHtml(html, locale), c.env), {
+      status: c.res.status,
+      headers,
+    });
   });
 
   // Second factor: a session that must pass a challenge, or enrol first, can do nothing else.
