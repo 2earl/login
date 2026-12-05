@@ -1240,6 +1240,9 @@ export const tr: Catalog = {
     'Signed in': 'Giriş yaptı',
     'Signed in a device with a code': 'Bir cihazda kodla giriş yaptı',
     'Signed in on a device': 'Bir cihazda giriş yapıldı',
+    'AI agent asked for access': 'Bir yapay zekâ ajanı erişim istedi',
+    'This code was made for a different email address. Sign in with that address, then enter the code again.':
+      'Bu kod başka bir e-posta adresi için oluşturuldu. O adresle giriş yapın, sonra kodu yeniden girin.',
     'Signed in with Google': 'Google ile giriş yaptı',
     'Signed in with a passkey': 'Geçiş anahtarıyla giriş yaptı',
     'Signed in with an email code': 'E-posta koduyla giriş yaptı',

@@ -1858,6 +1858,44 @@ from unknown devices.
 - **Risk accepted.** A test account is a password account without a second factor. It holds only
   sample data, staff delete it after the review, and its password goes only to the reviewer.
 
+### 4.43 Agent registration, auth.md (2026-12-05)
+
+The owner asked for auth.md agent registration, so that an AI agent can get access for a person
+without the person filling in a form inside the agent. `src/agent-registration.ts`.
+
+**What is offered.** Only `service_auth`: the agent names the person's email address. It is the
+device grant (§4.13) with that address attached (`device_codes.login_hint`, migration 0046):
+
+1. `POST /agent/identity` with `{ type: "service_auth", login_hint, resource, scope?, agent_name? }`.
+   login registers a public client for the agent (its name as the agent gave it, like RFC 7591)
+   and stores a device request. The answer: `claim_token` (the device code; only its HMAC is
+   stored), `claim` with `user_code` and `verification_uri` (`/device`), `expires_in` 600,
+   `interval` 5. `scope` defaults to every permission of the resource, less §4.32's first-party
+   ones; the person can untick them on the consent page.
+2. The person opens the link, signs in or signs up, and checks the code. Only an account that
+   owns the address (its primary address or a verified sign-in address) may continue to the
+   ordinary consent page; any other account sees an error, and the callback checks again.
+3. The agent polls `/oauth/token` with `grant_type=urn:workos:agent-auth:grant-type:claim` and
+   `claim_token`: the device grant's answers (`authorization_pending`, `slow_down`,
+   `access_denied`, `expired_token`), then the library's token response. A plain device code is
+   refused there: it needs its client ID on the device grant.
+
+`POST /agent/identity/claim` with `claim_token` gives the code again while it is valid.
+
+**Not offered.** `anonymous` (no access without a person) and ID-JAG (login trusts no agent
+provider's issuer yet): they answer `anonymous_not_enabled` and `identity_assertion_not_enabled`.
+
+**Discovery.** The metadata's `agent_auth` block names `skill` (`/auth.md`), the current fields
+(v0.6: `identity_endpoint`, `claim_endpoint`, `service_auth`) and the earlier ones that scanners
+still check (v0.1: `register_uri` `/agent/auth`, `claim_uri` `/agent/auth/claim`, `identity_assertion`
+with `verified_email`). Both paths and both body shapes work. `grant_types_supported` lists the
+claim grant.
+
+**Risk.** Someone can get a person to approve a code they did not start, as with any device
+grant. The address check narrows it to the account the agent named; the page warns as for
+devices; requests last 10 minutes; registration shares the token endpoint's rate limit; every
+registration is audited (`agent.registered`).
+
 ## 5. Protocol surface
 
 ### 5.1 Endpoints

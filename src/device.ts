@@ -44,7 +44,7 @@ export function deviceCallback(env: Env): string {
   return `${env.ISSUER}/device/callback`;
 }
 
-function newUserCode(): string {
+export function newUserCode(): string {
   const chars: string[] = [];
   while (chars.length < 8) {
     for (const byte of crypto.getRandomValues(new Uint8Array(16))) {
@@ -62,16 +62,21 @@ export function normaliseUserCode(typed: string): string | null {
   return `${letters.slice(0, 4)}-${letters.slice(4)}`;
 }
 
-const deviceHash = (env: Env, deviceCode: string) =>
+export const deviceHash = (env: Env, deviceCode: string) =>
   hmacHex(env.SESSION_PEPPER, `device-code:${deviceCode}`);
 
 /** The PKCE verifier for a request: derived, never stored. 64 hex characters. */
 const verifierFor = (env: Env, idHash: string) =>
   hmacHex(env.SESSION_PEPPER, `device-pkce:${idHash}`);
 
-const NO_STORE = { 'Cache-Control': 'no-store' };
+export const NO_STORE = { 'Cache-Control': 'no-store' };
 
-function oauthError(c: AppContext, error: string, description?: string, status: 400 | 401 = 400) {
+export function oauthError(
+  c: AppContext,
+  error: string,
+  description?: string,
+  status: 400 | 401 = 400,
+) {
   return c.json(
     { error, ...(description ? { error_description: description } : {}) },
     status,
@@ -79,13 +84,15 @@ function oauthError(c: AppContext, error: string, description?: string, status: 
   );
 }
 
-interface DeviceRow {
+export interface DeviceRow {
   id_hash: string;
   user_code: string;
   state: string;
   client_id: string;
   scope: string;
   resource: string | null;
+  /** Set for an agent registration (src/agent-registration.ts): only this person may approve. */
+  login_hint: string | null;
   status: 'pending' | 'approved' | 'denied';
   code: string | null;
   interval: number;
@@ -109,11 +116,30 @@ export async function deviceTokenResponse(
   if (typeof deviceCode !== 'string' || typeof clientId !== 'string') {
     return oauthError(c, 'invalid_request', 'device_code and client_id are required');
   }
+  return pollDeviceRequest(c, now, deviceCode, { clientId }, exchangeEnv);
+}
+
+/**
+ * One poll of a pending request, by the device grant or by an agent's claim grant
+ * (src/agent-registration.ts). `clientId` must match when given; `agentOnly` accepts only
+ * requests an agent registered.
+ */
+export async function pollDeviceRequest(
+  c: AppContext,
+  now: number,
+  deviceCode: string,
+  match: { clientId?: string; agentOnly?: boolean },
+  exchangeEnv: Env = c.env,
+): Promise<Response> {
   const idHash = await deviceHash(c.env, deviceCode);
   const row = await c.env.DB.prepare('SELECT * FROM device_codes WHERE id_hash = ?')
     .bind(idHash)
     .first<DeviceRow>();
-  if (!row || row.client_id !== clientId) return oauthError(c, 'invalid_grant');
+  if (!row) return oauthError(c, 'invalid_grant');
+  if (match.clientId !== undefined && row.client_id !== match.clientId) {
+    return oauthError(c, 'invalid_grant');
+  }
+  if (match.agentOnly && row.login_hint === null) return oauthError(c, 'invalid_grant');
   if (row.expires_at <= now) {
     await c.env.DB.prepare('DELETE FROM device_codes WHERE id_hash = ?').bind(idHash).run();
     return oauthError(c, 'expired_token');
@@ -160,6 +186,54 @@ export async function deviceTokenResponse(
   return withIdToken(c.env, now, 'authorization_code', response);
 }
 
+/** Stores a pending request; the device or agent keeps the returned device code. */
+export async function createDeviceRequest(
+  env: Env,
+  now: number,
+  request: { clientId: string; scope: readonly string[]; resource?: string; loginHint?: string },
+): Promise<{ deviceCode: string; userCode: string; expiresIn: number; interval: number }> {
+  const deviceCode = randomToken(32);
+  const userCode = newUserCode();
+  await env.DB.prepare(
+    `INSERT INTO device_codes (id_hash, user_code, state, client_id, scope, resource, login_hint, created_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(
+      await deviceHash(env, deviceCode),
+      userCode,
+      randomToken(24),
+      request.clientId,
+      request.scope.join(' '),
+      request.resource ?? null,
+      request.loginHint ?? null,
+      now,
+      now + DEVICE_CODE_TTL_SECONDS,
+    )
+    .run();
+  return {
+    deviceCode,
+    userCode,
+    expiresIn: DEVICE_CODE_TTL_SECONDS,
+    interval: DEVICE_POLL_INTERVAL_SECONDS,
+  };
+}
+
+/** Whether the signed-in person owns the address an agent named (any verified address). */
+async function ownsAddress(env: Env, userId: string, email: string): Promise<boolean> {
+  const row = await env.DB.prepare(
+    `SELECT 1 AS ok FROM users u
+     WHERE u.id = ? AND (u.primary_email = ? COLLATE NOCASE OR EXISTS (
+       SELECT 1 FROM identities i
+       WHERE i.user_id = u.id AND i.email_verified = 1 AND i.email = ? COLLATE NOCASE))`,
+  )
+    .bind(userId, email, email)
+    .first<{ ok: number }>();
+  return row !== null;
+}
+
+export const WRONG_PERSON =
+  'This code was made for a different email address. Sign in with that address, then enter the code again.';
+
 export function registerDeviceRoutes(app: Hono<AppEnv>, deps: Deps): void {
   app.post('/oauth/device_authorization', async (c) => {
     const { success } = await c.env.TOKEN_RATE_LIMITER.limit({ key: clientIp(c) ?? 'unknown' });
@@ -199,24 +273,11 @@ export function registerDeviceRoutes(app: Hono<AppEnv>, deps: Deps): void {
       return oauthError(c, 'invalid_scope', 'Ask for scopes of one resource');
     }
 
-    const now = deps.now();
-    const deviceCode = randomToken(32);
-    const userCode = newUserCode();
-    await c.env.DB.prepare(
-      `INSERT INTO device_codes (id_hash, user_code, state, client_id, scope, resource, created_at, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-      .bind(
-        await deviceHash(c.env, deviceCode),
-        userCode,
-        randomToken(24),
-        clientId,
-        scope.join(' '),
-        resource ?? null,
-        now,
-        now + DEVICE_CODE_TTL_SECONDS,
-      )
-      .run();
+    const { deviceCode, userCode } = await createDeviceRequest(c.env, deps.now(), {
+      clientId,
+      scope,
+      ...(resource ? { resource } : {}),
+    });
     return c.json(
       {
         device_code: deviceCode,
@@ -270,6 +331,13 @@ export function registerDeviceRoutes(app: Hono<AppEnv>, deps: Deps): void {
         400,
       );
     }
+    const session = c.get('session');
+    if (
+      row.login_hint !== null &&
+      !(session && (await ownsAddress(c.env, session.user.id, row.login_hint)))
+    ) {
+      return c.html(devicePage({ userCode: row.user_code, error: WRONG_PERSON }), 403);
+    }
     const authorize = new URLSearchParams({
       response_type: 'code',
       client_id: row.client_id,
@@ -296,7 +364,10 @@ export function registerDeviceRoutes(app: Hono<AppEnv>, deps: Deps): void {
           .first<DeviceRow>()
       : null;
     if (!row) return c.html(deviceDonePage('expired'), 400);
-    if (!code) {
+    const wrongPerson =
+      row.login_hint !== null &&
+      !(session && (await ownsAddress(c.env, session.user.id, row.login_hint)));
+    if (!code || wrongPerson) {
       await c.env.DB.prepare("UPDATE device_codes SET status = 'denied' WHERE id_hash = ?")
         .bind(row.id_hash)
         .run();
