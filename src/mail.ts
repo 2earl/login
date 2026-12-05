@@ -340,6 +340,7 @@ export type Notice =
   | { kind: 'app_connected'; app: string }
   | { kind: 'account_deleted' }
   | { kind: 'password_changed' }
+  | { kind: 'new_sign_in'; method: string }
   | { kind: 'org_deletion_scheduled'; org: string; purgeAfter: number; immediate: boolean }
   | { kind: 'org_owner'; org: string }
   | { kind: 'domain_managed'; org: string; domain: string }
@@ -617,6 +618,19 @@ export function noticeMail(notice: Notice, context?: NoticeContext): Mail {
         ],
         ...(base.facts ? { facts: base.facts } : {}),
         accountLink: false,
+      };
+    case 'new_sign_in':
+      return {
+        subject: 'New sign-in to your 2earl account',
+        preview: 'From a browser your account hasn’t used before.',
+        heading: 'A new browser signed in',
+        body: [
+          'Your 2earl account just signed in from a browser it hasn’t used before.',
+          'If it was you, there is nothing to do. If not, open your account’s Security page, sign out everywhere and change how you sign in.',
+        ],
+        action: security,
+        alert: true,
+        ...base,
       };
     case 'password_changed':
       return {

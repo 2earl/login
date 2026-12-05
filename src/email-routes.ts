@@ -52,6 +52,7 @@ import {
 } from './users';
 import { setting } from './config';
 import { logoutEverywhere } from './backchannel-logout';
+import { untrustAllStatement } from './known-devices';
 import { captchaFor, captchaPassed, verifyCaptcha } from './captcha';
 import { instance } from './instance';
 import { accountForPassword, passwordState, setPasswordStatement } from './passwords';
@@ -426,8 +427,9 @@ export function registerEmailRoutes(app: Hono<AppEnv>, deps: Deps): void {
     }
     await c.env.DB.batch([
       setPasswordStatement(c.env.DB, now, userId, row.pendingHash),
-      // Whoever knew the old password is signed out everywhere.
+      // Whoever knew the old password is signed out everywhere, and no browser is remembered.
       c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
+      untrustAllStatement(c.env.DB, userId),
     ]);
     await logoutEverywhere(c.env, deps.fetch, now, userId);
     await audit(c.env.DB, now, 'password.reset', { actorUserId: userId, ipPrefix: ip });

@@ -8,6 +8,7 @@ import { ASSET_URLS } from './assets.generated';
 import type { SignupMode } from './settings';
 import type { CodePurpose } from './mail';
 import { TURNSTILE_SCRIPT, captchaWidget } from './captcha';
+import type { KnownDevice } from './known-devices';
 import type { DeviceSession } from './sessions';
 import type { Identity } from './users';
 import {
@@ -1329,6 +1330,8 @@ export function securityPage(params: {
   hasGoogle?: boolean;
   /** The account's recent security events, newest first. */
   activity?: SecurityEvent[];
+  /** Browsers the account has signed in from (DESIGN §4.50), and which one this is. */
+  browsers?: { list: KnownDevice[]; current: string | null; now: number };
   recoveryRemaining: number;
   mfaRequired: boolean;
   /** The account can't be used until a factor is added (MFA_REQUIRED, an organization's rules). */
@@ -1457,11 +1460,48 @@ export function securityPage(params: {
         ? '<p class="fine">2earl requires a second factor, so your only one can’t be removed. Add another first.</p>'
         : '') +
       '<p class="fine">Adding or removing a factor asks for your second factor again if you last used it more than 5 minutes ago.</p>' +
+      (params.browsers && params.browsers.list.length > 0 ? browsersCard(params.browsers) : '') +
       (params.activity ? recentActivity(params.activity) : '') +
       (params.methods
         ? ''
         : '<div class="actions"><a class="button secondary" href="/account">Back to your account</a></div>'),
     { passkeyScript: true },
+  );
+}
+
+/**
+ * Browsers the account signed in from (DESIGN §4.50): a new one is emailed about; one can be
+ * remembered for the second factor. Forgetting one makes its next sign-in new again.
+ */
+function browsersCard(b: { list: KnownDevice[]; current: string | null; now: number }): string {
+  const items = b.list
+    .map((d) => {
+      const trusted = d.trustedUntil !== null && d.trustedUntil > b.now;
+      return (
+        '<li class="app">' +
+        `<div class="app-main"><p class="app-name">${escapeHtml(d.label ?? 'A browser')}` +
+        (d.hash === b.current ? ' <span class="chip chip-good">This browser</span>' : '') +
+        (trusted ? ' <span class="chip chip-wait">Skips the second factor</span>' : '') +
+        '</p>' +
+        `<p class="app-meta">${
+          trusted && d.trustedUntil
+            ? `Last signed in ${formatDateTime(d.lastSeenAt)} · first ${formatDateTime(d.firstSeenAt)} · remembered until ${formatDateTime(d.trustedUntil)}`
+            : `Last signed in ${formatDateTime(d.lastSeenAt)} · first ${formatDateTime(d.firstSeenAt)}`
+        }</p></div>` +
+        '<form method="post" action="/account/browsers/forget">' +
+        `<input type="hidden" name="device" value="${escapeHtml(d.hash)}">` +
+        '<button class="button secondary small" type="submit">Forget</button></form>' +
+        '</li>'
+      );
+    })
+    .join('');
+  return (
+    '<section class="card" aria-labelledby="browsers-heading">' +
+    `<header class="card-head"><span class="card-icon">${icon('monitor')}</span><div><h2 id="browsers-heading">Browsers you signed in from <span class="count">${String(b.list.length)}</span></h2>` +
+    '<p class="card-sub">We email you when a new one signs in.</p></div>' +
+    '<form method="post" action="/account/browsers/forget"><input type="hidden" name="device" value="all">' +
+    '<button class="button secondary small" type="submit">Forget all</button></form></header>' +
+    `<div class="card-body"><ul class="apps">${items}</ul></div></section>`
   );
 }
 
@@ -1537,8 +1577,14 @@ export function challengePage(params: {
   stepUp: boolean;
   error?: string;
   lockedUntil?: number | null;
+  /** Days a browser may be remembered for (DESIGN §4.50); 0 offers nothing. */
+  rememberDays?: number;
 }): string {
   const returnTo = escapeHtml(params.returnTo);
+  const remember =
+    params.rememberDays && params.rememberDays > 0
+      ? `<label class="confirm"><input type="checkbox" name="remember" value="1"><span>Don’t ask again in this browser for ${String(params.rememberDays)} days</span></label>`
+      : '';
   const locked = params.lockedUntil
     ? `<div class="message message-alert auth-alert" role="alert">${icon('alertCircle')}<span>Too many wrong codes. Try again after ${new Intl.DateTimeFormat('en-GB', { timeStyle: 'short', timeZone: 'UTC' }).format(new Date(params.lockedUntil * 1000))} UTC.</span></div>`
     : '';
@@ -1586,6 +1632,7 @@ export function challengePage(params: {
           `<input type="hidden" name="return_to" value="${returnTo}">` +
           '<label class="field"><span>Code from your authenticator app</span>' +
           `<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" placeholder="000 000" required${disabled}></label>` +
+          remember +
           `<button class="button ${params.hasPasskey ? 'secondary' : 'primary'} wide" type="submit"${disabled}>Verify</button></form>`
         : '') +
       `<details class="mfa-recovery"><summary><span>Use a recovery code</span>${icon('chevron')}</summary>` +
@@ -1593,6 +1640,7 @@ export function challengePage(params: {
       `<input type="hidden" name="return_to" value="${returnTo}">` +
       '<label class="field"><span>Recovery code</span>' +
       `<input name="code" type="text" autocomplete="off" spellcheck="false" maxlength="20" placeholder="xxxx-xxxx" required${disabled}></label>` +
+      remember +
       `<button class="button secondary wide" type="submit"${disabled}>Use code</button></form></details>` +
       '</div>' +
       '</div>' +

@@ -3260,6 +3260,35 @@ export const tr: Catalog = {
     '“{0}” must be a whole number from {1} to {2}. Nothing was saved.':
       '“{0}” {1} ile {2} arasında bir tam sayı olmalıdır. Hiçbir şey kaydedilmedi.',
     'Setting changed': 'Ayar değiştirildi',
+    // Known browsers (DESIGN §4.50).
+    'Browsers you signed in from <0>{0}</0>': 'Giriş yaptığınız tarayıcılar <0>{0}</0>',
+    'We email you when a new one signs in.':
+      'Yeni bir tarayıcı giriş yaptığında size e-posta göndeririz.',
+    'Forget all': 'Hepsini unut',
+    'This browser': 'Bu tarayıcı',
+    Forget: 'Unut',
+    'A browser': 'Bir tarayıcı',
+    'Skips the second factor': 'İkinci faktörü atlar',
+    'Last signed in {0} · first {1}': 'Son giriş {0} · ilk {1}',
+    'Last signed in {0} · first {1} · remembered until {2}':
+      'Son giriş {0} · ilk {1} · {2} tarihine kadar hatırlanıyor',
+    'Forgotten. A new sign-in from there is emailed to you again.':
+      'Unutuldu. Oradan yapılacak yeni bir giriş size yeniden e-postayla bildirilir.',
+    'Email people when their account signs in from a browser it hasn’t used before':
+      'Hesapları daha önce kullanmadığı bir tarayıcıdan giriş yaptığında kişilere e-posta gönder',
+    'People may have a browser remembered for the second factor for (0: never)':
+      'Kişiler bir tarayıcıyı ikinci faktör için şu süre hatırlatabilir (0: hiçbir zaman)',
+    'Don’t ask again in this browser for {0} days': 'Bu tarayıcıda {0} gün boyunca yeniden sorma',
+    'New sign-in to your 2earl account': '2earl hesabınıza yeni giriş',
+    'From a browser your account hasn’t used before.':
+      'Hesabınızın daha önce kullanmadığı bir tarayıcıdan.',
+    'A new browser signed in': 'Yeni bir tarayıcı giriş yaptı',
+    'Your 2earl account just signed in from a browser it hasn’t used before.':
+      '2earl hesabınız az önce daha önce kullanmadığı bir tarayıcıdan giriş yaptı.',
+    'If it was you, there is nothing to do. If not, open your account’s Security page, sign out everywhere and change how you sign in.':
+      'Siz yaptıysanız yapmanız gereken bir şey yok. Değilse hesabınızın Güvenlik sayfasını açın, her yerden çıkış yapın ve giriş yönteminizi değiştirin.',
+    'Browser remembered for the second factor': 'Tarayıcı ikinci faktör için hatırlandı',
+    'Browsers forgotten': 'Tarayıcılar unutuldu',
     // Platform API (DESIGN §4.49).
     'Platform API': 'Platform API’si',
     'Keys for scripts that do what staff do here. A key acts with its role, never on the owner or staff, and never changes settings or staff.':

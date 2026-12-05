@@ -67,6 +67,7 @@ export function mfaGate(
     hasPasskey?: boolean;
     method?: string | null;
     mfaExempt?: boolean;
+    deviceTrusted?: boolean;
     user?: { policy: { requireFactor: boolean; passkeysOnly: boolean } | null };
   },
 ): MfaGate {
@@ -75,7 +76,12 @@ export function mfaGate(
   // can't add one: requiring it would lock the reviewer out.
   if (session.mfaExempt && !session.hasFactor) return null;
   if (session.hasFactor) {
-    if (session.aal !== 'aal2') return 'challenge';
+    // A browser the person had remembered (DESIGN §4.50) signs in without the challenge, unless
+    // the account's organization requires a factor. Staff areas and sensitive changes still ask
+    // (they check for a fresh aal2 themselves).
+    const remembered =
+      session.deviceTrusted === true && !policy?.requireFactor && !policy?.passkeysOnly;
+    if (session.aal !== 'aal2' && !remembered) return 'challenge';
     return policy?.passkeysOnly && !session.hasPasskey ? 'enrol' : null;
   }
   return mfaRequired(env) || policy?.requireFactor || policy?.passkeysOnly ? 'enrol' : null;

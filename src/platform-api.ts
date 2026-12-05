@@ -1,6 +1,7 @@
 import type { Hono } from 'hono';
 import type { Deps } from './app';
 import { revokeAllGrants } from './account';
+import { untrustAllStatement } from './known-devices';
 import { audit, type AuditEvent } from './audit';
 import { logoutEverywhere } from './backchannel-logout';
 import { ITEMS, TEXT_ITEMS, setting, settingText, settingValue, type SettingKey } from './config';
@@ -396,6 +397,7 @@ export function registerPlatformApiRoutes(app: Hono<AppEnv>, deps: Deps): void {
           'UPDATE users SET mfa_failed_attempts = 0, mfa_locked_until = NULL WHERE id = ?',
         ).bind(id),
         c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id),
+        untrustAllStatement(c.env.DB, id),
       ]);
       await record(c, caller, 'admin.mfa_reset', { target: id });
       return json({ id, second_factor: false });
