@@ -4,6 +4,7 @@
  * Styles, font and icon are static assets in /public; the mark is inline markup.
  */
 
+import { clientIconPath, serviceIconPath } from './app-icons';
 import { ASSET_URLS } from './assets.generated';
 import type { SignupMode } from './settings';
 import type { CodePurpose } from './mail';
@@ -553,8 +554,19 @@ function initial(name: string | null, email: string | null): string {
   return first.toLocaleUpperCase('en');
 }
 
+/**
+ * An app's or a service's icon (DESIGN §4.56), served by login from `/icons/…`; a letter when it
+ * has none. Decorative: the name is always written next to it.
+ */
+export function appIcon(src: string, size: 'sm' | 'lg' = 'sm', extra = ''): string {
+  const px = size === 'lg' ? 48 : 36;
+  return `<img class="app-icon app-icon-${size}${extra ? ` ${extra}` : ''}" src="${escapeHtml(src)}" alt="" width="${String(px)}" height="${String(px)}" loading="lazy" decoding="async">`;
+}
+
 export interface ConnectedApp {
   grantId: string;
+  /** For its icon (DESIGN §4.56). */
+  clientId: string;
   name: string;
   /** Host of the app's Client ID Metadata Document URL, when it has one. */
   domain: string | null;
@@ -576,7 +588,7 @@ function connectedApps(apps: ConnectedApp[]): string {
       .map(
         (app) =>
           '<li class="app">' +
-          `<span class="avatar avatar-sm avatar-square" aria-hidden="true">${escapeHtml(initial(app.name, null))}</span>` +
+          appIcon(clientIconPath(app.clientId)) +
           '<div class="app-main">' +
           `<p class="app-name">${escapeHtml(app.name)}</p>` +
           `<p class="app-meta">${app.domain ? `${escapeHtml(app.domain)} · ` : ''}Allowed on ${formatDate(app.allowedAt)}</p>` +
@@ -1044,6 +1056,10 @@ export interface ConsentView {
   /** The organization the app asks to act for, bound to the handle (app.ts orgMac). */
   organization?: { value: string; name: string; mac: string } | null;
   clientName: string;
+  /** For the app's icon (DESIGN §4.56). */
+  clientId: string;
+  /** The service the access is for, for its icon; null for login's own (OpenID Connect). */
+  serviceId: string | null;
   /** The account that is allowing it (shown so someone signed in as the wrong person notices). */
   account?: string | null;
   /** Verified domain of a CIMD client; absent for a pre-registered or self-registered client. */
@@ -1098,7 +1114,7 @@ export function consentPage(view: ConsentView): string {
     '<section class="auth-card consent-card" aria-labelledby="consent-heading">' +
       '<header class="auth-head consent-head">' +
       '<div class="consent-pair" aria-hidden="true">' +
-      `<span class="avatar avatar-square consent-app">${escapeHtml(initial(view.clientName, null))}</span>` +
+      appIcon(clientIconPath(view.clientId), 'lg', 'consent-app') +
       `<span class="consent-link">${icon('link')}</span>` +
       `<span class="consent-mark">${MARK}</span>` +
       '</div>' +
@@ -1127,7 +1143,7 @@ export function consentPage(view: ConsentView): string {
       '<div class="auth-body">' +
       '<dl class="consent-summary">' +
       `<div class="consent-fact"><dt>Sends access to</dt><dd><code translate="no">${escapeHtml(view.redirectHost)}</code></dd></div>` +
-      `<div class="consent-fact"><dt>For</dt><dd>${escapeHtml(view.resource)}</dd></div>` +
+      `<div class="consent-fact"><dt>For</dt><dd>${view.serviceId ? `<span class="consent-service">${appIcon(serviceIconPath(view.serviceId), 'sm', 'app-icon-xs')}<span>${escapeHtml(view.resource)}</span></span>` : escapeHtml(view.resource)}</dd></div>` +
       (view.organization
         ? `<div class="consent-fact"><dt>On behalf of</dt><dd><span translate="no">${escapeHtml(view.organization.name)}</span>, your organization</dd></div>`
         : '') +

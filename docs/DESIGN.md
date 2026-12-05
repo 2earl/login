@@ -2181,6 +2181,27 @@ UTC day, with the last refusal's code: counts only, no addresses. /admin shows t
 delivery") and asks for attention after a refusal today or yesterday; `GET /api/v1/admin/mail`
 gives the same per day. Kept 90 days. The overview also flags account events given up (§4.51).
 
+### 4.56 App and service icons (2026-12-05)
+
+`src/app-icons.ts`, migration 0056. The consent page, the connected apps on /account, and the
+services and apps in /admin show icons instead of first letters; the consent page also shows the
+service the access is for with its icon.
+
+- **Where an icon comes from**, most trusted first: an app that is one of a registered service's
+  own clients gets that service's icon; a service has the icon staff set on /admin/services, else
+  its site's; an app with a Client ID Metadata Document uses its `logo_uri` only on the
+  document's own host, else that host's site icon; any other app uses its `logo_uri` only when
+  staff verified it, else the icon of the site its access is sent to. A picture an unverified app
+  merely claims is never shown, so a stranger can't wear another app's logo on the consent page.
+- **Fetched by login, served from this origin** (`/icons/app?client=`, `/icons/service/{id}`),
+  so the pages keep `img-src 'self'` and the person's browser never contacts the app's site. A
+  site's icon is the best `<link rel="icon">` or `apple-touch-icon` on its home page, else
+  `/favicon.ico`. https only, no local addresses, 4 s, 256 KB; the type is decided by the bytes
+  (PNG, JPEG, GIF, WebP, ICO, SVG without script). Kept in D1 (`app_icons`) a week, a failure a
+  day; a site that fails keeps its last good icon. Served with `nosniff` and a sandboxing CSP.
+- **Without an icon**, a letter drawn by login. Only signed-in people may ask, so the routes can't
+  be used to make login fetch arbitrary sites.
+
 ## 5. Protocol surface
 
 ### 5.1 Endpoints

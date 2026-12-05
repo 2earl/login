@@ -77,6 +77,8 @@ export interface RegisteredServiceRecord {
   directory: DirectoryCapabilities;
   /** The account events it hears (DESIGN §4.51). */
   events: EventGroup[];
+  /** Its icon, set by staff; without one its site's icon is used (DESIGN §4.56). */
+  iconUrl: string | null;
   enabled: boolean;
   createdAt: number;
   updatedAt: number;
@@ -97,6 +99,7 @@ interface Row {
   authz_json: string | null;
   directory_json: string | null;
   events_json: string | null;
+  icon_url: string | null;
   enabled: number;
   created_at: number;
   updated_at: number;
@@ -127,6 +130,7 @@ function toRecord(row: Row): RegisteredServiceRecord {
     authz: parseJson<ServiceAuthz | null>(row.authz_json, null),
     directory: directoryOf(parseJson<unknown>(row.directory_json, null)),
     events: groupsOf(row.events_json),
+    iconUrl: row.icon_url,
     enabled: row.enabled === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -357,6 +361,7 @@ export type RegisterServiceResult =
         | 'invalid_clients'
         | 'invalid_binding'
         | 'invalid_webhook'
+        | 'invalid_icon'
         | 'invalid_authz';
     };
 
@@ -374,6 +379,8 @@ export interface ServiceInput {
   authz?: unknown;
   directory?: Partial<DirectoryCapabilities>;
   events?: EventGroup[];
+  /** Its icon (https, an image): '' removes it, absent keeps it (DESIGN §4.56). */
+  iconUrl?: string | null;
 }
 
 const BINDING_NAME = /^[A-Z][A-Z0-9_]{0,62}$/;
@@ -443,6 +450,11 @@ export async function upsertService(
     webhook = w;
   }
 
+  const iconUrl = input.iconUrl?.trim() ?? null;
+  if (iconUrl && (!isHttpsUrl(iconUrl) || iconUrl.length > 500)) {
+    return { ok: false, reason: 'invalid_icon' };
+  }
+
   let authz: ServiceAuthz | null = null;
   if (input.authz !== undefined && input.authz !== null) {
     authz = validateAuthzManifest(id, input.authz);
@@ -461,8 +473,8 @@ export async function upsertService(
   await db
     .prepare(
       `INSERT INTO registered_services
-         (id, name, resource, endpoints_json, scopes_json, first_party_clients_json, dpop, organization_events, deletion_binding, deletion_webhook_url, authz_json, enabled, created_at, updated_at, created_by, directory_json, events_json)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12, ?13, ?14, ?15)
+         (id, name, resource, endpoints_json, scopes_json, first_party_clients_json, dpop, organization_events, deletion_binding, deletion_webhook_url, authz_json, enabled, created_at, updated_at, created_by, directory_json, events_json, icon_url)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12, ?13, ?14, ?15, ?16)
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          resource = excluded.resource,
@@ -476,6 +488,7 @@ export async function upsertService(
          authz_json = excluded.authz_json,
          directory_json = COALESCE(excluded.directory_json, registered_services.directory_json),
          events_json = COALESCE(excluded.events_json, registered_services.events_json),
+         icon_url = CASE WHEN ?17 = 1 THEN excluded.icon_url ELSE registered_services.icon_url END,
          updated_at = excluded.updated_at,
          version = registered_services.version + 1`,
     )
@@ -495,6 +508,8 @@ export async function upsertService(
       actorId,
       input.directory ? JSON.stringify(directoryOf(input.directory)) : null,
       input.events ? JSON.stringify(EVENT_GROUPS.filter((g) => input.events?.includes(g))) : null,
+      iconUrl || null,
+      input.iconUrl === undefined ? 0 : 1,
     )
     .run();
   changed();

@@ -3777,5 +3777,8 @@ export const tr: Catalog = {
     'Add at least one email address.': 'En az bir e-posta adresi ekleyin.',
     'The file is too large: 64 KB at most.': 'Dosya çok büyük: en çok 64 KB.',
     'The list is too long: 64 KB at most.': 'Liste çok uzun: en çok 64 KB.',
+    'Icon URL (optional, https: PNG, JPEG, WebP, ICO or SVG; empty uses the site’s own icon)':
+      'Simge adresi (isteğe bağlı, https: PNG, JPEG, WebP, ICO ya da SVG; boşsa sitenin kendi simgesi kullanılır)',
+    'The icon URL must be https.': 'Simge adresi https olmalı.',
   },
 };
