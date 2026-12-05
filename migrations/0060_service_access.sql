@@ -11,6 +11,13 @@ SET staff_team_only = 1,
     updated_at = CAST(strftime('%s', 'now') AS INTEGER)
 WHERE id IN ('emanet', 'kyc', 'hr');
 
+-- HR's support side had no role for its own team; now that 2earl staff roles give nothing there,
+-- the team's owners and admins hold it.
+UPDATE registered_services
+SET authz_json = json_set(authz_json, '$.teamDefaults', json('{"owner":"hr:support","admin":"hr:support"}')),
+    version = version + 1
+WHERE id = 'hr' AND authz_json IS NOT NULL AND json_extract(authz_json, '$.teamDefaults') IS NULL;
+
 -- A service's people: every account that has signed in to it or connected an app to it, added
 -- by login the first time (nobody adds them by hand). For a service only its team may use, the
 -- people are its team; this still records who of them used it and when.
