@@ -185,7 +185,7 @@ function appShell(shell: ShellContext, main: string): string {
     `<a href="/account">${icon('user')}<span>Your account</span></a>` +
     `<a href="/account/security">${icon('shield')}<span>Sign-in &amp; security</span></a>` +
     (viewer.staff !== null ? `<a href="/admin">${icon('admin')}<span>Admin</span></a>` : '') +
-    `<form method="post" action="/logout"><button type="submit">${icon('signOut')}<span>Sign out</span></button></form>` +
+    `<a href="/logout">${icon('signOut')}<span>Sign out</span></a>` +
     '</div></details>' +
     '</header>' +
     `<details class="nav-mobile"><summary>${currentOrg ? `<span translate="no">${escapeHtml(currentOrg.name)}</span>` : escapeHtml(here)}</summary>` +
@@ -1023,17 +1023,67 @@ export function deviceDonePage(result: 'approved' | 'denied' | 'expired'): strin
   );
 }
 
-/** RP-Initiated Logout: an app asks to sign the person out of 2earl too (DESIGN §4.11). */
-export function signOutPage(params: { appName: string | null; query: string }): string {
+/**
+ * The one sign-out screen (DESIGN §4.11), for login itself and for every app: only the app that
+ * asked, every 2earl app in this browser, or everywhere. `query` is the app's RP-Initiated Logout
+ * request when an app sent the person here; without it, login's own sign-out.
+ */
+export function signOutPage(params: {
+  appName: string | null;
+  /** The app's logout request (RP-Initiated Logout), or null for login's own sign-out. */
+  query: string | null;
+  /** The account's other active sessions (other browsers and devices). */
+  others: number;
+  account: string | null;
+}): string {
+  const fromApp = params.query !== null;
+  const app = params.appName ? escapeHtml(params.appName) : null;
+  const choice = (value: string, title: string, text: string, checked = false) =>
+    `<label class="confirm signout-choice"><input type="radio" name="decision" value="${value}"${checked ? ' checked' : ''}>` +
+    `<span><strong>${title}</strong><span class="hint">${text}</span></span></label>`;
+  const elsewhere =
+    params.others === 0
+      ? 'Every browser and device where you’re signed in to 2earl, and every 2earl app there.'
+      : params.others === 1
+        ? 'This browser and 1 other browser or device, and every 2earl app on them.'
+        : `This browser and ${String(params.others)} other browsers or devices, and every 2earl app on them.`;
+  const choices =
+    (fromApp
+      ? choice(
+          'app',
+          app ? `Only ${app}` : 'Only this app',
+          'You stay signed in to 2earl and to its other apps in this browser.',
+        )
+      : '') +
+    choice(
+      'browser',
+      'All 2earl apps in this browser',
+      'Signs you out of 2earl and of every 2earl app you use in this browser.',
+      true,
+    ) +
+    choice('everywhere', 'Everywhere', elsewhere);
+  const lede = fromApp
+    ? app
+      ? `You signed out of ${app}. Do you want to sign out of more?`
+      : 'You signed out of an app. Do you want to sign out of more?'
+    : 'Choose where to sign out.';
   return page(
     'Sign out',
-    '<h1>Sign out of 2earl?</h1>' +
-      `<p class="lede">${params.appName ? `${escapeHtml(params.appName)} signed you out and asks` : 'An app asks'} to sign you out of your 2earl account in this browser too.</p>` +
-      '<form method="post" action="/oidc/logout" class="consent-actions">' +
-      `<input type="hidden" name="query" value="${escapeHtml(params.query)}">` +
-      '<button class="button primary" type="submit" name="decision" value="sign_out">Sign out</button>' +
-      '<button class="button secondary" type="submit" name="decision" value="stay">Stay signed in</button>' +
-      '</form>',
+    '<h1>Sign out</h1>' +
+      `<p class="lede">${lede}</p>` +
+      (params.account
+        ? `<p class="hint signout-account">Signed in as <strong translate="no">${escapeHtml(params.account)}</strong></p>`
+        : '') +
+      `<form method="post" action="${fromApp ? '/oidc/logout' : '/logout'}">` +
+      (fromApp
+        ? `<input type="hidden" name="query" value="${escapeHtml(params.query ?? '')}">`
+        : '') +
+      `<fieldset class="choices"><legend class="visually-hidden">Sign out of</legend>${choices}</fieldset>` +
+      '<p class="hint">Apps you connected yourself, such as assistants and the command line, keep their access. Manage them under Connected apps.</p>' +
+      '<div class="consent-actions">' +
+      '<button class="button primary" type="submit">Sign out</button>' +
+      (fromApp ? '' : '<a class="button secondary" href="/account">Cancel</a>') +
+      '</div></form>',
   );
 }
 

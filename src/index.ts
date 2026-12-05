@@ -25,6 +25,7 @@ import { verifyStsJwt } from './sts-jwt';
 import { boundKey, challenge, checkAccessToken } from './token-check';
 import { ready } from './runtime';
 import { setInstanceEnv } from './instance';
+import { accountLocale, saveAccountLocale } from './preferences';
 
 export { PromptshareDirectory } from './directory';
 export { KycDirectory } from './kyc-directory';
@@ -133,6 +134,25 @@ export default class LoginWorker extends WorkerEntrypoint<Env> {
           description: checked.description,
           wwwAuthenticate: challenge(checked.error),
         };
+  }
+
+  /**
+   * The account's language (DESIGN §4.31), for 2earl's apps: they show their pages in it, so a
+   * language chosen in any app (or here) is every app's. `userId` is the account ID that
+   * `validateToken` answers. Null when the account has none or isn't active.
+   */
+  async accountLocale(userId: string): Promise<string | null> {
+    if (typeof userId !== 'string' || !userId) return null;
+    return accountLocale(this.env.DB, userId);
+  }
+
+  /**
+   * Saves the account's language when someone chooses one in an app; every other app and login
+   * show it from their next page. False for a language login doesn't offer or an unknown account.
+   */
+  async setAccountLocale(userId: string, locale: string): Promise<boolean> {
+    if (typeof userId !== 'string' || !userId || typeof locale !== 'string') return false;
+    return saveAccountLocale(this.env.DB, Math.floor(Date.now() / 1000), userId, locale);
   }
 
   /**

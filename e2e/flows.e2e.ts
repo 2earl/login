@@ -59,9 +59,10 @@ async function interceptGoogle(page: Page): Promise<void> {
   );
 }
 
-/** Signs out from the account menu in the top bar. */
+/** Signs out from the account menu in the top bar, through the sign-out screen (this browser). */
 async function signOut(page: Page): Promise<void> {
   await page.locator('.account-menu summary').click();
+  await page.getByRole('link', { name: 'Sign out' }).click();
   await page.getByRole('button', { name: 'Sign out' }).click();
 }
 

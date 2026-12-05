@@ -3780,5 +3780,33 @@ export const tr: Catalog = {
     'Icon URL (optional, https: PNG, JPEG, WebP, ICO or SVG; empty uses the site’s own icon)':
       'Simge adresi (isteğe bağlı, https: PNG, JPEG, WebP, ICO ya da SVG; boşsa sitenin kendi simgesi kullanılır)',
     'The icon URL must be https.': 'Simge adresi https olmalı.',
+    'Choose where to sign out.': 'Nereden çıkış yapacağınızı seçin.',
+    'Sign out of': 'Çıkış yapılacak yer',
+    'Only {0}': 'Yalnızca {0}',
+    'Only this app': 'Yalnızca bu uygulama',
+    'You stay signed in to 2earl and to its other apps in this browser.':
+      'Bu tarayıcıda 2earl’de ve diğer 2earl uygulamalarında oturumunuz açık kalır.',
+    'All 2earl apps in this browser': 'Bu tarayıcıdaki tüm 2earl uygulamaları',
+    'Signs you out of 2earl and of every 2earl app you use in this browser.':
+      'Bu tarayıcıda 2earl’den ve kullandığınız tüm 2earl uygulamalarından çıkış yapar.',
+    Everywhere: 'Her yerde',
+    'Every browser and device where you’re signed in to 2earl, and every 2earl app there.':
+      '2earl’de oturum açtığınız tüm tarayıcı ve cihazlar ile oradaki tüm 2earl uygulamaları.',
+    'This browser and 1 other browser or device, and every 2earl app on them.':
+      'Bu tarayıcı, 1 başka tarayıcı veya cihaz ve bunlardaki tüm 2earl uygulamaları.',
+    'This browser and {0} other browsers or devices, and every 2earl app on them.':
+      'Bu tarayıcı, {0} başka tarayıcı veya cihaz ve bunlardaki tüm 2earl uygulamaları.',
+    'You signed out of {0}. Do you want to sign out of more?':
+      '{0} uygulamasından çıkış yaptınız. Başka yerlerden de çıkış yapmak ister misiniz?',
+    'You signed out of {0}.': '{0} uygulamasından çıkış yaptınız.',
+    'You signed out of an app. Do you want to sign out of more?':
+      'Bir uygulamadan çıkış yaptınız. Başka yerlerden de çıkış yapmak ister misiniz?',
+    'You signed out of an app.': 'Bir uygulamadan çıkış yaptınız.',
+    'Do you want to sign out of more?': 'Başka yerlerden de çıkış yapmak ister misiniz?',
+    'Apps you connected yourself, such as assistants and the command line, keep their access. Manage them under Connected apps.':
+      'Asistanlar ve komut satırı gibi kendiniz bağladığınız uygulamaların erişimi sürer. Bunları Bağlı uygulamalar bölümünden yönetebilirsiniz.',
+    'Apps you connected yourself, such as assistants and the command line, keep their access.':
+      'Asistanlar ve komut satırı gibi kendiniz bağladığınız uygulamaların erişimi sürer.',
+    'Manage them under Connected apps.': 'Bunları Bağlı uygulamalar bölümünden yönetebilirsiniz.',
   },
 };

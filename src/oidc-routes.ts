@@ -1,15 +1,6 @@
 import type { Hono } from 'hono';
 import type { Deps } from './app';
-import { audit } from './audit';
-import {
-  SESSION_COOKIE,
-  clearCookie,
-  clientIp,
-  isSameOrigin,
-  workerCtx,
-  type AppContext,
-  type AppEnv,
-} from './http';
+import { clientIp, isSameOrigin, workerCtx, type AppContext, type AppEnv } from './http';
 import { ACR_AAL2, authorizationServer, type GrantProps } from './oauth';
 import {
   ACR_AAL1,
@@ -24,9 +15,8 @@ import { DPOP_ALGS } from './dpop';
 import { agentAuthMetadata, CLAIM_GRANT } from './agent-registration';
 import { DEVICE_GRANT } from './device';
 import { signedOutPage, signOutPage } from './pages';
-import { deleteSession } from './sessions';
 import { resolveAllScopes } from './service-registry';
-import { dispatchBackchannelLogout, sessionSid } from './backchannel-logout';
+import { logoutScope, otherSessionCount, signOut } from './logout';
 
 /**
  * OpenID Connect endpoints (DESIGN §4.11): discovery, keys, UserInfo, and RP-Initiated Logout.
@@ -62,6 +52,7 @@ export const CLAIMS_SUPPORTED = [
   'email',
   'email_verified',
   'updated_at',
+  'locale',
   'orgs',
 ];
 
@@ -244,9 +235,10 @@ export function registerOidcRoutes(app: Hono<AppEnv>, deps: Deps): void {
   // ---- RP-Initiated Logout 1.0 ---------------------------------------------------------------
 
   /**
-   * Where to send the browser afterwards: only an address the app registered as a redirect URI
-   * (login has no separate list of logout addresses), for the app named by `client_id` or by an
-   * ID token we issued. Anything else: no redirect, the signed-out page.
+   * Where to send the browser afterwards: an address on the same origin as one the app registered
+   * as a redirect URI (login has no separate list of logout addresses; an app's home page is where
+   * people expect to land), for the app named by `client_id` or by an ID token we issued. Anything
+   * else: no redirect, the signed-out page.
    */
   async function logoutTarget(
     c: AppContext,
@@ -265,24 +257,30 @@ export function registerOidcRoutes(app: Hono<AppEnv>, deps: Deps): void {
     }
     if (!client) return null;
     if (!uri) return { uri: '', state: null, appName: client.clientName ?? null };
-    if (!client.redirectUris.includes(uri)) return null;
+    if (!client.redirectUris.includes(uri) && !sameOriginAsOne(uri, client.redirectUris)) {
+      return null;
+    }
     return { uri, state: params.get('state'), appName: client.clientName ?? null };
   }
 
   app.get('/oidc/logout', async (c) => {
     const params = new URL(c.req.url).searchParams;
     const target = await logoutTarget(c, params);
-    if (!c.get('session')) {
+    const session = c.get('session');
+    if (!session) {
       // Already signed out: go straight back, as the spec allows.
       return target?.uri
         ? c.redirect(withState(target.uri, target.state), 303)
         : c.html(signedOutPage());
     }
-    // Ask first: a link on any site could otherwise sign people out (logout CSRF).
+    // Ask first: a link on any site could otherwise sign people out (logout CSRF). The same
+    // screen as login's own sign-out (src/logout.ts), with "only this app" too.
     return c.html(
       signOutPage({
         appName: target?.appName ?? null,
         query: params.toString(),
+        others: await otherSessionCount(c.env.DB, deps.now(), session),
+        account: session.user.primaryEmail ?? session.user.displayName ?? null,
       }),
     );
   });
@@ -293,29 +291,32 @@ export function registerOidcRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const query = form.get('query');
     const params = new URLSearchParams(typeof query === 'string' ? query : '');
     const session = c.get('session');
-    if (session && form.get('decision') === 'sign_out') {
-      const now = deps.now();
-      await deleteSession(c.env.DB, session.idHash);
-      await audit(c.env.DB, now, 'logout', {
-        actorUserId: session.user.id,
-        ipPrefix: clientIp(c),
-        detail: { via: 'oidc' },
-      });
-      workerCtx(c).waitUntil(
-        dispatchBackchannelLogout(c.env, deps.fetch, {
-          now,
-          userId: session.user.id,
-          sid: sessionSid(session.idHash),
-        }),
-      );
-      clearCookie(c, SESSION_COOKIE);
-    } else if (session) {
-      return c.redirect('/account', 303);
-    }
+    const scope = logoutScope(form.get('decision'), 'app');
+    if (session && scope !== 'app') await signOut(c, deps, session, scope, 'oidc');
     const target = await logoutTarget(c, params);
-    return target?.uri
-      ? c.redirect(withState(target.uri, target.state), 303)
-      : c.html(signedOutPage());
+    if (target?.uri) return c.redirect(withState(target.uri, target.state), 303);
+    // Only the app, and it named no address to go back to: the account.
+    if (session && scope === 'app') return c.redirect('/account', 303);
+    return c.html(signedOutPage());
+  });
+}
+
+/** `uri` is an https (or loopback http) address on the origin of one of `registered`. */
+function sameOriginAsOne(uri: string, registered: readonly string[]): boolean {
+  let origin: string;
+  try {
+    const url = new URL(uri);
+    if (url.username || url.password) return false;
+    origin = url.origin;
+  } catch {
+    return false;
+  }
+  return registered.some((r) => {
+    try {
+      return new URL(r).origin === origin;
+    } catch {
+      return false;
+    }
   });
 }
 

@@ -575,19 +575,34 @@ rotation is announced. To rotate:
 
 ID tokens signed with the old key expire within 10 minutes.
 
-**RP-Initiated Logout 1.0** (`/oidc/logout`):
-1. The app names itself by `client_id` or by an `id_token_hint` signed by us. Expired hints are
-   accepted, as the spec allows.
-2. The person confirms "Sign out of 2earl?". Without that step, a link on any site could sign
-   people out.
+**RP-Initiated Logout 1.0** (`/oidc/logout`) and **one sign-out screen** (owner, 2026-12-05):
+1. The app ends its own session, then sends the browser to `/oidc/logout`, naming itself by
+   `client_id` or by an `id_token_hint` signed by us. Expired hints are accepted, as the spec
+   allows. Signed out of login already, the browser goes straight back.
+2. Signed in, the person sees the sign-out screen (`signOutPage`, `src/logout.ts`), the same one
+   login's own "Sign out" opens at `GET /logout`. Without that step, a link on any site could
+   sign people out. It offers:
+
+   | Choice | Ends |
+   |---|---|
+   | Only *App* (only when an app asked) | Nothing in login: the app already ended its session |
+   | All 2earl apps in this browser (preselected) | This browser's 2earl session; every app with a session from it hears it (back-channel logout with `sid`, §4.45) |
+   | Everywhere | Every 2earl session of the account on every browser and device (the screen counts the others); every app hears it for all its sessions (back-channel logout without `sid`) |
+
+   "Everywhere" ends sessions, not access: apps people connected themselves (assistants, the
+   CLI) keep their tokens; the screen says so and points to Connected apps. Each choice is in the
+   security log as `logout` with `scope` and the number of sessions ended. The earlier screen's
+   `sign_out`/`stay` values still work (`browser`/`app`); a bare `POST /logout` ("Not you? Sign
+   out") is `browser`.
 3. The browser returns to `post_logout_redirect_uri` with `state`, but only to an address the app
-   registered as a redirect URI. login keeps no separate list of logout addresses, and
-   client metadata documents have no field for one. Any other address gets the signed-out page.
+   registered as a redirect URI or another address on the same origin as one (its home page).
+   login keeps no separate list of logout addresses, and client metadata documents have no field
+   for one. Any other address gets the signed-out page.
 
 **Not included:**
 - implicit and hybrid flows (`response_type` other than `code`);
 - the `claims` request parameter and request objects;
-- front- and back-channel logout;
+- front-channel logout (back-channel logout came later, §4.45);
 - dynamic registration.
 
 Apps register through a client metadata document or `/admin/apps`.
@@ -1365,9 +1380,21 @@ lifted here. KYC also calls it to repair organizations that signed up before enr
 login speaks English and Turkish; adding a language is one catalog file.
 
 - **Which language:** `?lang=` (any page; remembered in the `__Host-lang` cookie for a year),
-  then OpenID Connect's `ui_locales`, then the cookie, then the account's saved language, then
+  then OpenID Connect's `ui_locales`, then the account's saved language, then the cookie, then
   the browser's `Accept-Language`, then English (`pickLocale`, `src/i18n.ts`). Every page's
   footer links to the same page in each language, each named in its own language.
+- **One language for every app** (owner, 2026-12-05): the account's language (`users.locale`)
+  is shared by login and every 2earl app. Choosing a language while signed in, here or in any
+  app, saves it on the account, and every app shows its next page in it:
+  - apps read it at sign-in as the OpenID Connect `locale` claim (`profile` scope; also in
+    UserInfo), and on each page of a signed-in person through the `AUTH_SERVER.accountLocale
+    (userId)` RPC (src/index.ts, `src/preferences.ts`), before their own cookie;
+  - an app saves a choice with `AUTH_SERVER.setAccountLocale(userId, locale)` (also bumps
+    `updated_at`); login's own `?lang=` saves it the same way;
+  - signed in, the account comes before login's cookie, and the cookie is rewritten to the
+    account's language, so the browser keeps it after signing out.
+  `userId` is the account ID `validateToken` answers. Only services bound to login can call
+  these; an unknown language or account answers `false`/`null`.
 - **How:** pages and emails are written in English. For another language the middleware
   translates the finished HTML, sentence by sentence, from `src/locales/<code>.ts`: a run of text
   and inline elements is one sentence, with the elements as numbered markers (`<0>…</0>`, so a
