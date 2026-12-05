@@ -138,7 +138,9 @@ export function amrFor(props: GrantProps): string[] {
           ? ['pop', 'user']
           : method === 'saml' || method === 'oidc'
             ? ['fed']
-            : [];
+            : method === 'password'
+              ? ['pwd']
+              : [];
   return aal2 && !base.includes('mfa') ? [...base, 'mfa'] : base;
 }
 

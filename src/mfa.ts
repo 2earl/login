@@ -65,10 +65,14 @@ export function mfaGate(
     aal: 'aal1' | 'aal2';
     hasFactor: boolean;
     hasPasskey?: boolean;
+    method?: string | null;
     user?: { policy: { requireFactor: boolean; passkeysOnly: boolean } | null };
   },
 ): MfaGate {
   const policy = session.user?.policy ?? null;
+  // A reviewer's test account (DESIGN §4.42) signs in without a second factor by design, and
+  // can't add one: requiring it would lock the reviewer out.
+  if (session.method === 'password' && !session.hasFactor) return null;
   if (session.hasFactor) {
     if (session.aal !== 'aal2') return 'challenge';
     return policy?.passkeysOnly && !session.hasPasskey ? 'enrol' : null;

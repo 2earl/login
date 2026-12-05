@@ -643,8 +643,24 @@ export interface AdminInvitation {
   isOwner: boolean;
 }
 
+/** A reviewer's test account (DESIGN §4.42). */
+export interface AdminTestAccount {
+  userId: string;
+  username: string;
+  label: string;
+  createdAt: number;
+  lastLoginAt: number | null;
+  locked: boolean;
+}
+
 export function adminInvitationsPage(
-  params: AdminView & { invitations: AdminInvitation[]; locked: boolean },
+  params: AdminView & {
+    invitations: AdminInvitation[];
+    locked: boolean;
+    testAccounts: AdminTestAccount[];
+    /** A password just made: shown once. */
+    newPassword?: { username: string; password: string } | null;
+  },
 ): string {
   const rows = params.invitations
     .map((inv) => {
@@ -690,9 +706,58 @@ export function adminInvitationsPage(
       '<button class="button primary" type="submit">Invite</button></form>' +
       '<p class="hint">A Google address is pinned to that Google account at its first sign-in. Withdrawing an invitation doesn’t sign anyone out; suspend the user for that.</p>' +
       (rows ? `<ul class="admin-list">${rows}</ul>` : '<p class="empty">No invitations.</p>') +
-      '</section>',
+      '</section>' +
+      testAccountsSection(params.testAccounts, params.newPassword ?? null),
     params,
     { lead: 'Whether anyone can make a 2earl account, or only the people you invite.' },
+  );
+}
+
+/**
+ * Test accounts for app reviewers (DESIGN §4.42): made here, signed in with a username and a
+ * password at /login/test, never with a second factor.
+ */
+function testAccountsSection(
+  accounts: AdminTestAccount[],
+  newPassword: { username: string; password: string } | null,
+): string {
+  const rows = accounts
+    .map(
+      (a) =>
+        '<li class="admin-row">' +
+        `<div class="app-main"><p class="app-name">${escapeHtml(a.label)}${a.locked ? chip('Locked', 'alert') : a.lastLoginAt ? chip('Used', 'good') : chip('Not used yet', 'wait')}</p>` +
+        facts([
+          `Username <code>${escapeHtml(a.username)}</code>`,
+          `Made ${formatDate(a.createdAt)}`,
+          a.lastLoginAt ? `Last sign-in ${formatDate(a.lastLoginAt)}` : null,
+        ]) +
+        '</div>' +
+        '<div class="row-actions">' +
+        actionForm('/admin/invitations', { action: 'test_reset', user: a.userId }, 'New password') +
+        actionForm(
+          '/admin/invitations',
+          { action: 'test_delete', user: a.userId },
+          'Delete',
+          'danger',
+        ) +
+        '</div></li>',
+    )
+    .join('');
+  return (
+    '<section class="section" aria-labelledby="test-heading">' +
+    `<h2 id="test-heading">Test accounts for app reviewers <span class="count">${String(accounts.length)}</span></h2>` +
+    '<p class="hint">For OpenAI, Anthropic and Google, whose reviewers sign in to a demo account. A test account signs in at <code>https://login.2earl.com/login/test</code> with a username and password, never with a second factor, and can’t be staff or join an organization. Delete it when the review is over: its data goes with it.</p>' +
+    (newPassword
+      ? '<div class="notice" role="status"><p>Copy the password now: it isn’t shown again.</p>' +
+        `<p>Username <code>${escapeHtml(newPassword.username)}</code><br>Password <code>${escapeHtml(newPassword.password)}</code></p></div>`
+      : '') +
+    '<form method="post" action="/admin/invitations" class="search-bar">' +
+    '<input type="hidden" name="action" value="test_create">' +
+    '<label class="field"><span class="visually-hidden">Who it’s for</span>' +
+    '<input name="label" type="text" required maxlength="80" autocomplete="off" placeholder="Who it’s for, e.g. OpenAI review"></label>' +
+    '<button class="button primary" type="submit">Make a test account</button></form>' +
+    (rows ? `<ul class="admin-list">${rows}</ul>` : '<p class="empty">No test accounts.</p>') +
+    '</section>'
   );
 }
 
@@ -1639,6 +1704,9 @@ const EVENT_LABEL: Record<AuditEvent, string> = {
   'mfa.recovery_codes_created': 'Recovery codes created',
   'mfa.recovery_code_used': 'Recovery code used',
   'admin.invitation_added': 'Invitation added',
+  'admin.test_account_created': 'Test account made',
+  'admin.test_account_password_reset': 'Test account password changed',
+  'admin.test_account_deleted': 'Test account deleted',
   'admin.invitation_removed': 'Invitation removed',
   'admin.user_suspended': 'User suspended',
   'admin.user_reactivated': 'User reactivated',

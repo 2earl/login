@@ -116,7 +116,7 @@ Worker's real entry point:
 
 | Situation | Result |
 |---|---|
-| Valid token for this resource | `{ props: { uid, authTime, aal2At, signedInAt?, method? }, audience, expiresAt, scope, userId, clientId }`. `userId === props.uid`. `aal2At`: when the approving session last verified a second factor, or `null`. Since phase 8c, `signedInAt` (when the person signed in, RFC 9470 `auth_time`) and `method` (`google`, `email` or `passkey`); grants approved earlier don't have them |
+| Valid token for this resource | `{ props: { uid, authTime, aal2At, signedInAt?, method? }, audience, expiresAt, scope, userId, clientId }`. `userId === props.uid`. `aal2At`: when the approving session last verified a second factor, or `null`. Since phase 8c, `signedInAt` (when the person signed in, RFC 9470 `auth_time`) and `method` (`google`, `email`, `passkey`, or `password` for an app reviewer's test account, DESIGN §4.42); grants approved earlier don't have them |
 | Unknown, malformed, expired or revoked token | `null`, and the library answers `401` |
 | A `resource` login doesn't serve (typo, trailing slash, other host) | **Throws** `resource must name one registered protected resource`, and the library answers `503` on every request. If the gateway returns 503 for everything, compare its resource with login's `MCP_RESOURCE` first |
 | KV unavailable | Throws, so `503` (fails closed) |

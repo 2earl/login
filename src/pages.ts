@@ -278,11 +278,19 @@ export function signInPage(
   params: {
     returnTo?: string | null;
     mode?: SignupMode;
-    reauth?: { google: boolean; email: string | null; passkey?: boolean } | null;
+    reauth?: {
+      google: boolean;
+      email: string | null;
+      passkey?: boolean;
+      /** A test account (DESIGN §4.42): its password. */
+      password?: boolean;
+    } | null;
     error?: string;
     email?: string;
     /** The sign-in methods that are on (DESIGN §4.36); all when not given. */
     methods?: ReadonlySet<string>;
+    /** Test accounts for app reviewers exist (DESIGN §4.42): link to their sign-in. */
+    testAccounts?: boolean;
   } = {},
 ): string {
   const returnTo = params.returnTo ?? null;
@@ -311,7 +319,10 @@ export function signInPage(
     : '';
   // A passkey signs in with one step (DESIGN §4.10). Without JavaScript the button stays hidden.
   const passkey = (!reauth || reauth.passkey === true) && on('passkey');
-  const none = !google && !showEmail && !passkey;
+  const testLink = (reauth ? reauth.password === true : params.testAccounts === true)
+    ? `<p class="note"><a href="${escapeHtml(withReturn('/login/test', returnTo, reauth ? 'reauth=1' : ''))}">${reauth ? 'Sign in with your test account’s password' : 'App reviewers: sign in with a test account'}</a></p>`
+    : '';
+  const none = !google && !showEmail && !passkey && !testLink;
   const passkeyButton = passkey
     ? `<button class="button secondary wide passkey-button" type="button" hidden data-passkey="sign-in" data-status="passkey-status" data-return-to="${escapeHtml(returnTo ?? '')}"${reauth ? ' data-reauth="1"' : ''}>Sign in with a passkey</button>` +
       '<p class="passkey-status" id="passkey-status" role="status" aria-live="polite"></p>'
@@ -337,6 +348,7 @@ export function signInPage(
       (googleButton && emailForm ? '<p class="or" role="separator"><span>or</span></p>' : '') +
       emailForm +
       passkeyButton +
+      testLink +
       (reauth
         ? ''
         : invite
@@ -353,6 +365,45 @@ export function signInPage(
         : `<div class="auth-foot"><a href="${escapeHtml(withReturn('/login/sso', returnTo))}">Sign in with your organization (SSO)</a></div>`) +
       '</div>',
     { passkeyScript: passkey },
+  );
+}
+
+/**
+ * Sign-in for test accounts that app-directory reviewers use (DESIGN §4.42): a username and a
+ * password that 2earl staff made. Nobody else has a password at 2earl.
+ */
+export function testSignInPage(params: {
+  returnTo: string | null;
+  reauth?: boolean;
+  username?: string;
+  error?: string;
+}): string {
+  const describedBy = params.error ? ' aria-invalid="true" aria-describedby="test-error"' : '';
+  return page(
+    'Sign in with a test account',
+    '<div class="auth-card">' +
+      '<div class="auth-head">' +
+      `<div class="auth-icon">${icon('shield', 'icon')}</div>` +
+      '<h1>Sign in with a test account</h1>' +
+      '<p class="lede">For app reviewers who were given a test account by 2earl.</p>' +
+      '</div>' +
+      '<div class="auth-body">' +
+      (params.error
+        ? `<p class="warning auth-alert" role="alert" id="test-error">${escapeHtml(params.error)}</p>`
+        : '') +
+      '<form method="post" action="/login/test" class="email-form">' +
+      returnField(params.returnTo) +
+      (params.reauth ? '<input type="hidden" name="reauth" value="1">' : '') +
+      '<label class="field"><span>Username</span>' +
+      `<input name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="80" value="${escapeHtml(params.username ?? '')}"${describedBy}></label>` +
+      '<label class="field"><span>Password</span>' +
+      `<input name="password" type="password" autocomplete="current-password" required maxlength="200"${describedBy}></label>` +
+      '<button class="button primary wide" type="submit">Sign in</button>' +
+      '</form>' +
+      '<p class="note">Everyone else signs in with Google, a code by email or a passkey. 2earl never asks you to make a password.</p>' +
+      '</div>' +
+      `<div class="auth-foot"><a href="${escapeHtml(withReturn('/login', params.returnTo, params.reauth ? 'reauth=1' : ''))}">Other ways to sign in</a></div>` +
+      '</div>',
   );
 }
 
