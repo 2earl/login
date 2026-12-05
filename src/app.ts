@@ -104,6 +104,7 @@ import { registerManagedRoutes } from './managed-routes';
 import { registerOrgApiRoutes } from './org-api';
 import { registerPasskeyRoutes } from './passkey-routes';
 import { registerPasswordRoutes } from './password-routes';
+import { registerPlatformApiRoutes } from './platform-api';
 import { rebrand, rebranded, setInstanceEnv } from './instance';
 import { passwordState } from './passwords';
 import { captchaFor } from './captcha';
@@ -994,6 +995,8 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   registerEmailRoutes(app, deps);
   registerMethodRoutes(app, deps);
   registerManagedRoutes(app, deps);
+  // Before the organization API: it ends with a catch-all for /api/v1/*.
+  registerPlatformApiRoutes(app, deps);
   registerOrgApiRoutes(app, deps);
   registerMfaRoutes(app, deps);
   registerPasskeyRoutes(app, deps);

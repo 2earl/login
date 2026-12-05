@@ -15,7 +15,14 @@ on the organization's **Settings** page. A key is shown once; 2earl keeps only i
 - **Owners:** the API never acts on them. Change owners in 2earl.
 - **Changes are pushed** by the audit stream (Activity → Stream), not by polling.
 
+An [OpenAPI 3.1 document](https://login.2earl.com/docs/openapi.json) describes this API and the
+platform API below.
+
 ## Read
+
+### `GET /organization`
+
+`{ "id", "name", "status", "members", "services": [{ "service", "status" }], "created_at" }`
 
 ### `GET /members`
 
@@ -83,6 +90,10 @@ comes back. Events of the last few seconds appear on the next call.
 | `POST /members/{id}/reactivate` | none | Lifts the organization's deactivation |
 | `POST /members/{id}/sign-out` | none | Signs a managed account out everywhere: sessions and app access end, the account stays active. `409 not_managed` otherwise |
 | `POST /members/{id}/remove` | none | Removes a member the organization doesn't manage. `409 managed` for managed accounts: deactivate them |
+| `POST /members/{id}/delete` | none | Deletes an account the organization manages, with its data in every service. `409 not_managed` otherwise; `202` when it finishes later |
+| `GET /invitations` | none | Open invitations: `{ "data": [{ "id", "email", "role", "created_at", "expires_at" }] }` |
+| `POST /invitations` | `{ "email": "…", "role": "member" }` (`admin`, `auditor`) | Invites the address; the email comes from the organization. `201`; `409 member`, `invited` or `full` |
+| `POST /invitations/{id}/revoke` | none | Withdraws an invitation |
 
 Every change is in the organization's activity, with `"via": "api"` and the key's ID.
 
@@ -151,3 +162,35 @@ Owners create a token on **Domains & SSO**, after verifying a domain.
 At a domain the organization manages, provisioning creates the 2earl account; `active: false`
 deactivates it; `DELETE` deactivates it at once and deletes it 30 days later unless it is
 reactivated first. Groups can be marked admins or auditors on **Domains & SSO**: their members get that role.
+
+## The platform API
+
+For 2earl's own scripts: what staff do on `/admin`. The owner makes keys on **Admin → Platform
+API**, each with a staff role.
+
+- **Base URL:** `https://login.2earl.com/api/v1/admin`
+- **Authentication:** `Authorization: Bearer 2earl_pk_…`
+- **Roles:** a *support* key reads everything below and signs people out; an *admin* key also
+  changes users, temporary users, sign-up, organizations, services and deletions. No key acts on
+  the owner or on staff, or changes settings or staff.
+- **Lists:** `{ "data": [...], "next_cursor": "…" }`; pass `cursor` (and `limit`, 1 to 200) for
+  the next page.
+- **Retries:** a `POST` with an `Idempotency-Key` header answers a repeat within a day with the
+  first answer (`Idempotent-Replayed: true`).
+- **Audit:** every change is in the security log with `"via": "platform_api"` and the key's ID.
+
+| Request | Does |
+|---|---|
+| `GET /users?q=&status=` | Accounts, by creation |
+| `GET /users/{id}` | One account, with staff role, password state and organizations |
+| `POST /users/{id}/sign-out` · `suspend` · `reactivate` · `reset-second-factor` · `delete` | As on its page |
+| `GET /temporary-users` · `POST /temporary-users` | List; make one (`label`, `purpose`, `days`, `organization`, `second_factor_exempt`, `captcha_exempt`): answers its address and password once |
+| `POST /temporary-users/{id}/password` · `extend` (`days`) · `delete` | A new password (answered once), a new expiry, delete |
+| `GET /signup` · `POST /signup` (`mode`) | Sign-up mode and invitations; open or close sign-up |
+| `POST /signup/invitations` (`email`) · `POST /signup/invitations/{id}/remove` | Invite an address to sign up; withdraw |
+| `GET /organizations` · `GET /organizations/{id}` | Organizations, with their services |
+| `POST /organizations/{id}/suspend` · `reactivate` · `delete` · `restore` | As on their page; `delete` keeps the grace period |
+| `GET /services` · `POST /services/{id}/enable` · `disable` | The service catalog |
+| `GET /settings` | Every setting: value, default, bounds |
+| `GET /deletions?state=&kind=` · `POST /deletions/{id}/retry` | The deletion ledger |
+| `GET /audit?since=&cursor=` | The security log, oldest first |

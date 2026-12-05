@@ -30,6 +30,7 @@ import {
   adminOrgPage,
   adminDeletionsPage,
   adminTemporaryPage,
+  adminApiKeysPage,
   adminOrgsPage,
   adminOverviewPage,
   adminServicesPage,
@@ -119,6 +120,7 @@ import {
   type SettingKey,
 } from './config';
 import { notFoundPage } from './pages';
+import { createPlatformKey, listPlatformKeys, revokePlatformKey } from './platform-api';
 import { passwordState, requirePasswordChange, unlockPassword } from './passwords';
 import { captchaSecretSet, clearCaptchaSecret, saveCaptchaSecret } from './captcha';
 import { listSessions, type Session } from './sessions';
@@ -2043,6 +2045,63 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
 
     return c.html(await servicesHtml(c, { role, error: 'Unknown action.' }), 400);
   });
+  // ---- Platform API keys (/admin/api-keys, DESIGN §4.49) ---------------------------------------
+
+  const apiKeysHtml = async (
+    c: AppContext,
+    view: AdminView,
+    made: { name: string; key: string } | null = null,
+  ) =>
+    adminApiKeysPage({
+      keys: await listPlatformKeys(c.env.DB),
+      now: deps.now(),
+      issuer: c.env.ISSUER,
+      made,
+      ...view,
+    });
+
+  app.get('/admin/api-keys', async (c) => {
+    const who = await staff(c, staffCan.manageStaff);
+    if (who instanceof Response) return who;
+    return c.html(await apiKeysHtml(c, flash(c, who.role)));
+  });
+
+  app.post('/admin/api-keys', async (c) => {
+    const who = await staffForChange(c, '/admin/api-keys', staffCan.manageStaff);
+    if (who instanceof Response) return who;
+    const { session, role } = who;
+    const form = await c.req.raw.formData();
+    const action = form.get('action');
+    if (action === 'create') {
+      const keyRole = form.get('role') === 'admin' ? 'admin' : 'support';
+      const daysRaw = Number(form.get('days'));
+      const days = Number.isInteger(daysRaw) && daysRaw >= 1 && daysRaw <= 730 ? daysRaw : null;
+      const name = typeof form.get('name') === 'string' ? (form.get('name') as string) : '';
+      const made = await createPlatformKey(c.env.DB, deps.now(), {
+        name,
+        role: keyRole,
+        days,
+        createdBy: session.user.id,
+      });
+      if (!made) {
+        return c.html(
+          await apiKeysHtml(c, { role, error: 'There are already ten keys. Revoke one first.' }),
+          409,
+        );
+      }
+      await record(c, session, 'admin.api_key_created', { key: made.id, role: keyRole });
+      return c.html(await apiKeysHtml(c, { role, notice: 'Key made.' }, { name, key: made.key }));
+    }
+    if (action === 'revoke') {
+      const id = form.get('id');
+      if (typeof id === 'string' && (await revokePlatformKey(c.env.DB, id))) {
+        await record(c, session, 'admin.api_key_revoked', { key: id });
+      }
+      return c.html(await apiKeysHtml(c, { role, notice: 'Key revoked.' }));
+    }
+    return c.html(await apiKeysHtml(c, { role, error: 'Unknown action.' }), 400);
+  });
+
   // ---- Temporary users (/admin/temporary, DESIGN §4.47) ----------------------------------------
 
   const temporaryHtml = async (

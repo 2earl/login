@@ -2077,6 +2077,29 @@ Builds on §4.44. For 2earl's own instance nothing changes.
 - **Still deploy-time:** the sending address (`MAIL_FROM` and wrangler.jsonc's `send_email`),
   service bindings, the Worker's own name and routes.
 
+### 4.49 APIs for everything staff and owners do (2026-12-05)
+
+Asked for by the owner on 2026-12-05 ("ensure that APIs comprehensive enough"). Before this,
+everything 2earl staff did existed only as HTML forms.
+
+- **The platform API (`src/platform-api.ts`, migration 0051).** `/api/v1/admin/*` for users,
+  temporary users, sign-up and its invitations, organizations (with the grace period of §4.45),
+  services, settings (read), the deletion ledger and the security log. Keys (`2earl_pk_…`,
+  only their SHA-256 kept, at most ten) are made by the owner on `/admin/api-keys`, each with a
+  staff role, an optional expiry, and last use shown. A key can do what its role can on the
+  pages, never act on the owner or staff, never change settings or staff. Every change is
+  audited with `via: platform_api` and the key's ID. Cursor pages; `Idempotency-Key` on POST
+  (`api_idempotency`, a day). Chosen over tokens from login itself for service accounts of a
+  staff organization: the same model organizations already use for their API, and nothing to
+  bootstrap.
+- **The organization API** gains `GET /organization`, invitations (list, create, revoke) and
+  deleting a managed account through §4.45.
+- **OpenAPI 3.1** for both, built from one list (`src/openapi.ts`), at `/docs/openapi.json`; a
+  test fails when a registered `/api/v1` route is missing from it. `docs/API.md` (published at
+  `/docs/api`) covers both.
+- **Events** to services beyond account and organization deletion (user created, membership
+  changed) are not built yet; organizations' audit streams (§4.23) push their own events.
+
 ## 5. Protocol surface
 
 ### 5.1 Endpoints
