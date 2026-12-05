@@ -2213,7 +2213,9 @@ gives the same per day. Kept 90 days. The overview also flags account events giv
 
 `src/app-icons.ts`, migration 0056. The consent page, the connected apps on /account, and the
 services and apps in /admin show icons instead of first letters; the consent page also shows the
-service the access is for with its icon.
+service the access is for with its icon. On the consent page the app's icon and 2earl's mark sit
+in two identical tiles (same size, frame and inset; the icon fitted inside whatever its shape), so
+an icon drawn to its edges never looks larger than 2earl's or spills past its frame.
 
 - **Where an icon comes from**, most trusted first: an app that is one of a registered service's
   own clients gets that service's icon; a service has the icon staff set on /admin/services, else
