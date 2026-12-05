@@ -70,6 +70,8 @@ export interface RegisteredServiceRecord {
   firstPartyClients: Record<string, string[]>;
   dpop: boolean;
   organizationEvents: boolean;
+  /** Only its team may use it (DESIGN §4.57). */
+  teamOnly: boolean;
   deletionBinding: string;
   deletionWebhookUrl: string | null;
   authz: ServiceAuthz | null;
@@ -94,6 +96,7 @@ interface Row {
   first_party_clients_json: string | null;
   dpop: number;
   organization_events: number;
+  team_only: number;
   deletion_binding: string;
   deletion_webhook_url: string | null;
   authz_json: string | null;
@@ -125,6 +128,7 @@ function toRecord(row: Row): RegisteredServiceRecord {
     firstPartyClients: parseJson(row.first_party_clients_json, {}),
     dpop: row.dpop === 1,
     organizationEvents: row.organization_events === 1,
+    teamOnly: row.team_only === 1,
     deletionBinding: row.deletion_binding,
     deletionWebhookUrl: row.deletion_webhook_url,
     authz: parseJson<ServiceAuthz | null>(row.authz_json, null),
@@ -150,6 +154,7 @@ export function toService(rec: RegisteredServiceRecord): Service {
     scopes: rec.scopes,
     deletionBinding: rec.deletionBinding,
     ...(rec.organizationEvents ? { organizationEvents: true } : {}),
+    ...(rec.teamOnly ? { teamOnly: true } : {}),
     ...(rec.dpop ? { dpop: true } : {}),
     ...(rec.endpoints.length > 0
       ? {
@@ -374,6 +379,8 @@ export interface ServiceInput {
   firstPartyClients?: Record<string, string[]>;
   dpop?: boolean;
   organizationEvents?: boolean;
+  /** Only its team may use it. Left as it is when not given. */
+  teamOnly?: boolean;
   deletionBinding?: string;
   deletionWebhookUrl?: string | null;
   authz?: unknown;
@@ -473,8 +480,8 @@ export async function upsertService(
   await db
     .prepare(
       `INSERT INTO registered_services
-         (id, name, resource, endpoints_json, scopes_json, first_party_clients_json, dpop, organization_events, deletion_binding, deletion_webhook_url, authz_json, enabled, created_at, updated_at, created_by, directory_json, events_json, icon_url)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12, ?13, ?14, ?15, ?16)
+         (id, name, resource, endpoints_json, scopes_json, first_party_clients_json, dpop, organization_events, deletion_binding, deletion_webhook_url, authz_json, enabled, created_at, updated_at, created_by, directory_json, events_json, icon_url, team_only)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?12, ?12, ?13, ?14, ?15, ?16, COALESCE(?18, 0))
        ON CONFLICT(id) DO UPDATE SET
          name = excluded.name,
          resource = excluded.resource,
@@ -489,6 +496,7 @@ export async function upsertService(
          directory_json = COALESCE(excluded.directory_json, registered_services.directory_json),
          events_json = COALESCE(excluded.events_json, registered_services.events_json),
          icon_url = CASE WHEN ?17 = 1 THEN excluded.icon_url ELSE registered_services.icon_url END,
+         team_only = COALESCE(?18, registered_services.team_only),
          updated_at = excluded.updated_at,
          version = registered_services.version + 1`,
     )
@@ -510,6 +518,7 @@ export async function upsertService(
       input.events ? JSON.stringify(EVENT_GROUPS.filter((g) => input.events?.includes(g))) : null,
       iconUrl || null,
       input.iconUrl === undefined ? 0 : 1,
+      input.teamOnly === undefined ? null : input.teamOnly ? 1 : 0,
     )
     .run();
   changed();

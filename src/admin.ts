@@ -2001,6 +2001,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           scopes,
           dpop: form.get('dpop') === '1',
           organizationEvents: form.get('organization_events') === '1',
+          teamOnly: form.get('team_only') === '1',
           deletionBinding: field('deletion_binding'),
           deletionWebhookUrl: field('deletion_webhook_url') || null,
           // Its icon on consent and in lists (DESIGN §4.56); empty: its site's.

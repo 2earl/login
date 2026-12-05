@@ -125,6 +125,7 @@ import {
 import { adoptNewAccount, managerOf } from './managed';
 import { networkAllowed } from './org-policy';
 import { appAllowed } from './app-access';
+import { teamOnlyBlocked } from './team-only';
 import {
   accountWithEmail,
   addGoogleIdentity,
@@ -1220,6 +1221,36 @@ export function createApp(deps: Deps): Hono<AppEnv> {
         }),
         403,
       );
+    }
+
+    // A service only its team may use (DESIGN §4.57): its permissions are for its team. Where the
+    // request is for nothing else, it ends here; otherwise it goes on without them.
+    const team = await teamOnlyBlocked(c.env, session.user.id, service, request.scope);
+    if (team.blocked.length > 0) {
+      const left = request.scope.filter((s) => !team.blocked.includes(s));
+      if (scopesFor(service, left).length === 0) {
+        if (prompt.has('none')) {
+          return c.redirect(
+            authorizationErrorRedirect(request, 'access_denied', 'Only for the app’s team'),
+            302,
+          );
+        }
+        await audit(c.env.DB, deps.now(), 'consent.denied', {
+          actorUserId: session.user.id,
+          clientId: request.clientId,
+          ipPrefix: clientIp(c),
+          detail: { reason: 'team_only', service: team.service?.id ?? service.id },
+        });
+        return c.html(
+          messagePage({
+            title: 'This app is only for its team',
+            body: `“${team.service?.name ?? service.name}” can be used only by the people 2earl added to its team. Your account is not one of them.`,
+            action: { href: '/account', label: 'Your account' },
+          }),
+          403,
+        );
+      }
+      request.scope = left;
     }
 
     // prompt=login, or a sign-in older than max_age: the person signs in again first. The
