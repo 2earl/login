@@ -597,23 +597,20 @@ describe('where a passkey lives', () => {
     expect(accountEn).toContain('tile-value tile-good">On<');
     expect(accountEn).toContain('tile-note">1 passkey · Authenticator app<');
 
-    const accountTr = await (
-      await call(app, '/account', { cookies: { ...cookie(), '__Host-lang': 'tr' } })
-    ).text();
+    // Signed in, the account's language wins over the cookie (DESIGN §4.31): choose Turkish.
+    const accountTr = await (await call(app, '/account?lang=tr', { cookies: cookie() })).text();
     expect(accountTr).toContain('tile-value tile-good">Açık<');
     expect(accountTr).toContain('tile-note">1 geçiş anahtarı · Doğrulama uygulaması<');
 
     // MFA challenge page: renders inside .auth-card.mfa-card with signed-in account pill.
     const fresh = await newSession();
-    const mfaEn = await (await call(app, '/mfa', { cookies: cookie(fresh) })).text();
+    const mfaEn = await (await call(app, '/mfa?lang=en', { cookies: cookie(fresh) })).text();
     expect(mfaEn).toContain('auth-card mfa-card');
     expect(mfaEn).toContain('class="auth-account"');
     expect(mfaEn).toContain('ffrhtd@gmail.com');
     expect(mfaEn).toContain('Wrong account?');
 
-    const mfaTr = await (
-      await call(app, '/mfa', { cookies: { ...cookie(fresh), '__Host-lang': 'tr' } })
-    ).text();
+    const mfaTr = await (await call(app, '/mfa?lang=tr', { cookies: cookie(fresh) })).text();
     expect(mfaTr).toContain('Yanlış hesap mı?');
   });
 });

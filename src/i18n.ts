@@ -63,7 +63,9 @@ export function fromPreferences(header: string | null | undefined): Locale | nul
 
 /**
  * The request's language: an explicit choice (`?lang=`, OpenID Connect's `ui_locales`), then the
- * remembered choice (cookie), then the account's saved language, then the browser's.
+ * account's saved language, then the remembered choice (cookie), then the browser's. The account
+ * comes before the cookie because the account's language is shared by every 2earl app (DESIGN
+ * §4.31): a change made in one of them reaches this browser's cookie too.
  */
 export function pickLocale(input: {
   query?: string | null | undefined;
@@ -75,8 +77,8 @@ export function pickLocale(input: {
   if (isLocale(input.query)) return input.query;
   const ui = fromPreferences(input.uiLocales);
   if (ui) return ui;
-  if (isLocale(input.cookie)) return input.cookie;
   if (isLocale(input.account)) return input.account;
+  if (isLocale(input.cookie)) return input.cookie;
   return fromPreferences(input.acceptLanguage) ?? DEFAULT_LOCALE;
 }
 

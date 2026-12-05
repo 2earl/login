@@ -18,7 +18,7 @@ import { registerSamlIdpRoutes } from './saml-idp-routes';
 import { registerRevocation } from './revocation';
 import { registerDynamicClientRegistration } from './registration';
 import { canonicalResourceParams, withCanonicalTokenResource } from './resource-compat';
-import { dispatchBackchannelLogout, sessionSid } from './backchannel-logout';
+import { sessionSid } from './backchannel-logout';
 import { DpopError, dpopOf, verifyDpopProof, withDpop } from './dpop';
 import { pushedRequestUrl, registerParRoute } from './par';
 import { membershipsOf, ownershipPlan } from './orgs';
@@ -78,8 +78,12 @@ import {
   notFoundPage,
   serverErrorPage,
   signInPage,
+  signOutPage,
+  signedOutPage,
   type Message,
 } from './pages';
+import { logoutScope, otherSessionCount, signOut } from './logout';
+import { saveAccountLocale } from './preferences';
 import {
   LOGIN_TX_COOKIE,
   SESSION_COOKIE,
@@ -400,16 +404,18 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       session &&
       (session.user.locale === null || (isLocale(chosen) && chosen !== session.user.locale))
     ) {
-      await c.env.DB.prepare('UPDATE users SET locale = ? WHERE id = ?')
-        .bind(locale, session.user.id)
-        .run();
+      await saveAccountLocale(c.env.DB, deps.now(), session.user.id, locale);
       session.user.locale = locale;
     }
     await withLocale({ locale, url: new URL(c.req.url) }, () => next());
     // After the route: a cookie set before it can be lost when the route builds its own response.
-    if (isLocale(chosen) && c.req.method === 'GET') {
+    // Signed in, the cookie follows the account, whose language another app may have changed.
+    const remembered = readCookie(c.req.header('Cookie'), LOCALE_COOKIE);
+    const saved = session?.user.locale;
+    const keep = isLocale(chosen) ? chosen : isLocale(saved) && remembered !== saved ? saved : null;
+    if (keep && c.req.method === 'GET') {
       // eslint-disable-next-line @typescript-eslint/no-unsafe-argument -- Hono types a '*' middleware's context as any
-      setCookie(c, LOCALE_COOKIE, chosen, LOCALE_COOKIE_MAX_AGE);
+      setCookie(c, LOCALE_COOKIE, keep, LOCALE_COOKIE_MAX_AGE);
     }
     c.header('Content-Language', locale);
     c.header('Vary', 'Accept-Language, Cookie', { append: true });
@@ -764,23 +770,30 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     return startSession(c, now, userId, tx.returnTo, { welcome: created, method: 'google' });
   });
 
+  // The sign-out screen (DESIGN §4.11): this browser or everywhere. Apps send people to
+  // /oidc/logout, which shows the same screen with "only this app" too.
+  app.get('/logout', async (c) => {
+    const session = c.get('session');
+    if (!session) return c.html(signedOutPage());
+    return c.html(
+      signOutPage({
+        appName: null,
+        query: null,
+        others: await otherSessionCount(c.env.DB, deps.now(), session),
+        account: session.user.primaryEmail ?? session.user.displayName ?? null,
+      }),
+    );
+  });
+
   app.post('/logout', async (c) => {
     if (!isSameOrigin(c)) return c.json({ error: 'forbidden' }, 403);
     const session = c.get('session');
+    // A form without a choice ("Not you? Sign out") signs out of this browser, as before.
+    const form = await c.req.raw.formData().catch(() => null);
+    const scope = logoutScope(form?.get('decision'), 'browser');
     if (session) {
-      const now = deps.now();
-      await deleteSession(c.env.DB, session.idHash);
-      await audit(c.env.DB, now, 'logout', {
-        actorUserId: session.user.id,
-        ipPrefix: clientIp(c),
-      });
-      workerCtx(c).waitUntil(
-        dispatchBackchannelLogout(c.env, deps.fetch, {
-          now,
-          userId: session.user.id,
-          sid: sessionSid(session.idHash),
-        }),
-      );
+      if (scope === 'app') return c.redirect('/account', 303);
+      await signOut(c, deps, session, scope, 'login');
     }
     clearCookie(c, SESSION_COOKIE);
     return c.redirect('/', 303);

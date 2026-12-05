@@ -278,6 +278,32 @@ describe('sessions', () => {
     expect(await count('sessions')).toBe(0);
   });
 
+  it('ask where to sign out: this browser or everywhere', async () => {
+    const { session } = await signIn(app, google);
+    const screen = await call(app, '/logout', { cookies: { '__Host-session': session ?? '' } });
+    const html = await screen.text();
+    expect(screen.status).toBe(200);
+    expect(html).toContain('value="browser" checked');
+    expect(html).toContain('value="everywhere"');
+    expect(html).not.toContain('value="app"');
+    expect(html).toContain('action="/logout"');
+    expect(await count('sessions')).toBe(1);
+  });
+
+  it('end on every device when signing out everywhere', async () => {
+    const first = await signIn(app, google);
+    await signIn(app, google);
+    expect(await count('sessions')).toBe(2);
+    const response = await call(app, '/logout', {
+      method: 'POST',
+      headers: { Origin: ORIGIN, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ decision: 'everywhere' }),
+      cookies: { '__Host-session': first.session ?? '' },
+    });
+    expect(response.status).toBe(303);
+    expect(await count('sessions')).toBe(0);
+  });
+
   it('refuse a sign-out posted from another site', async () => {
     const { session } = await signIn(app, google);
     const response = await call(app, '/logout', {

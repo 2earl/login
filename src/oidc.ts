@@ -1,3 +1,4 @@
+import { isLocale } from './i18n';
 import type { SignInMethod } from './sessions';
 import { SignJWT, base64url, calculateJwkThumbprint, importJWK, jwtVerify, type JWK } from 'jose';
 import type { GrantProps } from './oauth';
@@ -149,6 +150,8 @@ export interface UserClaims {
   email?: string;
   email_verified?: boolean;
   updated_at?: number;
+  /** `profile` scope: the account's language (DESIGN §4.31), a BCP 47 tag such as `tr`. */
+  locale?: string;
   /** `organizations` scope (DESIGN §4.14): the active organizations, and the role in each. */
   orgs?: { id: string; name: string; role: string }[];
 }
@@ -161,7 +164,7 @@ export async function userClaims(
 ): Promise<UserClaims | null> {
   const user = await db
     .prepare(
-      `SELECT display_name, primary_email, updated_at,
+      `SELECT display_name, primary_email, updated_at, locale,
               EXISTS (SELECT 1 FROM temporary_users t WHERE t.user_id = users.id) AS temporary
        FROM users WHERE id = ? AND status = 'active'`,
     )
@@ -170,12 +173,14 @@ export async function userClaims(
       display_name: string | null;
       primary_email: string | null;
       updated_at: number;
+      locale: string | null;
       temporary: number;
     }>();
   if (!user) return null;
   const claims: UserClaims = {};
   if (scope.includes('profile')) {
     if (user.display_name) claims.name = user.display_name;
+    if (isLocale(user.locale)) claims.locale = user.locale;
     claims.updated_at = user.updated_at;
   }
   if (scope.includes('email') && user.primary_email) {

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
 import { collectMissing, fromPreferences, localizeHtml, pickLocale } from '../src/i18n';
 import { codeMail, sendMail } from '../src/mail';
+import { accountLocale, saveAccountLocale } from '../src/preferences';
 import { setOAuthClock } from '../src/oauth';
 import { FakeGoogle, NOW, call, freshIp, resetDatabase, signIn, testJwks } from './helpers';
 
@@ -38,10 +39,12 @@ describe('choosing the language', () => {
     expect(fromPreferences('tr en')).toBe('tr');
   });
 
-  it('prefers an explicit choice, then the cookie, the account, the browser', () => {
+  it('prefers an explicit choice, then the account, the cookie, the browser', () => {
     expect(pickLocale({ query: 'en', acceptLanguage: 'tr' })).toBe('en');
     expect(pickLocale({ uiLocales: 'tr', cookie: 'en' })).toBe('tr');
-    expect(pickLocale({ cookie: 'tr', account: 'en', acceptLanguage: 'en' })).toBe('tr');
+    // The account's language is every app's: a change made elsewhere wins over this cookie.
+    expect(pickLocale({ cookie: 'tr', account: 'en', acceptLanguage: 'en' })).toBe('en');
+    expect(pickLocale({ cookie: 'tr', acceptLanguage: 'en' })).toBe('tr');
     expect(pickLocale({ account: 'tr', acceptLanguage: 'en' })).toBe('tr');
     expect(pickLocale({ acceptLanguage: 'tr-TR,tr;q=0.9' })).toBe('tr');
     expect(pickLocale({ query: 'xx', acceptLanguage: 'fr' })).toBe('en');
@@ -80,6 +83,32 @@ describe('choosing the language', () => {
     expect(row?.locale).toBe('tr');
   });
 });
+
+describe('one language for every app', () => {
+  it('follows the account when another app changed it, and updates this browser’s cookie', async () => {
+    const { session } = await signIn(app, google);
+    const cookies = { '__Host-session': session ?? '', '__Host-lang': 'en' };
+    await call(app, '/account', { cookies, ip: freshIp() });
+    // Another app saves Turkish through the RPC (src/preferences.ts).
+    expect(await saveAccountLocale(env.DB, NOW, await onlyUser(), 'tr')).toBe(true);
+    const page = await call(app, '/account', { cookies, ip: freshIp() });
+    expect(page.headers.get('Content-Language')).toBe('tr');
+    expect(page.headers.get('Set-Cookie') ?? '').toContain('__Host-lang=tr');
+    expect(await accountLocale(env.DB, await onlyUser())).toBe('tr');
+  });
+
+  it('refuses a language login doesn’t offer, and an unknown account', async () => {
+    await signIn(app, google);
+    expect(await saveAccountLocale(env.DB, NOW, await onlyUser(), 'xx')).toBe(false);
+    expect(await saveAccountLocale(env.DB, NOW, 'no-such-user', 'tr')).toBe(false);
+    expect(await accountLocale(env.DB, 'no-such-user')).toBeNull();
+  });
+});
+
+async function onlyUser(): Promise<string> {
+  const row = await env.DB.prepare('SELECT id FROM users').first<{ id: string }>();
+  return row?.id ?? '';
+}
 
 describe('translating', () => {
   it('moves inline elements with the words, and keeps what isn’t to be translated', () => {
@@ -141,6 +170,7 @@ describe('coverage', () => {
       '/account/data',
       '/account/delete',
       '/account/security/password',
+      '/logout',
     ]) {
       const response = await call(app, path, { cookies, ip: freshIp() });
       expect(response.status, path).toBeLessThan(400);
@@ -156,6 +186,8 @@ describe('coverage', () => {
     ]) {
       await call(app, path, { cookies: { '__Host-lang': 'tr' }, ip: freshIp() });
     }
+    // The sign-out screen an app sends people to (RP-Initiated Logout).
+    await call(app, '/oidc/logout?client_id=unknown', { cookies, ip: freshIp() });
     // Names from the test data are the person's own words, not ours.
     const ours = [...missing].filter((m) => !/^(Owner Example)$/.test(m));
     expect(ours).toEqual([]);

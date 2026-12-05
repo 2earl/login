@@ -376,8 +376,13 @@ describe('signing out from an app (RP-Initiated Logout)', () => {
     });
     expect(ask.status).toBe(200);
     const html = await ask.text();
-    expect(html).toContain('Sign out of 2earl?');
-    expect(html).toContain('Relying Party');
+    // The one sign-out screen: only this app, this browser, or everywhere.
+    expect(html).toContain('<h1>Sign out</h1>');
+    expect(html).toContain('Only Relying Party');
+    expect(html).toContain('value="app"');
+    expect(html).toContain('value="browser" checked');
+    expect(html).toContain('value="everywhere"');
+    expect(html).toContain('action="/oidc/logout"');
 
     const done = await call(app, '/oidc/logout', {
       method: 'POST',
@@ -414,6 +419,65 @@ describe('signing out from an app (RP-Initiated Logout)', () => {
       body: new URLSearchParams({ query: evil, decision: 'sign_out' }),
       cookies: { '__Host-session': session },
     });
+    expect(refused.status).toBe(200);
+    expect(await refused.text()).toContain('You’re signed out');
+  });
+
+  it('signs out of only the app: login stays signed in, and the browser goes back', async () => {
+    const query = new URLSearchParams({
+      client_id: clientId,
+      post_logout_redirect_uri: REDIRECT_URI,
+    }).toString();
+    const only = await call(app, '/oidc/logout', {
+      method: 'POST',
+      headers: { ...FORM, ...SAME_ORIGIN },
+      body: new URLSearchParams({ query, decision: 'app' }),
+      cookies: { '__Host-session': session },
+    });
+    expect(only.headers.get('Location')).toBe(REDIRECT_URI);
+    expect(await count('sessions')).toBe(1);
+  });
+
+  it('signs out everywhere: every session of the account, on every device', async () => {
+    const other = await signIn(app, google);
+    expect(other.session).toBeTruthy();
+    expect(await count('sessions')).toBe(2);
+    const query = new URLSearchParams({ client_id: clientId }).toString();
+    const ask = await call(app, `/oidc/logout?${query}`, {
+      cookies: { '__Host-session': session },
+    });
+    expect(await ask.text()).toContain('This browser and 1 other browser or device');
+    const done = await call(app, '/oidc/logout', {
+      method: 'POST',
+      headers: { ...FORM, ...SAME_ORIGIN },
+      body: new URLSearchParams({ query, decision: 'everywhere' }),
+      cookies: { '__Host-session': session },
+    });
+    expect(done.status).toBe(200);
+    expect(await count('sessions')).toBe(0);
+    const logged = await env.DB.prepare(
+      "SELECT detail FROM audit_events WHERE event = 'logout' ORDER BY rowid DESC LIMIT 1",
+    ).first<{ detail: string }>();
+    expect(JSON.parse(logged?.detail ?? '{}')).toMatchObject({ scope: 'everywhere', sessions: 2 });
+  });
+
+  it('returns to the app’s home page: the origin of a registered address', async () => {
+    const query = new URLSearchParams({
+      client_id: clientId,
+      post_logout_redirect_uri: 'https://rp.example/',
+    }).toString();
+    const done = await call(app, '/oidc/logout', {
+      method: 'POST',
+      headers: { ...FORM, ...SAME_ORIGIN },
+      body: new URLSearchParams({ query, decision: 'browser' }),
+      cookies: { '__Host-session': session },
+    });
+    expect(done.headers.get('Location')).toBe('https://rp.example/');
+    const lookalike = new URLSearchParams({
+      client_id: clientId,
+      post_logout_redirect_uri: 'https://rp.example.evil.example/',
+    }).toString();
+    const refused = await call(app, `/oidc/logout?${lookalike}`);
     expect(refused.status).toBe(200);
     expect(await refused.text()).toContain('You’re signed out');
   });

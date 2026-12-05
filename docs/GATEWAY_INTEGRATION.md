@@ -135,6 +135,27 @@ Worker's real entry point:
   needs them, that's a change to login and to the privacy policy (§7).
 
 
+### The account's language (every 2earl app)
+
+The account has one language for login and every app (DESIGN §4.31). On the same binding:
+
+| Method | Answers |
+|---|---|
+| `AUTH_SERVER.accountLocale(userId)` | `'en'`, `'tr'`, or `null` (none saved, unknown or inactive account) |
+| `AUTH_SERVER.setAccountLocale(userId, locale)` | `true` when saved; `false` for a language login doesn't offer or an unknown account |
+
+An app with pages: for a signed-in person, use `accountLocale` before its own language cookie,
+and call `setAccountLocale` when the person picks a language (`?lang=`). Fail soft: if the call
+throws, fall back to the cookie. OpenID Connect apps also get it as the `locale` claim.
+
+### Signing out
+
+An app's "Sign out" ends its own session, then sends the browser to
+`https://login.2earl.com/oidc/logout?client_id=…&post_logout_redirect_uri=<the app's home page>`
+(an address on the origin of one of its redirect URIs). login's sign-out screen then offers: only
+this app, all 2earl apps in this browser, or everywhere (DESIGN §4.11). Apps that registered a
+back-channel logout URI hear the last two.
+
 ### 4.1 Requiring a recent second factor
 
 An app's admin area can ask login to verify the user's second factor before it approves: add

@@ -2153,6 +2153,27 @@ details.bulk-invite[open] > summary {
   margin: 0 0 0.5rem;
 }
 
+/* The sign-out screen (DESIGN §4.11): one card per choice. */
+.signout-choice {
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.signout-choice:has(input:checked) {
+  border-color: var(--vermilion);
+}
+
+.signout-choice > span {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.signout-account {
+  margin-top: -0.5rem;
+}
+
 .hint {
   color: var(--muted);
   font-size: 0.875rem;
