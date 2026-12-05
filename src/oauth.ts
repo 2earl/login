@@ -1,4 +1,5 @@
 import { appAllowed } from './app-access';
+import { teamOnlyBlocked } from './team-only';
 import {
   GrantType,
   OAuthAuthorizationServer,
@@ -288,6 +289,19 @@ function buildServer(
               detail: { scope: refused.join(' '), at: 'token' },
             });
           }
+        }
+        // A service only its team may use (DESIGN §4.57): checked at every exchange and refresh,
+        // so someone taken off the team loses access within one access token's life.
+        if (service && (await teamOnlyBlocked(env, userId, service, scope)).blocked.length > 0) {
+          await authorizationServer(env).getOAuthApi(env).revokeGrant(grantId, userId);
+          await audit(env.DB, clock(), 'grant.refused', {
+            actorUserId: userId,
+            clientId,
+            detail: { reason: 'team_only' },
+          });
+          throw new OAuthError('invalid_grant', {
+            description: 'This app is only for its team.',
+          });
         }
         const binding = await dpopBinding(env, grantProps, resource);
         if (grantProps.stsExpiresAt !== undefined) {

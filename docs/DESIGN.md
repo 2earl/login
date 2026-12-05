@@ -2246,6 +2246,36 @@ Before, `openid` with a service's scopes was refused outright. Emanet's three ap
 `openid emanet:…` since their back-channel logout (2026-12-02), and every sign-in there failed
 with `invalid_scope` from then until this change.
 
+### 4.58 Services only their team may use (2026-12-05)
+
+Some services are not for every 2earl account. 2earl Books is the first: a private library whose
+books are under copyright. A service marked **team only** in the catalog
+(`registered_services.team_only`, the "Only its team may use it" switch on `/admin/services`) is
+for:
+
+- the members of its app team (§4.35: the internal organization whose `internal_service` is the
+  service), while that team is active;
+- the 2earl owner.
+
+Nobody else can sign in to it or give an app its permissions (`src/team-only.ts`):
+
+| Where | What happens for someone off the team |
+|---|---|
+| `/authorize`, after sign-in | Its scopes are taken out of the request. If nothing of the request's service is left, the page "This app is only for its team" is shown (403) and `consent.denied` with `reason: team_only` is recorded; with `prompt=none`, `access_denied` |
+| Token endpoint, every exchange and refresh | The grant is revoked and `invalid_grant` returned (`grant.refused`, `reason: team_only`): someone taken off the team loses access within one access token's life |
+
+The rule follows the service to the MCP gateway. A gateway permission is named
+`mcp:<service>.<permission>`, so a scope whose second part is a team-only service's ID is that
+service's: at `https://mcp.2earl.com/books` an outsider is refused; at `/mcp` the Books scopes are
+dropped and the rest goes on.
+
+There is no registration for such a service: its people are the ones 2earl put on its team
+(`/admin` → the service's team). What each may do there is the service's own manifest
+(`teamDefaults`), read live by the service through `Authorization.permissionsOf`, so the service
+does not depend on this check alone.
+
+Service accounts are not people on a team: a team-only service gives them nothing.
+
 ## 5. Protocol surface
 
 ### 5.1 Endpoints

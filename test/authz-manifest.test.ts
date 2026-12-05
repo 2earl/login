@@ -6,8 +6,8 @@ import { authzServices, authzOf, permissionExists, systemRole } from '../src/ser
 
 /** DESIGN §4.32: every service's permissions and roles are consistent and translated. */
 describe('authorization manifests', () => {
-  it('lists login, Emanet, KYC and HR', () => {
-    expect(authzServices().map((s) => s.id)).toEqual(['login', 'emanet', 'kyc', 'hr']);
+  it('lists login, Emanet, KYC, HR and Books', () => {
+    expect(authzServices().map((s) => s.id)).toEqual(['login', 'emanet', 'kyc', 'hr', 'books']);
   });
 
   for (const service of authzServices()) {

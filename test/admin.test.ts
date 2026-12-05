@@ -294,7 +294,7 @@ describe('apps', () => {
 
     await post('/admin/apps', { action: 'unregister', client_id: clientId });
     expect(await oauth.lookupClient(clientId)).toBeNull();
-    expect(await count('trusted_clients')).toBe(0);
+    expect(await count('trusted_clients', 'client_id = ?', clientId)).toBe(0);
   });
 
   it('rejects redirect URIs that are not https or loopback', async () => {
@@ -328,7 +328,7 @@ describe('apps', () => {
   it('refuses to verify an unknown client ID', async () => {
     const response = await post('/admin/apps', { action: 'trust', client_id: 'no-such-client' });
     expect(response.status).toBe(400);
-    expect(await count('trusted_clients')).toBe(0);
+    expect(await count('trusted_clients', "client_id = 'no-such-client'")).toBe(0);
   });
 });
 

@@ -41,6 +41,11 @@ export interface Service {
    */
   dpop?: boolean;
   /**
+   * Only the service's team may use it (DESIGN §4.57): the members of its app team and the 2earl
+   * owner. Nobody else can sign in to it or give an app its permissions (src/team-only.ts).
+   */
+  teamOnly?: boolean;
+  /**
    * Narrower addresses of the same service, each its own resource with a subset of its scopes.
    * The MCP gateway serves every 2earl service at `/mcp` and each one alone at `/<service>`
    * (2earl/mcp docs/DESIGN.md §3): a token for one address is useless at another.
@@ -130,6 +135,7 @@ function asEndpoint(
     ),
     deletionBinding: service.deletionBinding,
     ...(service.dpop ? { dpop: true } : {}),
+    ...(service.teamOnly ? { teamOnly: true } : {}),
     ...(service.authz ? { authz: service.authz } : {}),
     ...(service.firstPartyClients ? { firstPartyClients: service.firstPartyClients } : {}),
   };

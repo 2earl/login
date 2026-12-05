@@ -1766,6 +1766,17 @@ export const tr: Catalog = {
     'Your name and email address ({0}), and how you sign in':
       'Adınız ve e-posta adresiniz ({0}) ve nasıl giriş yaptığınız',
     'Your organization doesn’t allow this app': 'Kurumunuz bu uygulamaya izin vermiyor',
+    'This app is only for its team': 'Bu uygulama yalnızca kendi ekibi içindir',
+    '“{0}” can be used only by the people 2earl added to its team. Your account is not one of them.':
+      '“{0}” yalnızca 2earl’ün ekibine eklediği kişilerce kullanılabilir. Hesabınız bunlardan biri değil.',
+    'Only its team may use it: nobody else can sign in to it or connect an app to it':
+      'Yalnızca ekibi kullanabilir: başka kimse oturum açamaz ya da uygulama bağlayamaz',
+    'Team only': 'Yalnızca ekip',
+    'Search and read the books': 'Eserlerde arama yapma ve onları okuma',
+    'Add, reprocess and remove books': 'Eser ekleme, yeniden işleme ve kaldırma',
+    Reader: 'Okur',
+    Librarian: 'Kütüphaneci',
+    'Add and remove books in 2earl Books': '2earl Books’a eser ekleme ve eser kaldırma',
     'Your organization manages accounts at your address’s domain':
       'Kurumunuz adresinizin alan adındaki hesapları yönetiyor',
     'Your organization manages this account': 'Bu hesabı kurumunuz yönetiyor',

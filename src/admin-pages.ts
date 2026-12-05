@@ -2056,6 +2056,7 @@ function serviceFields(s: RegisteredServiceRecord | null): string {
     `<label class="field"><span>Account deletion: webhook URL (optional, https; needs no deploy)</span><input name="deletion_webhook_url" type="url" value="${escapeHtml(s?.deletionWebhookUrl ?? '')}" placeholder="https://billing.2earl.com/webhooks/account-events" autocomplete="off"></label>` +
     `<label class="confirm"><input type="checkbox" name="dpop" value="1"${s?.dpop ? ' checked' : ''}><span>The resource checks DPoP proofs</span></label>` +
     `<label class="confirm"><input type="checkbox" name="organization_events" value="1"${s?.organizationEvents ? ' checked' : ''}><span>Keeps data for organizations: tell it when one is deleted</span></label>` +
+    `<label class="confirm"><input type="checkbox" name="team_only" value="1"${s?.teamOnly ? ' checked' : ''}><span>Only its team may use it: nobody else can sign in to it or connect an app to it</span></label>` +
     '<label class="field"><span>Permissions and roles (optional JSON manifest: permissions, roles, orgDefaults, staffDefaults, teamDefaults, scopeGrants, customers, enrolPermission, enrolOnInvite, selfService, supportRole, exclusive, resourceTypes)</span>' +
     `<textarea name="authz_json" rows="${s?.authz ? '12' : '6'}" spellcheck="false" placeholder='{"permissions":{"billing:invoices.read":"Read invoices"},"roles":{"billing:viewer":{"name":"Billing viewer","assignable":"org","permissions":["billing:invoices.read"]}},"orgDefaults":{"owner":"billing:viewer"},"scopeGrants":{"billing:invoices.read":["billing:invoices.read"]}}'>${escapeHtml(json(s?.authz, !s?.authz))}</textarea></label>`
   );
@@ -2089,6 +2090,7 @@ export function adminServicesPage(
               (s.authz ? ` ${chip('Roles', 'muted')}` : '') +
               (s.dpop ? ` ${chip('DPoP', 'muted')}` : '') +
               (s.organizationEvents ? ` ${chip('Org events', 'muted')}` : '') +
+              (s.teamOnly ? ` ${chip('Team only', 'muted')}` : '') +
               (s.endpoints.length > 0
                 ? ` ${chip(`Endpoints: ${String(s.endpoints.length)}`, 'muted')}`
                 : '') +
