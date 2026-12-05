@@ -12,6 +12,8 @@ import type { Deps } from './app';
 import { audit } from './audit';
 import { isMethodOn } from './sign-in-methods';
 import { passwordState } from './passwords';
+import { forgetDevices, listDevices, trustDevice, untrustAllStatement } from './known-devices';
+import { setting } from './config';
 import { notifyLater } from './sign-in';
 import { base64url } from './crypto';
 import { clientIp, isSameOrigin, underRateLimit, type AppContext, type AppEnv } from './http';
@@ -71,6 +73,7 @@ const NOTICES: Record<string, string> = {
   password_set: 'Password added. You can now sign in with your email address and it.',
   password_changed: 'Password changed. Your other devices were signed out.',
   password_removed: 'Password removed.',
+  browsers_forgotten: 'Forgotten. A new sign-in from there is emailed to you again.',
 };
 
 /**
@@ -200,6 +203,11 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
         ? { set: (await passwordState(c.env.DB, session.user.id)).set }
         : null,
       activity: await recentSecurityEvents(c.env.DB, session.user.id, deps.now()),
+      browsers: {
+        list: await listDevices(c.env.DB, session.user.id),
+        current: session.deviceHash,
+        now: deps.now(),
+      },
       recoveryRemaining: await remainingRecoveryCodes(c.env.DB, session.user.id),
       mfaRequired: mfaRequired(c.env),
       mustEnrol: mfaGate(c.env, session) === 'enrol',
@@ -209,6 +217,29 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
       ...extra,
     });
   }
+
+  // ---- Browsers (DESIGN §4.50) ------------------------------------------------------------------
+
+  app.post('/account/browsers/forget', async (c) => {
+    if (!isSameOrigin(c)) return c.json({ error: 'forbidden' }, 403);
+    const session = signedIn(c);
+    if (!session) return c.redirect('/login?return_to=%2Faccount%2Fsecurity', 303);
+    const form = await c.req.raw.formData();
+    const device = stringField(form, 'device') ?? '';
+    const forgotten = await forgetDevices(
+      c.env.DB,
+      session.user.id,
+      device === 'all' ? null : device.slice(0, 64),
+    );
+    if (forgotten > 0) {
+      await audit(c.env.DB, deps.now(), 'device.forgotten', {
+        actorUserId: session.user.id,
+        ipPrefix: clientIp(c),
+        detail: { count: forgotten },
+      });
+    }
+    return c.redirect('/account/security?done=browsers_forgotten', 303);
+  });
 
   // ---- Managing factors ----------------------------------------------------------------------
 
@@ -418,6 +449,8 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
     }
     const kind = factors.find((f) => f.id === factorId)?.kind;
     if (await removeFactor(c.env.DB, session.user.id, factorId)) {
+      // No browser skips the second factor any more (DESIGN §4.50).
+      await untrustAllStatement(c.env.DB, session.user.id).run();
       await audit(c.env.DB, now, 'mfa.removed', {
         actorUserId: session.user.id,
         ipPrefix: clientIp(c),
@@ -487,6 +520,26 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
     });
   }
 
+  /**
+   * "Don't ask again in this browser" (DESIGN §4.50): only at sign-in, not before a change, and
+   * not when the account's organization requires a second factor.
+   */
+  async function rememberIfAsked(
+    c: AppContext,
+    session: Session,
+    form: FormData,
+    stepUp: boolean,
+  ): Promise<void> {
+    if (stepUp || form.get('remember') !== '1' || !session.deviceHash) return;
+    if (session.user.policy?.requireFactor || session.user.policy?.passkeysOnly) return;
+    if (await trustDevice(c.env.DB, deps.now(), session.user.id, session.deviceHash)) {
+      await audit(c.env.DB, deps.now(), 'mfa.device_remembered', {
+        actorUserId: session.user.id,
+        ipPrefix: clientIp(c),
+      });
+    }
+  }
+
   /** A failed attempt. Returns the lock expiry if this attempt locked the step. */
   async function failed(c: AppContext, session: Session, method: string): Promise<number | null> {
     const now = deps.now();
@@ -513,6 +566,10 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
       account: session.user.primaryEmail ?? session.user.displayName ?? null,
       returnTo,
       stepUp,
+      rememberDays:
+        stepUp || session.user.policy?.requireFactor || session.user.policy?.passkeysOnly
+          ? 0
+          : setting('mfa.remember_days') / 86_400,
       lockedUntil: extra.lockedUntil ?? (await lockedUntil(c.env.DB, session.user.id, deps.now())),
       ...(extra.error ? { error: extra.error } : {}),
     });
@@ -690,6 +747,7 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
       );
     }
     await verified(c, session, 'totp');
+    await rememberIfAsked(c, session, form, stepUp);
     return c.redirect(returnTo, 303);
   });
 
@@ -723,6 +781,7 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
       );
     }
     await verified(c, session, 'recovery_code');
+    await rememberIfAsked(c, session, form, stepUp);
     await audit(c.env.DB, now, 'mfa.recovery_code_used', {
       actorUserId: session.user.id,
       ipPrefix: clientIp(c),

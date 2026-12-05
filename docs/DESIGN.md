@@ -2100,6 +2100,28 @@ everything 2earl staff did existed only as HTML forms.
 - **Events** to services beyond account and organization deletion (user created, membership
   changed) are not built yet; organizations' audit streams (§4.23) push their own events.
 
+### 4.50 Known browsers: new-sign-in email, remembering a browser (2026-12-05)
+
+From the backlog of the 2026-12-05 plan. `src/known-devices.ts`, migration 0052.
+
+- **Device cookie.** The first sign-in in a browser sets `__Host-device` (random, 32 bytes,
+  HttpOnly, Secure, SameSite=Lax, about 400 days). login keeps only its HMAC per account
+  (`known_devices`) with the coarse device name, network prefix and first and last sign-in.
+  Strictly necessary for security; it identifies the browser to this service only.
+- **New-sign-in email.** A sign-in from a browser the account hasn't used before, when the
+  account has signed in before, sends `new_sign_in` with the device and network and the way to
+  the Security page (`signin.new_device_email`, on by default).
+- **Remembering a browser for the second factor** (`mfa.remember_days`, 0 = off, the default; at
+  most 90). After a code or recovery code at sign-in, "Don't ask again in this browser" sets
+  `mfa_trusted_until`; a later session on that browser passes the second-factor gate without a
+  challenge but stays aal1, so staff areas and changes that need a fresh second factor still ask,
+  and tokens say aal1. Never offered or honored when the account's organization requires a
+  factor or passkeys. Every browser is forgotten for this when a factor is removed, the password
+  changes or is reset, or staff reset the second factor.
+- **The Security page** lists the browsers, marks this one and those that skip the factor;
+  "Forget" and "Forget all" make the next sign-in there new again. Browsers unseen for about 400
+  days are deleted daily; all go with the account.
+
 ## 5. Protocol surface
 
 ### 5.1 Endpoints

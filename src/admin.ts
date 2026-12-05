@@ -45,6 +45,7 @@ import {
   type AdminUser,
 } from './admin-pages';
 import type { Deps } from './app';
+import { untrustAllStatement } from './known-devices';
 import { audit, type AuditEvent } from './audit';
 import {
   clientIp,
@@ -657,6 +658,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
             'UPDATE users SET mfa_failed_attempts = 0, mfa_locked_until = NULL WHERE id = ?',
           ).bind(userId),
           c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId),
+          untrustAllStatement(c.env.DB, userId),
         ]);
         await record(c, session, 'admin.mfa_reset', { target: userId });
         return c.redirect('/admin/users?done=mfa_reset', 303);

@@ -1728,6 +1728,8 @@ const EVENT_LABEL: Record<AuditEvent, string> = {
   'admin.temp_user_extended': 'Temporary user extended',
   'admin.temp_user_deleted': 'Temporary user deleted',
   'user.temporary_expired': 'Temporary user expired',
+  'mfa.device_remembered': 'Browser remembered for the second factor',
+  'device.forgotten': 'Browsers forgotten',
   'admin.api_key_created': 'Platform API key made',
   'admin.api_key_revoked': 'Platform API key revoked',
   'admin.invitation_removed': 'Invitation removed',

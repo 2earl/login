@@ -1,4 +1,12 @@
 import { deleteUser, type DeletionReason } from './deletion';
+import {
+  DEVICE_COOKIE,
+  DEVICE_COOKIE_SECONDS,
+  deviceHash,
+  newDeviceToken,
+  seeDevice,
+} from './known-devices';
+import { setting } from './config';
 import type { OwnershipPlan } from './orgs';
 import { claimProvisioned } from './scim';
 import { managerOf, ssoRequiredBy } from './managed';
@@ -17,6 +25,7 @@ import {
   SESSION_COOKIE,
   clearCookie,
   clientIp,
+  readCookie,
   setCookie,
   workerCtx,
   type AppContext,
@@ -47,7 +56,19 @@ export async function openSession(
   const previous = c.get('session');
   if (previous) await deleteSession(c.env.DB, previous.idHash);
   const userAgent = c.req.header('User-Agent');
+  // This browser (DESIGN §4.50): its device cookie, made on its first sign-in.
+  let token = readCookie(c.req.header('Cookie'), DEVICE_COOKIE);
+  if (!token || !/^[A-Za-z0-9_-]{20,64}$/.test(token)) {
+    token = newDeviceToken();
+    setCookie(c, DEVICE_COOKIE, token, DEVICE_COOKIE_SECONDS);
+  }
+  const hash = await deviceHash(c.env.SESSION_PEPPER, token);
+  const seen = await seeDevice(c.env.DB, now, userId, hash, deviceLabel(userAgent), ip);
+  if (seen.isNew && seen.hadOthers && setting('signin.new_device_email') === 1) {
+    notifyLater(c, userId, { kind: 'new_sign_in', method: meta.method });
+  }
   const session = await createSession(c.env.DB, c.env.SESSION_PEPPER, now, userId, {
+    deviceHash: hash,
     ipPrefix: ip,
     userAgentHash: userAgent ? (await sha256Hex(userAgent)).slice(0, 16) : null,
     device: deviceLabel(userAgent),

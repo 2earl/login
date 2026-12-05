@@ -129,6 +129,14 @@ export const ITEMS = {
     5,
     30,
   ),
+  'signin.new_device_email': item(
+    'signin',
+    'Email people when their account signs in from a browser it hasn’t used before',
+    'flag',
+    1,
+    0,
+    1,
+  ),
   'signin.code_sends_per_hour': item(
     'signin',
     'Sign-in codes one address may be sent in an hour',
@@ -170,6 +178,14 @@ export const ITEMS = {
     10,
   ),
 
+  'mfa.remember_days': item(
+    'mfa',
+    'People may have a browser remembered for the second factor for (0: never)',
+    'days',
+    0,
+    0,
+    90,
+  ),
   'mfa.required': item(
     'mfa',
     'Everyone must set up a second factor before using their account',

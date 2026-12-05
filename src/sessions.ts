@@ -38,6 +38,10 @@ export interface Session {
   mfaExempt: boolean;
   /** A temporary user (DESIGN §4.47): no other way in, no address of its own. */
   temporary: boolean;
+  /** This browser is remembered for the second factor (DESIGN §4.50). */
+  deviceTrusted: boolean;
+  /** Which browser (the HMAC of its device cookie). */
+  deviceHash: string | null;
   /** A passkey is among the second factors. */
   hasPasskey: boolean;
   /** How this session signed in (null for sessions from before phase 8a). */
@@ -64,6 +68,8 @@ export interface SessionMeta {
    * starts at aal2 (DESIGN §4.10).
    */
   aal2?: boolean;
+  /** The browser's device (DESIGN §4.50). */
+  deviceHash?: string | null;
 }
 
 async function hashSessionId(pepper: string, cookieValue: string): Promise<string> {
@@ -82,8 +88,8 @@ export async function createSession(
   await db
     .prepare(
       `INSERT INTO sessions (id_hash, user_id, aal, aal2_at, created_at, last_seen_at, expires_at,
-                             ip_prefix, user_agent_hash, device, method)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                             ip_prefix, user_agent_hash, device, method, device_hash)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       await hashSessionId(pepper, cookieValue),
@@ -97,6 +103,7 @@ export async function createSession(
       meta.userAgentHash,
       meta.device ?? null,
       meta.method ?? null,
+      meta.deviceHash ?? null,
     )
     .run();
   return { cookieValue, expiresAt };
@@ -114,7 +121,7 @@ export async function getSession(
 
   const row = await db
     .prepare(
-      `SELECT s.aal, s.aal2_at, s.method, s.created_at, s.last_seen_at, s.expires_at,
+      `SELECT s.aal, s.aal2_at, s.method, s.created_at, s.last_seen_at, s.expires_at, s.device_hash,
               u.id AS user_id, u.status, u.display_name, u.primary_email, u.created_at AS user_created_at,
               u.locale,
               u.managed_by,
@@ -123,6 +130,9 @@ export async function getSession(
               EXISTS (SELECT 1 FROM temporary_users t
                       WHERE t.user_id = u.id AND t.mfa_exempt = 1) AS mfa_exempt,
               EXISTS (SELECT 1 FROM temporary_users t WHERE t.user_id = u.id) AS temporary,
+              EXISTS (SELECT 1 FROM known_devices kd WHERE kd.user_id = u.id
+                      AND kd.device_hash = s.device_hash AND kd.mfa_trusted_until > ?2)
+                AS device_trusted,
               EXISTS (SELECT 1 FROM temporary_users t
                       WHERE t.user_id = u.id AND t.expires_at <= ?2) AS temporary_expired,
               -- The managing organization's rules (DESIGN §4.19); owners are exempt from some.
@@ -152,6 +162,8 @@ export async function getSession(
       has_passkey: number;
       mfa_exempt: number;
       temporary: number;
+      device_trusted: number;
+      device_hash: string | null;
       temporary_expired: number;
       require_factor: number | null;
       passkeys_only: number | null;
@@ -222,6 +234,8 @@ export async function getSession(
     hasPasskey: row.has_passkey === 1,
     mfaExempt: row.mfa_exempt === 1,
     temporary: row.temporary === 1,
+    deviceTrusted: row.device_trusted === 1,
+    deviceHash: row.device_hash,
     method: row.method,
     createdAt: row.created_at,
     expiresAt: row.expires_at,

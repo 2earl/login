@@ -32,6 +32,7 @@ import { captchaHtml } from './security-headers';
 import { signupMode } from './settings';
 import { notifyLater, signInRefusal, startSession } from './sign-in';
 import { isMethodOn } from './sign-in-methods';
+import { untrustAllStatement } from './known-devices';
 import { temporaryForEmail, touchTemporaryUser } from './temporary-users';
 import { isUserActive, listIdentities } from './users';
 
@@ -424,6 +425,8 @@ export function registerPasswordRoutes(app: Hono<AppEnv>, deps: Deps): void {
         userId,
         session.idHash,
       ),
+      // And no browser skips the second factor (DESIGN §4.50).
+      untrustAllStatement(c.env.DB, userId),
     ]);
     await audit(c.env.DB, now, state.set ? 'password.changed' : 'password.set', {
       actorUserId: userId,
