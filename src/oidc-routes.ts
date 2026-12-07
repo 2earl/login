@@ -17,6 +17,7 @@ import { DEVICE_GRANT } from './device';
 import { signedOutPage, signOutPage } from './pages';
 import { resolveAllScopes } from './service-registry';
 import { logoutScope, otherSessionCount, signOut } from './logout';
+import { CONSENT_CSP } from './security-headers';
 
 /**
  * OpenID Connect endpoints (DESIGN §4.11): discovery, keys, UserInfo, and RP-Initiated Logout.
@@ -275,7 +276,7 @@ export function registerOidcRoutes(app: Hono<AppEnv>, deps: Deps): void {
     }
     // Ask first: a link on any site could otherwise sign people out (logout CSRF). The same
     // screen as login's own sign-out (src/logout.ts), with "only this app" too.
-    return c.html(
+    const response = c.html(
       signOutPage({
         appName: target?.appName ?? null,
         query: params.toString(),
@@ -283,6 +284,12 @@ export function registerOidcRoutes(app: Hono<AppEnv>, deps: Deps): void {
         account: session.user.primaryEmail ?? session.user.displayName ?? null,
       }),
     );
+    // No form-action, as on the consent page (DESIGN §7): browsers apply it to the redirect that
+    // follows the form, and every choice here ends with a redirect back to the app, on another
+    // origin (an address registered for it, checked in logoutTarget). With `form-action 'self'`
+    // the browser silently stayed on this screen.
+    response.headers.set('Content-Security-Policy', CONSENT_CSP);
+    return response;
   });
 
   app.post('/oidc/logout', async (c) => {

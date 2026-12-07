@@ -383,6 +383,11 @@ describe('signing out from an app (RP-Initiated Logout)', () => {
     expect(html).toContain('value="browser" checked');
     expect(html).toContain('value="everywhere"');
     expect(html).toContain('action="/oidc/logout"');
+    // Every choice redirects back to the app, on another origin: no form-action, or the browser
+    // blocks that redirect and stays on this screen.
+    const csp = ask.headers.get('Content-Security-Policy') ?? '';
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).not.toContain('form-action');
 
     const done = await call(app, '/oidc/logout', {
       method: 'POST',

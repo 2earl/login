@@ -2522,6 +2522,10 @@ Library maintenance (`purgeExpiredData()`) runs on a daily Cron Trigger.
       the redirect that follows a form submission, and approving consent redirects to the
       client's (arbitrary) redirect URI. That redirect target is already restricted by exact
       redirect-URI matching.
+    - Exception: the **app sign-out screen** (`GET /oidc/logout`, §4.11) omits it too: every
+      choice ends with a redirect back to the app on its own origin, restricted to the origins
+      of its registered redirect URIs. With `form-action 'self'` Chrome blocked that redirect
+      and the screen seemed to do nothing (fixed 2026-12-07).
   - `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload`
   - `Referrer-Policy: same-origin` (codes and state never leak via Referer to other sites).
     Not `no-referrer`: under that policy browsers send `Origin: null` on same-site form posts,
