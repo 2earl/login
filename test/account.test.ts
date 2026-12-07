@@ -269,6 +269,11 @@ describe('data export', () => {
         status: 'included',
         data: { service: '2earl Books', securityLog: [], stand_in_for: userId },
       },
+      meyl: {
+        service: 'Meyl',
+        status: 'included',
+        data: { service: 'Meyl', securityLog: [], stand_in_for: userId },
+      },
     });
 
     // A service that fails is named, and the rest of the download still works.

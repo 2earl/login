@@ -72,6 +72,7 @@
     { "binding": "KYC_EVENTS", "service": "kyc", "entrypoint": "AccountEvents" },
     { "binding": "HR_EVENTS", "service": "hr", "entrypoint": "AccountEvents" },
     { "binding": "BOOKS_EVENTS", "service": "books", "entrypoint": "AccountEvents" },
+    { "binding": "MEYL_EVENTS", "service": "meyl", "entrypoint": "AccountEvents" },
   ],
 
   // Sign-in codes and security notices (src/mail.ts), from noreply@2earl.com only. Sending to
