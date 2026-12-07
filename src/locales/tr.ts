@@ -2328,6 +2328,14 @@ export const tr: Catalog = {
     'Save, change and delete your notes in 2earl Books':
       '2earl Books’taki notlarınızı kaydetme, değiştirme ve silme',
     'Sign in to 2earl Books': '2earl Books’ta oturum açma',
+    Meyl: 'Meyl',
+    Moderator: 'Moderatör',
+    'Meyl administration': 'Meyl yönetimi',
+    'Sign in to Meyl': 'Meyl’de oturum açma',
+    'Handle cases, reports, appeals and people in Meyl':
+      'Meyl’de vakaları, şikâyetleri, itirazları ve kişileri ele alma',
+    'Change Meyl settings, read its audit log and delete a person’s data':
+      'Meyl ayarlarını değiştirme, denetim kaydını okuma ve bir kişinin verilerini silme',
     'HR Organization Owner': 'İK Kurum Sahibi',
     'People and Compliance Admin': 'İnsan ve Uyum Yöneticisi',
     Recruiter: 'İşe Alım Uzmanı',

@@ -42,6 +42,7 @@ describe('the service catalog', () => {
       ['kyc', RES.KYC_RESOURCE, 'KYC_EVENTS', true],
       ['hr', RES.HR_RESOURCE, 'HR_EVENTS', true],
       ['books', 'https://books.2earl.com', 'BOOKS_EVENTS', true],
+      ['meyl', 'https://meyl.app', 'MEYL_EVENTS', true],
     ]);
     const emanet = seeded.find((s) => s.id === 'emanet');
     expect(emanet?.endpoints.map((e) => e.resource)).toEqual([

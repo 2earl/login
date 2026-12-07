@@ -31,6 +31,7 @@ const NO_BINDINGS = {
   KYC_EVENTS: undefined,
   HR_EVENTS: undefined,
   BOOKS_EVENTS: undefined,
+  MEYL_EVENTS: undefined,
 };
 
 let userId: string;
