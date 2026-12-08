@@ -177,6 +177,20 @@ describe('a service whose staff side only its team may use', () => {
     }
   });
 
+  it('refuses Meyl’s administration to someone off its team, and leaves Meyl itself open', async () => {
+    await team('meyl', [[MEMBER, 'member']]);
+    const meyl = await resolveService(env, 'meyl');
+    if (!meyl) throw new Error('no meyl');
+    expect(meyl.staffTeamOnly).toBe(true);
+    expect(staffScopes(meyl)).toEqual(['meyl:staff']);
+    expect((await teamOnlyBlocked(env, OUTSIDER, meyl, ['meyl:staff'])).blocked).toEqual([
+      'meyl:staff',
+    ]);
+    expect((await teamOnlyBlocked(env, MEMBER, meyl, ['meyl:staff'])).blocked).toEqual([]);
+    expect((await teamOnlyBlocked(env, owner, meyl, ['meyl:staff'])).blocked).toEqual([]);
+    expect((await teamOnlyBlocked(env, OUTSIDER, meyl, ['meyl:account'])).blocked).toEqual([]);
+  });
+
   it('is one of three choices staff make for a service, kept when a change doesn’t mention it', async () => {
     const base = {
       id: 'billing',

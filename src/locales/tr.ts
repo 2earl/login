@@ -2332,6 +2332,7 @@ export const tr: Catalog = {
     Moderator: 'Moderatör',
     'Meyl administration': 'Meyl yönetimi',
     'Sign in to Meyl': 'Meyl’de oturum açma',
+    'Sign in to Meyl administration': 'Meyl yönetimine oturum açma',
     'Handle cases, reports, appeals and people in Meyl':
       'Meyl’de vakaları, şikâyetleri, itirazları ve kişileri ele alma',
     'Change Meyl settings, read its audit log and delete a person’s data':
