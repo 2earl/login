@@ -23,6 +23,14 @@ export const LOCALE_NAMES: Record<Locale, string> = { en: 'English', tr: 'Türk�
 export const LOCALE_COOKIE = '__Host-lang';
 export const LOCALE_COOKIE_MAX_AGE = 365 * 24 * 60 * 60;
 
+/**
+ * The language an OAuth client asked for with `ui_locales`, kept for the rest of that sign-in
+ * (the email-code and second-factor pages carry no `return_to`). Short-lived, and dropped as
+ * soon as the user picks a language themselves.
+ */
+export const FLOW_LOCALE_COOKIE = '__Host-flow-lang';
+export const FLOW_LOCALE_COOKIE_MAX_AGE = 30 * 60;
+
 export interface Catalog {
   /**
    * English sentence → translation. Inline elements are numbered markers: `<0>`…`</0>` for an
@@ -62,14 +70,35 @@ export function fromPreferences(header: string | null | undefined): Locale | nul
 }
 
 /**
- * The request's language: an explicit choice (`?lang=`, OpenID Connect's `ui_locales`), then the
- * account's saved language, then the remembered choice (cookie), then the browser's. The account
- * comes before the cookie because the account's language is shared by every 2earl app (DESIGN
- * §4.31): a change made in one of them reaches this browser's cookie too.
+ * The `ui_locales` of the authorization request a sign-in returns to: /authorize redirects to
+ * `/login?return_to=/authorize?...`, so the client's wish is only inside `return_to`.
+ */
+export function uiLocalesOf(returnTo: string | null | undefined): string | null {
+  if (!returnTo?.startsWith('/') || returnTo.startsWith('//')) return null;
+  try {
+    const url = new URL(returnTo, 'https://return-to.invalid');
+    if (url.origin !== 'https://return-to.invalid' || url.pathname !== '/authorize') return null;
+    return url.searchParams.get('ui_locales');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The request's language, first match wins:
+ * 1. `?lang=`: the user picked it in the language switcher;
+ * 2. `ui_locales` of the OAuth request: on this request, or inside its `return_to`;
+ * 3. the same `ui_locales`, remembered for the rest of this sign-in (FLOW_LOCALE_COOKIE);
+ * 4. the account's saved language: shared by every 2earl app (DESIGN §4.31), so a change made
+ *    in one of them reaches this browser's cookie too;
+ * 5. the remembered choice (LOCALE_COOKIE);
+ * 6. the browser's Accept-Language;
+ * 7. English.
  */
 export function pickLocale(input: {
   query?: string | null | undefined;
   uiLocales?: string | null | undefined;
+  flow?: string | null | undefined;
   cookie?: string | null | undefined;
   account?: string | null | undefined;
   acceptLanguage?: string | null | undefined;
@@ -77,6 +106,7 @@ export function pickLocale(input: {
   if (isLocale(input.query)) return input.query;
   const ui = fromPreferences(input.uiLocales);
   if (ui) return ui;
+  if (isLocale(input.flow)) return input.flow;
   if (isLocale(input.account)) return input.account;
   if (isLocale(input.cookie)) return input.cookie;
   return fromPreferences(input.acceptLanguage) ?? DEFAULT_LOCALE;

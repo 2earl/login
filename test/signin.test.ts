@@ -71,6 +71,36 @@ describe('GET /login', () => {
   });
 });
 
+describe('GET /login CSP', () => {
+  const inlineScript = /<script(?![^>]*\ssrc=)[^>]*>/;
+  const inlineHandler = /\son[a-z]+=/i;
+
+  it('renders no inline script or handler, and a fresh script nonce each time', async () => {
+    const path = `/login?return_to=${encodeURIComponent('/authorize?client_id=c&ui_locales=tr')}`;
+    const first = await call(app, path, { ip: freshIp() });
+    const second = await call(app, path, { ip: freshIp() });
+    const html = await first.text();
+    expect(html).toContain('<form');
+    expect(html).not.toMatch(inlineScript);
+    expect(html).not.toMatch(inlineHandler);
+    const csp = first.headers.get('Content-Security-Policy') ?? '';
+    expect(csp).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=]{24}'/);
+    expect(csp).not.toContain('unsafe-inline');
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(second.headers.get('Content-Security-Policy')).not.toBe(csp);
+  });
+
+  it('serves /authorize errors with a nonce and no inline script', async () => {
+    const response = await call(app, '/authorize', { ip: freshIp() });
+    expect(response.headers.get('Content-Type')).toContain('text/html');
+    const csp = response.headers.get('Content-Security-Policy') ?? '';
+    expect(csp).toMatch(
+      /script-src 'nonce-[A-Za-z0-9+/=]{24}' https:\/\/login\.2earl\.com\/cdn-cgi\/challenge-platform\//,
+    );
+    expect(await response.text()).not.toMatch(inlineScript);
+  });
+});
+
 describe('GET /callback/google', () => {
   it('signs the owner in and creates the account', async () => {
     const { callback, session } = await signIn(app, google);

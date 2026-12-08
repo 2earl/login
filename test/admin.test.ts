@@ -17,6 +17,7 @@ import {
   makeApp,
   resetDatabase,
   signIn,
+  routePolicy,
 } from './helpers';
 
 const FORM = {
@@ -118,7 +119,9 @@ describe('who can open /admin', () => {
     for (const path of ['/admin/users', '/admin/invitations', '/admin/apps', '/admin/log']) {
       const response = await call(app, path, { cookies: as(owner) });
       expect(response.status, path).toBe(200);
-      expect(response.headers.get('Content-Security-Policy')).not.toContain('script-src');
+      expect(routePolicy(response.headers.get('Content-Security-Policy'))).not.toContain(
+        'script-src',
+      );
     }
   });
 

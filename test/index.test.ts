@@ -1,6 +1,7 @@
 import { exports } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { BASE_HEADERS, DEFAULT_CSP, MFA_CSP } from '../src/security-headers';
+import { routePolicy } from './helpers';
 
 const ORIGIN = 'https://login.2earl.com';
 
@@ -43,7 +44,9 @@ describe('security headers', () => {
         expect(res.headers.get(name), name).toBe(value);
       }
       // The sign-in page runs /passkey.js (sign in with a passkey); every other page runs nothing.
-      expect(res.headers.get('Content-Security-Policy')).toBe(path === '/' ? MFA_CSP : DEFAULT_CSP);
+      expect(routePolicy(res.headers.get('Content-Security-Policy'))).toBe(
+        path === '/' ? MFA_CSP : DEFAULT_CSP,
+      );
     });
   }
 

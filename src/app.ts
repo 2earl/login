@@ -47,11 +47,15 @@ import { mfaHtml, registerMfaRoutes } from './mfa-routes';
 import { registerAdminRoutes } from './admin';
 import {
   DEFAULT_LOCALE,
+  FLOW_LOCALE_COOKIE,
+  FLOW_LOCALE_COOKIE_MAX_AGE,
   LOCALE_COOKIE,
   LOCALE_COOKIE_MAX_AGE,
+  fromPreferences,
   isLocale,
   localizeHtml,
   pickLocale,
+  uiLocalesOf,
   translate,
   withLocale,
 } from './i18n';
@@ -98,7 +102,7 @@ import {
   type AppContext,
 } from './http';
 import { safeReturnTo } from './return-to';
-import { CONSENT_CSP, applySecurityHeaders } from './security-headers';
+import { CONSENT_CSP, applySecurityHeaders, cspNonce, withScriptNonce } from './security-headers';
 import { deleteSession, getSession, listSessions, type Session } from './sessions';
 import { connectedApps } from './connected-apps';
 import { enabledMethods, isMethodOn } from './sign-in-methods';
@@ -340,6 +344,17 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     const started = Date.now();
     await next();
     applySecurityHeaders(c.res.headers);
+    // A nonce on every page, for the script Cloudflare's bot detection injects (see
+    // withScriptNonce). Our own pages have no inline script.
+    if ((c.res.headers.get('Content-Type') ?? '').startsWith('text/html')) {
+      const csp = c.res.headers.get('Content-Security-Policy');
+      if (csp) {
+        c.res.headers.set(
+          'Content-Security-Policy',
+          withScriptNonce(csp, cspNonce(), new URL(c.req.url).origin),
+        );
+      }
+    }
     // Refusals and failures go to Workers Logs, without paths or queries (DESIGN §9.4).
     // eslint-disable-next-line @typescript-eslint/no-unsafe-argument -- Hono types a '*' middleware's input as any
     logResponse(c, c.res.status, Date.now() - started);
@@ -392,9 +407,15 @@ export function createApp(deps: Deps): Hono<AppEnv> {
   app.use('*', async (c, next) => {
     const session = c.get('session');
     const chosen = c.req.query('lang');
+    // The OAuth client's ui_locales: on /authorize itself, or inside /login's return_to.
+    const requested = fromPreferences(
+      c.req.query('ui_locales') ?? uiLocalesOf(c.req.query('return_to')),
+    );
+    const flow = readCookie(c.req.header('Cookie'), FLOW_LOCALE_COOKIE);
     const locale = pickLocale({
       query: chosen,
-      uiLocales: c.req.query('ui_locales'),
+      uiLocales: requested,
+      flow,
       cookie: readCookie(c.req.header('Cookie'), LOCALE_COOKIE),
       account: session?.user.locale,
       acceptLanguage: c.req.header('Accept-Language'),
@@ -417,6 +438,16 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     if (keep && c.req.method === 'GET') {
       // eslint-disable-next-line @typescript-eslint/no-unsafe-argument -- Hono types a '*' middleware's context as any
       setCookie(c, LOCALE_COOKIE, keep, LOCALE_COOKIE_MAX_AGE);
+    }
+    // The client's ui_locales lasts for this sign-in; the user's own pick ends it.
+    if (c.req.method === 'GET') {
+      if (isLocale(chosen)) {
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-argument -- as above
+        if (flow) clearCookie(c, FLOW_LOCALE_COOKIE);
+      } else if (requested && requested !== flow) {
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-argument -- as above
+        setCookie(c, FLOW_LOCALE_COOKIE, requested, FLOW_LOCALE_COOKIE_MAX_AGE);
+      }
     }
     c.header('Content-Language', locale);
     c.header('Vary', 'Accept-Language, Cookie', { append: true });

@@ -388,7 +388,10 @@ describe('consent page', () => {
   it('cannot be framed and lets the approval redirect leave the site', async () => {
     const { path } = await authorizeUrl();
     const { response } = await openConsent(path);
-    expect(response.headers.get('Content-Security-Policy')).toBe(CONSENT_CSP);
+    const csp = response.headers.get('Content-Security-Policy') ?? '';
+    // The consent policy, plus this response's script nonce (security-headers.ts).
+    expect(csp.startsWith(CONSENT_CSP)).toBe(true);
+    expect(csp).not.toContain('form-action');
     expect(response.headers.get('Cache-Control')).toContain('no-store');
   });
 
@@ -510,5 +513,30 @@ describe('connected apps', () => {
       cookies: { '__Host-session': session },
     });
     expect(response.status).toBe(403);
+  });
+});
+
+describe('the consent page (CSP and ui_locales)', () => {
+  it('has a per-response script nonce and no inline script', async () => {
+    const { path } = await authorizeUrl();
+    const first = await openConsent(path);
+    const second = await openConsent(path);
+    const csp = first.response.headers.get('Content-Security-Policy') ?? '';
+    expect(csp).toMatch(/script-src 'nonce-[A-Za-z0-9+/=]{24}'/);
+    expect(csp).not.toContain('unsafe-inline');
+    expect(second.response.headers.get('Content-Security-Policy')).not.toBe(csp);
+    expect(first.html).not.toMatch(/<script(?![^>]*\ssrc=)[^>]*>/);
+    expect(first.html).not.toMatch(/\son[a-z]+=/i);
+  });
+
+  it('is in the language the client asked for, over the remembered one', async () => {
+    const tr = await openConsent((await authorizeUrl({ ui_locales: 'tr' })).path, {
+      '__Host-lang': 'en',
+    });
+    expect(tr.response.headers.get('Content-Language')).toBe('tr');
+    const en = await openConsent((await authorizeUrl({ ui_locales: 'en' })).path, {
+      '__Host-lang': 'tr',
+    });
+    expect(en.response.headers.get('Content-Language')).toBe('en');
   });
 });

@@ -221,3 +221,21 @@ export function parseConsent(html: string): string {
 export function consentBody(handle: string, extra: Record<string, string> = {}): URLSearchParams {
   return new URLSearchParams({ ...(consentHiddenFields.get(handle) ?? { handle }), ...extra });
 }
+
+/**
+ * A page's CSP without what every HTML response gets for Cloudflare's bot detection (the
+ * per-response script nonce and the challenge path, security-headers.ts withScriptNonce): the
+ * policy the route itself chose.
+ */
+export function routePolicy(csp: string | null): string {
+  return (csp ?? '')
+    .split(';')
+    .map((d) =>
+      d
+        .replace(/\s'nonce-[^']+'/g, '')
+        .replace(/\s\S+\/cdn-cgi\/challenge-platform\//g, '')
+        .trim(),
+    )
+    .filter((d) => d && d !== 'script-src' && d !== 'connect-src')
+    .join('; ');
+}

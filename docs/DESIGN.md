@@ -1380,8 +1380,11 @@ lifted here. KYC also calls it to repair organizations that signed up before enr
 login speaks English and Turkish; adding a language is one catalog file.
 
 - **Which language:** `?lang=` (any page; remembered in the `__Host-lang` cookie for a year),
-  then OpenID Connect's `ui_locales`, then the account's saved language, then the cookie, then
-  the browser's `Accept-Language`, then English (`pickLocale`, `src/i18n.ts`). Every page's
+  then OpenID Connect's `ui_locales` (on `/authorize`, or inside `/login`'s `return_to` to
+  `/authorize`), then that same `ui_locales` kept for the rest of the sign-in (`__Host-flow-lang`,
+  30 minutes, cleared by a `?lang=` pick), then the account's saved language, then the cookie,
+  then the browser's `Accept-Language`, then English (`pickLocale`, `src/i18n.ts`). A client's
+  `ui_locales` never changes the remembered language (2026-12-08). Every page's
   footer links to the same page in each language, each named in its own language.
 - **One language for every app** (owner, 2026-12-05): the account's language (`users.locale`)
   is shared by login and every 2earl app. Choosing a language while signed in, here or in any
@@ -2518,6 +2521,12 @@ Library maintenance (`purgeExpiredData()`) runs on a daily Cron Trigger.
     requests. The only JavaScript is `/passkey.js` (WebAuthn needs the browser API), served from
     this origin and allowed only on the sign-in page and the second-factor pages (`MFA_CSP`:
     `script-src 'self'; connect-src 'self'`).
+  - Every HTML response also gets a fresh `'nonce-…'` in `script-src` (2026-12-08). Our pages
+    have no inline script; the nonce is for the inline script Cloudflare's bot detection
+    (JavaScript Detections, on with Bot Fight Mode) injects into every page, which Cloudflare
+    tags with the nonce it finds in our CSP header. A policy without `script-src` gets
+    `script-src 'nonce-…' <origin>/cdn-cgi/challenge-platform/` and `connect-src` for that path
+    only (`withScriptNonce`, `src/security-headers.ts`). Never `'unsafe-inline'`.
     - Exception: the **consent page** omits `form-action`. Some browsers apply `form-action` to
       the redirect that follows a form submission, and approving consent redirects to the
       client's (arbitrary) redirect URI. That redirect target is already restricted by exact
