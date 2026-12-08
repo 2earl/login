@@ -95,3 +95,45 @@ export function applySecurityHeaders(headers: Headers, csp: string = DEFAULT_CSP
   }
   if (!headers.has('Content-Security-Policy')) headers.set('Content-Security-Policy', csp);
 }
+
+/**
+ * Cloudflare's bot detection (JavaScript Detections, on with Bot Fight Mode) adds an inline
+ * script to every HTML page it serves, which loads more from this path. Cloudflare puts the
+ * nonce of our CSP header on what it injects; without one, `script-src 'self'` blocked it and
+ * every page logged a CSP violation. See developers.cloudflare.com/cloudflare-challenges/
+ * challenge-types/javascript-detections/.
+ */
+export const CF_CHALLENGE_PATH = '/cdn-cgi/challenge-platform/';
+
+/** A fresh nonce (128 random bits, base64) for one response. */
+export function cspNonce(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return btoa(String.fromCharCode(...bytes));
+}
+
+/**
+ * The CSP with this response's nonce in `script-src`, so only scripts carrying it run inline
+ * (never 'unsafe-inline'). A policy without scripts gets `script-src` and `connect-src` for
+ * Cloudflare's challenge path on this origin only.
+ */
+export function withScriptNonce(csp: string, nonce: string, origin: string): string {
+  const directives = csp
+    .split(';')
+    .map((d) => d.trim())
+    .filter(Boolean);
+  const challenge = `${origin}${CF_CHALLENGE_PATH}`;
+  const find = (name: string) => directives.findIndex((d) => d.split(/\s+/)[0] === name);
+  const script = find('script-src');
+  if (script >= 0) {
+    directives[script] = `${directives[script] ?? ''} 'nonce-${nonce}'`;
+  } else {
+    directives.push(`script-src 'nonce-${nonce}' ${challenge}`);
+  }
+  const connect = find('connect-src');
+  if (connect < 0) {
+    directives.push(`connect-src ${challenge}`);
+  } else if (!/\s'self'(\s|$)/.test(directives[connect] ?? '')) {
+    directives[connect] = `${directives[connect] ?? ''} ${challenge}`;
+  }
+  return directives.join('; ');
+}

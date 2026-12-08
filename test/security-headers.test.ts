@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { CONSENT_CSP, DEFAULT_CSP, applySecurityHeaders } from '../src/security-headers';
+import {
+  CAPTCHA_CSP,
+  CONSENT_CSP,
+  DEFAULT_CSP,
+  MFA_CSP,
+  applySecurityHeaders,
+  cspNonce,
+  withScriptNonce,
+} from '../src/security-headers';
 
 describe('applySecurityHeaders', () => {
   it('keeps a header a handler already set', () => {
@@ -38,5 +46,38 @@ describe('CSP values', () => {
   it('consent CSP omits form-action but still forbids framing', () => {
     expect(CONSENT_CSP).not.toContain('form-action');
     expect(CONSENT_CSP).toContain("frame-ancestors 'none'");
+  });
+});
+
+describe('script nonce (Cloudflare bot detection injects an inline script)', () => {
+  const origin = 'https://login.2earl.com';
+
+  it('adds the nonce to an existing script-src and keeps the rest', () => {
+    const csp = withScriptNonce(MFA_CSP, 'abc', origin);
+    expect(csp).toContain("script-src 'self' 'nonce-abc'");
+    expect(csp).toContain("connect-src 'self'");
+    expect(csp).not.toContain('challenge-platform');
+    expect(withScriptNonce(CAPTCHA_CSP, 'abc', origin)).toContain(
+      "script-src 'self' https://challenges.cloudflare.com 'nonce-abc'",
+    );
+  });
+
+  it('gives a policy without scripts only the nonce and Cloudflare’s challenge path', () => {
+    const csp = withScriptNonce(DEFAULT_CSP, 'abc', origin);
+    expect(csp).toContain(`script-src 'nonce-abc' ${origin}/cdn-cgi/challenge-platform/`);
+    expect(csp).toContain(`connect-src ${origin}/cdn-cgi/challenge-platform/`);
+    expect(csp).toContain("default-src 'none'");
+  });
+
+  it('never allows unsafe-inline', () => {
+    for (const policy of [DEFAULT_CSP, CONSENT_CSP, MFA_CSP, CAPTCHA_CSP]) {
+      expect(withScriptNonce(policy, 'abc', origin)).not.toContain('unsafe-inline');
+    }
+  });
+
+  it('makes a fresh 128-bit nonce each time', () => {
+    const a = cspNonce();
+    expect(atob(a)).toHaveLength(16);
+    expect(cspNonce()).not.toBe(a);
   });
 });

@@ -23,6 +23,7 @@ import {
   resetDatabase,
   setCookies,
   testJwks,
+  routePolicy,
 } from './helpers';
 
 /** DESIGN §4.46: email and password, sign-up, reset, captcha. */
@@ -334,7 +335,7 @@ describe('captcha', () => {
     expect(html).toContain('class="cf-turnstile captcha"');
     expect(html).toContain('data-action="signup"');
     expect(html).toContain('challenges.cloudflare.com/turnstile/v0/api.js');
-    expect(asked.headers.get('Content-Security-Policy')).toBe(CAPTCHA_CSP);
+    expect(routePolicy(asked.headers.get('Content-Security-Policy'))).toBe(CAPTCHA_CSP);
   });
 
   it('refuses a form without a valid answer, and lets a checked one through', async () => {

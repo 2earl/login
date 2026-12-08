@@ -15,6 +15,7 @@ import {
   resetDatabase,
   setCookies,
   signIn,
+  routePolicy,
 } from './helpers';
 
 /** Phase 8a (DESIGN §4.10, §7): sign in with a passkey alone, and signed-in devices. */
@@ -219,7 +220,7 @@ describe('signing in with a passkey', () => {
 
   it('offers the passkey on the sign-in page, with autofill on the email field', async () => {
     const response = await call(app, '/');
-    expect(response.headers.get('Content-Security-Policy')).toBe(MFA_CSP);
+    expect(routePolicy(response.headers.get('Content-Security-Policy'))).toBe(MFA_CSP);
     const html = await response.text();
     expect(html).toContain('data-passkey="sign-in"');
     expect(html).toContain('autocomplete="email webauthn"');

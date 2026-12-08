@@ -15,6 +15,7 @@ import {
   resetDatabase,
   setCookies,
   signIn,
+  routePolicy,
 } from './helpers';
 
 const SAME_ORIGIN = { Origin: ORIGIN, 'Sec-Fetch-Site': 'same-origin' };
@@ -136,7 +137,7 @@ describe('security page', () => {
 
     const response = await call(app, '/account/security', { cookies: cookie() });
     expect(response.status).toBe(200);
-    expect(response.headers.get('Content-Security-Policy')).toBe(MFA_CSP);
+    expect(routePolicy(response.headers.get('Content-Security-Policy'))).toBe(MFA_CSP);
     const html = await response.text();
     expect(html).toMatch(/<script type="module" src="\/passkey\.js\?v=[0-9a-f]{12}"><\/script>/);
     expect(html).toContain('data-passkey="register"');
@@ -144,7 +145,7 @@ describe('security page', () => {
 
   it('keeps scripts off every other page', async () => {
     const account = await call(app, '/account', { cookies: cookie() });
-    expect(account.headers.get('Content-Security-Policy')).not.toContain('script-src');
+    expect(routePolicy(account.headers.get('Content-Security-Policy'))).not.toContain('script-src');
     expect(await account.text()).not.toContain('<script');
   });
 });

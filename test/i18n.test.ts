@@ -1,11 +1,26 @@
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
-import { collectMissing, fromPreferences, localizeHtml, pickLocale } from '../src/i18n';
+import {
+  collectMissing,
+  fromPreferences,
+  localizeHtml,
+  pickLocale,
+  uiLocalesOf,
+} from '../src/i18n';
 import { codeMail, sendMail } from '../src/mail';
 import { accountLocale, saveAccountLocale } from '../src/preferences';
 import { setOAuthClock } from '../src/oauth';
-import { FakeGoogle, NOW, call, freshIp, resetDatabase, signIn, testJwks } from './helpers';
+import {
+  FakeGoogle,
+  NOW,
+  call,
+  freshIp,
+  resetDatabase,
+  setCookies,
+  signIn,
+  testJwks,
+} from './helpers';
 
 /** DESIGN §4.31: languages. */
 
@@ -81,6 +96,70 @@ describe('choosing the language', () => {
     });
     const row = await env.DB.prepare('SELECT locale FROM users').first<{ locale: string }>();
     expect(row?.locale).toBe('tr');
+  });
+});
+
+describe('ui_locales from the OAuth client', () => {
+  const authorize = (locales: string) =>
+    `/authorize?response_type=code&client_id=c&ui_locales=${encodeURIComponent(locales)}`;
+  const login = (locales: string, extra = '') =>
+    `/login?return_to=${encodeURIComponent(authorize(locales))}${extra}`;
+  const TR = 'Google ile devam et';
+  const EN = 'Continue with Google';
+
+  it('reads ui_locales only from a return_to to /authorize', () => {
+    expect(uiLocalesOf(authorize('tr'))).toBe('tr');
+    expect(uiLocalesOf('/account?ui_locales=tr')).toBeNull();
+    expect(uiLocalesOf('//evil.example/authorize?ui_locales=tr')).toBeNull();
+    expect(uiLocalesOf(null)).toBeNull();
+  });
+
+  it('ranks ?lang=, ui_locales, the sign-in’s ui_locales, account, cookie, browser, English', () => {
+    expect(pickLocale({ query: 'en', uiLocales: 'tr', cookie: 'tr' })).toBe('en');
+    expect(pickLocale({ query: 'tr', uiLocales: 'en' })).toBe('tr');
+    expect(pickLocale({ uiLocales: 'tr', flow: 'en', account: 'en', cookie: 'en' })).toBe('tr');
+    expect(pickLocale({ uiLocales: 'en', cookie: 'tr', acceptLanguage: 'tr' })).toBe('en');
+    expect(pickLocale({ uiLocales: 'fr de', cookie: 'tr' })).toBe('tr');
+    expect(pickLocale({ flow: 'tr', account: 'en', cookie: 'en' })).toBe('tr');
+    expect(pickLocale({ cookie: 'tr', acceptLanguage: 'en' })).toBe('tr');
+    expect(pickLocale({ acceptLanguage: 'tr' })).toBe('tr');
+    expect(pickLocale({})).toBe('en');
+  });
+
+  it('shows /login in the client’s language on first load, over a remembered one', async () => {
+    const tr = await call(app, login('tr'), { cookies: { '__Host-lang': 'en' } });
+    expect(tr.headers.get('Content-Language')).toBe('tr');
+    expect(await tr.text()).toContain(TR);
+    const en = await call(app, login('en'), {
+      cookies: { '__Host-lang': 'tr' },
+      headers: { 'Accept-Language': 'tr' },
+    });
+    expect(en.headers.get('Content-Language')).toBe('en');
+    expect(await en.text()).toContain(EN);
+  });
+
+  it('lets the switcher (?lang=) win over ui_locales, and remembers that choice', async () => {
+    const picked = await call(app, login('tr', '&lang=en'), {
+      cookies: { '__Host-flow-lang': 'tr' },
+    });
+    expect(await picked.text()).toContain(EN);
+    const cookies = setCookies(picked);
+    expect(cookies['__Host-lang']).toBe('en');
+    expect(cookies['__Host-flow-lang']).toBe('');
+  });
+
+  it('keeps the client’s language for the rest of the sign-in, not past the user’s pick', async () => {
+    const first = await call(app, login('tr'), { cookies: { '__Host-lang': 'en' } });
+    const flow = setCookies(first)['__Host-flow-lang'];
+    expect(flow).toBe('tr');
+    expect(first.headers.get('Set-Cookie')).toContain('Max-Age=1800');
+    // A later page of the same sign-in has no return_to (the email-code page, say).
+    const later = await call(app, '/login', {
+      cookies: { '__Host-lang': 'en', '__Host-flow-lang': flow ?? '' },
+    });
+    expect(await later.text()).toContain(TR);
+    // ui_locales doesn't change the remembered language.
+    expect(setCookies(first)['__Host-lang']).toBeUndefined();
   });
 });
 
