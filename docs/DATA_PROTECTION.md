@@ -1,6 +1,6 @@
 # login.2earl.com — Data Protection Notes
 
-Status: **Draft for review** · Owner: @FerhatDundar · Last updated: 2026-11-08
+Status: **Draft for review** · Owner: @FerhatDundar · Last updated: 2026-12-18
 
 > These are engineering notes on how the service handles personal data. They are **not legal
 > advice**. The legal pages (`https://2earl.com/privacy`, `/terms`, `/imprint`, in the `2earl/website`
@@ -21,7 +21,10 @@ with German law on telemedia: TDDDG for cookies, DDG for the imprint **[verify]*
 - **Location.** The D1 database and the KV namespace are both created with jurisdiction `eu`
   (`infra/storage.tf`). This cannot be added later. D1 read replication is disabled so no copies
   run outside the EU.
-- **No tracking.** No analytics, no third-party scripts, no advertising cookies.
+- **No tracking of people.** No advertising, no analytics cookies. Cloudflare Web Analytics counts
+  page loads and their speed, without cookies or anything stored in the browser. It is off for
+  visitors from the EEA, the United Kingdom and Switzerland (zone setting "Enable, excluding visitor
+  data in the EU", checked 2026-12-17). Keep it that way: the privacy policy (§2) promises it.
 - **Short retention by default** (§4).
 
 ## 2. Data inventory
@@ -106,6 +109,7 @@ IP addresses are stored only truncated (/24 IPv4, /48 IPv6).
 |---|---|---|
 | Cloudflare, Inc. | Processor (hosting, Workers, D1, KV, network) | Cloudflare's DPA applies through its terms **[verify that the account has accepted it]**. US company: transfers rely on the EU-US Data Privacy Framework and/or SCCs **[verify current status]**. D1 and KV data stay in the EU jurisdiction; request processing at the edge is global |
 | Cloudflare Email Service | Processor (part of Cloudflare, above) | Delivers sign-in codes and security notices from `noreply@2earl.com`. Receives the recipient address and the message |
+| Cloudflare Web Analytics | Processor (part of Cloudflare, above) | For visitors from outside the EEA, the United Kingdom and Switzerland: page address without its query, referring page, loading times, country, kind of browser, operating system and device. Single measurements 7 days, then a sample; visible to us for 6 months |
 | Cloudflare Turnstile | Processor (part of Cloudflare, above) | Only when the owner turns the captcha on: the browser loads Turnstile from challenges.cloudflare.com, and we send Cloudflare the widget's answer and the network address to check it (DESIGN §4.46) |
 | Have I Been Pwned (Pwned Passwords) | Not a recipient of personal data | When a password is chosen, the first five characters of its SHA-1 hash are sent; the password, the rest of the hash, the address and the network address are not (k-anonymity) |
 | Google | Independent controller for the user's Google account | We receive identity claims when the user chooses "Sign in with Google". Google's privacy terms apply to the user's Google account |

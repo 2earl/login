@@ -2527,6 +2527,8 @@ Library maintenance (`purgeExpiredData()`) runs on a daily Cron Trigger.
     tags with the nonce it finds in our CSP header. A policy without `script-src` gets
     `script-src 'nonce-…' <origin>/cdn-cgi/challenge-platform/` and `connect-src` for that path
     only (`withScriptNonce`, `src/security-headers.ts`). Never `'unsafe-inline'`.
+    The nonce also lets Cloudflare Web Analytics' script run, which Cloudflare adds outside the
+    EEA, the United Kingdom and Switzerland (DATA_PROTECTION.md §1).
     - Exception: the **consent page** omits `form-action`. Some browsers apply `form-action` to
       the redirect that follows a form submission, and approving consent redirects to the
       client's (arbitrary) redirect URI. That redirect target is already restricted by exact
