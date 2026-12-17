@@ -155,14 +155,16 @@ export function serviceAccountsSection(
       : '') +
     (rows ? `<ul class="admin-list">${rows}</ul>` : '') +
     (resources.length > 0
-      ? `<form method="post" action="${base}/service-accounts" class="stack-form cred-form">` +
+      ? '<details class="panel"><summary>Create a service account</summary>' +
+        `<form method="post" action="${base}/service-accounts" class="stack-form cred-form">` +
         hidden({ action: 'create' }) +
         '<label class="field"><span>Name</span><input name="name" type="text" required maxlength="60" placeholder="Onboarding backend" autocomplete="off"></label>' +
         choices +
         credentialFields(issuer) +
         '<label class="field"><span>Only from these networks (optional, CIDR, one per line)</span><textarea name="networks" rows="2" spellcheck="false" placeholder="203.0.113.0/24"></textarea></label>' +
-        '<button class="button secondary" type="submit">Create service account</button></form>' +
-        `<p class="note">Up to ${String(setting('machines.max_service_accounts'))} accounts, each for one service, each with up to ${String(setting('machines.max_credentials'))} credentials.</p>`
+        '<button class="button primary" type="submit">Create service account</button></form>' +
+        `<p class="note">Up to ${String(setting('machines.max_service_accounts'))} accounts, each for one service, each with up to ${String(setting('machines.max_credentials'))} credentials.</p>` +
+        '</details>'
       : '<p class="note">No apps with API access are enabled for this organization yet. Once an app is enabled for your organization, you can create service accounts for it here.</p>') +
     '</section>'
   );

@@ -277,7 +277,7 @@ export function adminOverviewPage(params: AdminView & AdminOverview): string {
       '<h2 id="settings-heading">Settings</h2>' +
       '<ul class="admin-list">' +
       `<li class="admin-row"><div class="app-main"><p class="app-name">Sign-up${params.signup === 'open' ? chip('Anyone', 'good') : chip('By invitation', 'wait')}</p></div>${staffCan.manageSignUp(role) ? '<div class="row-actions"><a class="button secondary small" href="/admin/invitations">Change</a></div>' : ''}</li>` +
-      `<li class="admin-row"><div class="app-main"><p class="app-name">First-party permissions${params.scopePolicy === 'enforce' ? chip('Enforced', 'good') : chip('Reporting', 'wait')}</p></div>${staffCan.manageApps(role) ? '<div class="row-actions"><a class="button secondary small" href="/admin/apps#scope-policy-heading">Change</a></div>' : ''}</li>` +
+      `<li class="admin-row"><div class="app-main"><p class="app-name">First-party permissions${params.scopePolicy === 'enforce' ? chip('Enforced', 'good') : chip('Reporting', 'wait')}</p></div>${staffCan.manageApps(role) ? '<div class="row-actions"><a class="button secondary small" href="/admin/apps#first-party-heading">Change</a></div>' : ''}</li>` +
       (params.mail ? mailRow(params.mail) : '') +
       '</ul></section>' +
       '<section class="section" aria-labelledby="recent-heading">' +
@@ -1221,9 +1221,9 @@ export function adminOrgPage(
     .map(
       (e) =>
         '<tr>' +
-        `<td class="nowrap">${dateTime(e.at)}</td>` +
-        `<td>${eventCell(e.event)}</td>` +
-        `<td>${escapeHtml(e.actor ?? '–')}</td>` +
+        `<td class="nowrap" data-label="Time (UTC)">${dateTime(e.at)}</td>` +
+        `<td data-label="Event">${eventCell(e.event)}</td>` +
+        `<td data-label="By">${escapeHtml(e.actor ?? '–')}</td>` +
         '</tr>',
     )
     .join('');
@@ -1275,7 +1275,7 @@ export function adminOrgPage(
       '<section class="section" aria-labelledby="activity-heading">' +
       '<h2 id="activity-heading">Recent activity</h2>' +
       (rows
-        ? '<div class="table-wrap"><table class="log"><thead><tr><th scope="col">Time (UTC)</th><th scope="col">Event</th><th scope="col">By</th></tr></thead>' +
+        ? '<div class="table-wrap"><table class="log log-cards"><thead><tr><th scope="col">Time (UTC)</th><th scope="col">Event</th><th scope="col">By</th></tr></thead>' +
           `<tbody>${rows}</tbody></table></div>`
         : '<p class="empty">No activity.</p>') +
       '</section>',
@@ -1321,8 +1321,8 @@ function platformRolesSection(view: PlatformRoleView | undefined): string {
               '<li class="admin-row"><div class="app-main">' +
               `<p class="app-name">${escapeHtml(t.name)}</p></div><div class="row-actions">` +
               (t.teamId !== null
-                ? `<a class="button small" href="/admin/orgs/${escapeHtml(t.teamId)}">Open its team</a>`
-                : '<a class="button small" href="/admin/orgs">Make its team</a>') +
+                ? `<a class="button secondary small" href="/admin/orgs/${escapeHtml(t.teamId)}">Open its team</a>`
+                : '<a class="button secondary small" href="/admin/orgs">Make its team</a>') +
               '</div></li>',
           )
           .join('')}</ul>`
@@ -1632,8 +1632,8 @@ export function adminAppsPage(
     `<a class="filter" href="#verified-heading">Verified apps <span class="count">${String(params.trusted.length)}</span></a>` +
     `<a class="filter" href="#registered-heading">Registered clients <span class="count">${String(params.registered.length)}</span></a>` +
     `<a class="filter" href="#saml-idp-heading">SAML IdP <span class="count">${String((params.samlIdpApps ?? []).length)}</span></a>` +
-    `<a class="filter" href="#resource-servers-heading">Resource servers <span class="count">${String(servers.length)}</span></a>` +
-    '<a class="filter" href="#scope-policy-heading">Scope policy</a>' +
+    `<a class="filter" href="#rs-heading">Resource servers <span class="count">${String(servers.length)}</span></a>` +
+    '<a class="filter" href="#first-party-heading">Scope policy</a>' +
     '</nav>';
 
   return adminPage(
@@ -2447,7 +2447,9 @@ export function adminSettingsPage(
   },
 ): string {
   const can = staffCan.manageStaff(params.role);
-  const groups = (Object.keys(GROUPS) as GroupId[])
+  const groupIds = Object.keys(GROUPS) as GroupId[];
+  const navLinks: string[] = [];
+  const groups = groupIds
     .map((groupId) => {
       const group = GROUPS[groupId];
       const texts = (params.texts ?? [])
@@ -2492,6 +2494,7 @@ export function adminSettingsPage(
           })
           .join('');
       if (!fields) return '';
+      navLinks.push(`<a href="#set-${groupId}">${escapeHtml(group.name)}</a>`);
       return (
         `<section class="section" aria-labelledby="set-${groupId}"><h2 id="set-${groupId}">${escapeHtml(group.name)}</h2>` +
         `<p class="section-text">${escapeHtml(group.about)}</p>` +
@@ -2500,13 +2503,18 @@ export function adminSettingsPage(
         fields +
         (can
           ? '<div class="row-actions"><button class="button primary" type="submit" name="action" value="save">Save</button>' +
-            '<button class="button small" type="submit" name="action" value="reset" formnovalidate>Back to defaults</button></div>'
+            '<details class="confirm-delete inline-confirm"><summary>Reset group…</summary>' +
+            '<button class="button secondary small" type="submit" name="action" value="reset" formnovalidate>Back to defaults</button></details></div>'
           : '') +
         '</form></section>'
       );
     })
     .join('');
-  return adminPage('settings', 'Settings', groups, params, {
+  const jump =
+    navLinks.length > 1
+      ? `<nav class="jump-nav" aria-label="On this page">${navLinks.join('')}</nav>`
+      : '';
+  return adminPage('settings', 'Settings', jump + groups, params, {
     lead: 'Names, links, limits and lifetimes for the whole service. A change counts from the next request; no deploy.',
   });
 }
@@ -2720,7 +2728,7 @@ export function adminTemporaryPage(
       .map((o) => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`)
       .join('');
   const form = can
-    ? '<section class="section" aria-labelledby="temp-new"><h2 id="temp-new">New temporary user</h2>' +
+    ? '<details class="panel"><summary>New temporary user</summary>' +
       '<form method="post" action="/admin/temporary" class="stack-form">' +
       '<input type="hidden" name="action" value="create">' +
       '<label class="field"><span>Who it’s for</span><input name="label" type="text" required maxlength="80" autocomplete="off" placeholder="e.g. OpenAI review"></label>' +
@@ -2734,16 +2742,16 @@ export function adminTemporaryPage(
       '<label class="confirm"><input type="checkbox" name="mfa_exempt" value="1" checked><span>Signs in with the password alone (app directories’ reviewers can’t use a second factor)</span></label>' +
       '<label class="confirm"><input type="checkbox" name="captcha_exempt" value="1"><span>Isn’t asked for a captcha (automated reviews)</span></label>' +
       `<p class="hint">Its address will be at <code>${escapeHtml(params.domain)}</code>, such as <code>${escapeHtml(`calm-otter-42@${params.domain}`)}</code>. No mailbox is needed: login never sends mail there.</p>` +
-      '<button class="button primary" type="submit">Make temporary user</button></form></section>'
+      '<button class="button primary" type="submit">Make temporary user</button></form></details>'
     : '';
   return adminPage(
     'temporary',
     'Temporary users',
     made +
-      form +
       '<section class="section" aria-labelledby="temp-list">' +
       `<h2 id="temp-list">Temporary users <span class="count">${String(params.users.length)}</span></h2>` +
       (rows ? `<ul class="admin-list">${rows}</ul>` : '<p class="empty">No temporary users.</p>') +
+      form +
       '</section>',
     params,
     {
@@ -2785,16 +2793,16 @@ export function adminApiKeysPage(
       ? '<div class="secret-once" role="status"><p class="section-text">Copy the key now: it isn’t shown again.</p>' +
         `<p><code class="secret">${escapeHtml(params.made.key)}</code></p></div>`
       : '') +
-      '<section class="section" aria-labelledby="key-new"><h2 id="key-new">New key</h2>' +
+      '<section class="section" aria-labelledby="key-list">' +
+      `<h2 id="key-list">Keys <span class="count">${String(params.keys.length)}</span></h2>` +
+      (rows ? `<ul class="admin-list">${rows}</ul>` : '<p class="empty">No keys.</p>') +
+      '<details class="panel"><summary>New key</summary>' +
       '<form method="post" action="/admin/api-keys" class="stack-form">' +
       '<input type="hidden" name="action" value="create">' +
       '<label class="field"><span>Name</span><input name="name" type="text" required maxlength="80" autocomplete="off" placeholder="e.g. Support desk sync"></label>' +
       '<label class="field"><span>Role</span><select name="role"><option value="support">Support: read, and sign people out</option><option value="admin">Admin: users, organizations, sign-up, apps</option></select></label>' +
       '<label class="field"><span>Days until it expires</span><input name="days" type="number" min="1" max="730" placeholder="Never"></label>' +
-      '<button class="button primary" type="submit">Make key</button></form></section>' +
-      '<section class="section" aria-labelledby="key-list">' +
-      `<h2 id="key-list">Keys <span class="count">${String(params.keys.length)}</span></h2>` +
-      (rows ? `<ul class="admin-list">${rows}</ul>` : '<p class="empty">No keys.</p>') +
+      '<button class="button primary" type="submit">Make key</button></form></details>' +
       `<p class="hint">Base URL <code>${escapeHtml(params.issuer)}/api/v1/admin</code>, with <code>Authorization: Bearer</code> and the key. The reference is at <a href="/docs/api">/docs/api</a>, the OpenAPI document at <a href="/docs/openapi.json">/docs/openapi.json</a>.</p>` +
       '</section>',
     params,

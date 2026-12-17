@@ -9,7 +9,7 @@ import { sendCode } from './email-routes';
 import { clientIp, isSameOrigin, underRateLimit, type AppContext, type AppEnv } from './http';
 import { instance } from './instance';
 import { changeCheck } from './mfa-routes';
-import { MESSAGES, messagePage } from './pages';
+import { MESSAGES, messagePage, withReturn } from './pages';
 import {
   accountPasswordPage,
   forgotPasswordPage,
@@ -28,7 +28,7 @@ import {
 } from './passwords';
 import { safeReturnTo } from './return-to';
 import { ssoOrgForEmail } from './saml';
-import { captchaHtml } from './security-headers';
+import { MFA_CSP, captchaHtml } from './security-headers';
 import { signupMode } from './settings';
 import { notifyLater, signInRefusal, startSession } from './sign-in';
 import { isMethodOn } from './sign-in-methods';
@@ -62,9 +62,17 @@ export function registerPasswordRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const value = form.get(key);
     return typeof value === 'string' ? value.slice(0, max) : '';
   };
-  /** Pages with a captcha get its CSP; others the default one. */
+  /** Pages with a captcha get its CSP; others get MFA_CSP for the password visibility toggle. */
   const html = (c: AppContext, body: string, captcha: string | null, status = 200) =>
-    captcha ? captchaHtml(body, status) : c.html(body, status as 200);
+    captcha
+      ? captchaHtml(body, status)
+      : new Response(body, {
+          status,
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Content-Security-Policy': MFA_CSP,
+          },
+        });
   const captchaOk = async (c: AppContext, form: CaptchaForm, data: FormData) =>
     captchaPassed(await verifyCaptcha(c.env, deps.fetch, form, data, from(c)));
   /** The network and time, for the adaptive captcha (DESIGN §4.54). */
@@ -139,7 +147,10 @@ export function registerPasswordRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!email) return again('Enter an email address like name@example.com.', 400);
     // An address of an organization with single sign-on signs in there (DESIGN §4.25).
     if (!reauth && (await ssoOrgForEmail(c.env.DB, email))) {
-      return c.redirect(`/login/sso?email=${encodeURIComponent(email)}`, 303);
+      return c.redirect(
+        withReturn('/login/sso', returnTo, `email=${encodeURIComponent(email)}`),
+        303,
+      );
     }
     const result = await checkPassword(c.env, now, email, password);
     if (!result.ok) {
@@ -244,7 +255,10 @@ export function registerPasswordRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!email) return again('Enter an email address like name@example.com.');
     // Addresses of an organization with single sign-on get their accounts from it.
     if (await ssoOrgForEmail(c.env.DB, email)) {
-      return c.redirect(`/login/sso?email=${encodeURIComponent(email)}`, 303);
+      return c.redirect(
+        withReturn('/login/sso', returnTo, `email=${encodeURIComponent(email)}`),
+        303,
+      );
     }
     const policy = await checkPolicy(
       password,
@@ -329,7 +343,8 @@ export function registerPasswordRoutes(app: Hono<AppEnv>, deps: Deps): void {
     // Never the last way in: without another method or a passkey, the password stays.
     const others = (await listIdentities(c.env, userId)).length;
     const session = c.get('session');
-    return c.html(
+    return html(
+      c,
       accountPasswordPage({
         has: state.set,
         canRemove: others > 0 || session?.hasPasskey === true,
@@ -339,7 +354,8 @@ export function registerPasswordRoutes(app: Hono<AppEnv>, deps: Deps): void {
         returnTo: extra.returnTo ?? null,
         ...(extra.error ? { error: extra.error } : {}),
       }),
-      status as 200,
+      null,
+      status,
     );
   };
 

@@ -856,6 +856,8 @@ export function createApp(deps: Deps): Hono<AppEnv> {
         : (c.req.query('added') ??
           (c.req.query('removed') === '1' ? 'removed' : c.req.query('saved')));
     const notice = key ? notices[key] : undefined;
+    const role = await staffRoleOf(c.env, session.user.id);
+    const pw = await passwordState(c.env.DB, session.user.id);
     return c.html(
       accountPage({
         email: session.user.primaryEmail,
@@ -866,6 +868,8 @@ export function createApp(deps: Deps): Hono<AppEnv> {
         isOwner: await isOwnerUser(c.env, session.user.id),
         methods: await listIdentities(c.env, session.user.id),
         orgs: await membershipsOf(c.env.DB, session.user.id),
+        canCreateOrgs: role !== null && staffCan.createOrgs(role),
+        hasPassword: pw.set,
         devices: (
           await listSessions(
             c.env.DB,
@@ -915,9 +919,14 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     );
   });
 
-  app.get('/account/data', (c) =>
-    c.get('session') ? c.html(dataPage()) : c.redirect('/login?return_to=%2Faccount%2Fdata', 303),
-  );
+  app.get('/account/data', async (c) => {
+    const session = c.get('session');
+    if (!session) return c.redirect('/login?return_to=%2Faccount%2Fdata', 303);
+    const managedBy = session.user.managedBy
+      ? ((await managerOf(c.env.DB, session.user.id))?.name ?? null)
+      : null;
+    return c.html(dataPage({ managedBy }));
+  });
 
   app.post('/account/apps/disconnect', async (c) => {
     if (!isSameOrigin(c)) return c.json({ error: 'forbidden' }, 403);
