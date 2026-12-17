@@ -355,7 +355,7 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
       await encryptSecret(c.env.MFA_ENCRYPTION_KEY, session.idHash, secret),
       now,
     );
-    return c.html(totpPage(session, secret, safeReturnTo(c.req.query('return_to'))));
+    return mfaHtml(totpPage(session, secret, safeReturnTo(c.req.query('return_to'))));
   });
 
   function totpPage(session: Session, secret: string, next: string, error?: string): string {
@@ -389,7 +389,7 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const next = safeReturnTo(stringField(form, 'next'));
     const step = await verifyTotp(secret, stringField(form, 'code') ?? '', now, null);
     if (step === null) {
-      return c.html(
+      return mfaHtml(
         totpPage(
           session,
           secret,
@@ -503,7 +503,7 @@ export function registerMfaRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const { codes, next } = JSON.parse(
       await decryptSecret(c.env.MFA_ENCRYPTION_KEY, session.idHash, sealed),
     ) as { codes: string[]; next: string };
-    return c.html(recoveryCodesPage({ codes, next: safeReturnTo(next) }));
+    return mfaHtml(recoveryCodesPage({ codes, next: safeReturnTo(next) }));
   });
 
   // ---- The challenge ----------------------------------------------------------------------------

@@ -100,6 +100,7 @@ export function registerSamlRoutes(app: Hono<AppEnv>, deps: Deps): void {
     c.html(
       ssoPage({
         returnTo: c.req.query('return_to') ? safeReturnTo(c.req.query('return_to')) : null,
+        email: c.req.query('email') ?? '',
       }),
     ),
   );

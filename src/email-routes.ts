@@ -183,6 +183,7 @@ export function registerEmailRoutes(app: Hono<AppEnv>, deps: Deps): void {
       emailCodePage({
         email: pending.email,
         purpose: pending.purpose,
+        returnTo: pending.returnTo,
         resent: c.req.query('resent') === '1',
       }),
     );
@@ -207,6 +208,8 @@ export function registerEmailRoutes(app: Hono<AppEnv>, deps: Deps): void {
         purpose: pending.purpose,
         userId: pending.userId,
         returnTo: pending.returnTo,
+        pendingHash: pending.pendingHash,
+        pendingName: pending.pendingName,
       },
       { resent: true },
     );
@@ -232,6 +235,7 @@ export function registerEmailRoutes(app: Hono<AppEnv>, deps: Deps): void {
         emailCodePage({
           email: pending.email,
           purpose: pending.purpose,
+          returnTo: pending.returnTo,
           error: `That code isn’t right. ${String(result.triesLeft)} ${result.triesLeft === 1 ? 'try' : 'tries'} left.`,
         }),
         400,
@@ -245,7 +249,7 @@ export function registerEmailRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const token = c.req.query('token') ?? '';
     const pending = await pendingEmailCode(c.env.DB, c.env.SESSION_PEPPER, deps.now(), cookieOf(c));
     if (!pending) return c.html(messagePage(MESSAGES.linkOtherBrowser, 'Not signed in'), 400);
-    return c.html(emailLinkPage(token, pending.purpose));
+    return c.html(emailLinkPage(token, pending.purpose, pending.email));
   });
 
   app.post('/login/email/link', async (c) => {
@@ -452,6 +456,7 @@ export function registerEmailRoutes(app: Hono<AppEnv>, deps: Deps): void {
     return c.html(
       welcomePage({
         email: session.user.primaryEmail,
+        name: session.user.displayName,
         returnTo: rawReturn ? safeReturnTo(rawReturn) : null,
       }),
     );

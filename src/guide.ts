@@ -35,9 +35,9 @@ const ACCOUNT: Guide = {
       icon: 'user',
       title: 'Your 2earl account',
       intro:
-        'One account signs you in to every 2earl service: Emanet, KYC, Prompt Share and the apps you connect. You never get a password from 2earl.',
+        'One account signs you in to every 2earl service: Emanet, KYC, Prompt Share and the apps you connect.',
       can: [
-        'Sign in with Google, with a code we email you, or with a passkey once you’ve added one.',
+        'Sign in with Google, with a code we email you, with a password, or with a passkey once you’ve added one.',
         'Type your work address on the sign-in page: if your organization connected its own sign-in, you go straight there.',
         'Use the menu on the left to move between the parts of your account; the Guide link at the top opens the part you’re on.',
       ],

@@ -3875,5 +3875,48 @@ export const tr: Catalog = {
     'Apps you connected yourself, such as assistants and the command line, keep their access.':
       'Asistanlar ve komut satırı gibi kendiniz bağladığınız uygulamaların erişimi sürer.',
     'Manage them under Connected apps.': 'Bunları Bağlı uygulamalar bölümünden yönetebilirsiniz.',
+    // UX modernization strings
+    Integrations: 'Entegrasyonlar',
+    Operations: 'İşlemler',
+    'Show password': 'Parolayı göster',
+    'Copy key': 'Anahtarı kopyala',
+    'Copy all': 'Tümünü kopyala',
+    'Download .txt': '.txt indir',
+    Print: 'Yazdır',
+    View: 'Görüntüle',
+    'Create new codes…': 'Yeni kodlar oluşturun…',
+    'Your current recovery codes will stop working immediately.':
+      'Mevcut kurtarma kodlarınız hemen geçersiz olur.',
+    'Reset group…': 'Grubu sıfırla…',
+    'Create a service account': 'Hizmet hesabı oluştur',
+    'Back to password sign-in': 'Parolayla girişe dönün',
+    'Use a different address': 'Farklı bir adres kullanın',
+    'Go to sign-in': 'Giriş sayfasına gidin',
+    'Check the link, or go back to sign in.':
+      'Bağlantıyı kontrol edin ya da giriş sayfasına dönün.',
+    'Didn’t get it? Check your spam folder — codes can take a minute.':
+      'Gelmedi mi? İstenmeyen posta klasörünüzü kontrol edin; kodların ulaşması bir dakika sürebilir.',
+    'Sign out of 2earl and every 2earl app in this browser.':
+      'Bu tarayıcıda 2earl’den ve tüm 2earl uygulamalarından çıkış yapın.',
+    'Enter your work email address and we’ll send you to your organization’s sign-in.':
+      'İş e-posta adresinizi yazın; sizi kurumunuzun giriş sayfasına yönlendirelim.',
+    'Name <0>optional</0>': 'Ad <0>isteğe bağlı</0>',
+    'Confirming password for <0>{0}</0>.': '<0>{0}</0> için parolayı doğruluyorsunuz.',
+    'Keep them in a password manager or somewhere safe.':
+      'Bunları bir parola yöneticisinde ya da güvenli bir yerde saklayın.',
+    'If you can’t use your passkey or app, each of these codes lets you in once. This is the only time they’re shown — save them before leaving or refreshing.':
+      'Geçiş anahtarınızı ya da uygulamanızı kullanamadığınızda bu kodların her biri bir kez giriş yapmanızı sağlar. Yalnızca bir kez gösterilir; sayfadan ayrılmadan ya da yenilemeden kaydedin.',
+    'Your 2earl account and its sessions are gone, and connected apps no longer have access.':
+      '2earl hesabınız ve oturumları silindi; bağlı uygulamaların artık erişimi yok.',
+    'If you signed in with Google, Google still lists 2earl among the apps you signed in to. You can remove it in your Google Account under Security → Your connections to third-party apps & services.':
+      'Google ile giriş yaptıysanız, Google hâlâ giriş yaptığınız uygulamalar arasında 2earl’ü listeler. Google Hesabınızda Güvenlik → Üçüncü taraf uygulama ve hizmetlerle bağlantılarınız altından kaldırabilirsiniz.',
+    'This account is managed by “{0}”. Ask an owner there to delete it.':
+      'Bu hesap “{0}” tarafından yönetiliyor. Silinmesi için oradaki bir sahibe başvurun.',
+    'One account signs you in to every 2earl service: Emanet, KYC, Prompt Share and the apps you connect.':
+      'Tek bir hesapla her 2earl hizmetine giriş yaparsınız: Emanet, KYC, Prompt Share ve bağladığınız uygulamalar.',
+    'Sign in with Google, with a code we email you, with a password, or with a passkey once you’ve added one.':
+      'Google ile, e-postayla gönderdiğimiz bir kodla, parolayla ya da ekledikten sonra bir geçiş anahtarıyla giriş yapın.',
+    'a password': 'parolayla',
+    password: 'parola',
   },
 };

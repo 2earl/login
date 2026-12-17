@@ -301,14 +301,25 @@ export function registerDeviceRoutes(app: Hono<AppEnv>, deps: Deps): void {
     }
     // A prefilled code is only shown: the person still checks it and presses Continue, so a
     // link alone never approves anything.
-    return c.html(devicePage({ userCode: normaliseUserCode(typed) ?? '' }));
+    const session = c.get('session');
+    return c.html(
+      devicePage({
+        userCode: normaliseUserCode(typed) ?? '',
+        account: session?.user.primaryEmail ?? session?.user.displayName ?? null,
+      }),
+    );
   });
 
   app.post('/device', async (c) => {
     if (!isSameOrigin(c)) return c.json({ error: 'forbidden' }, 403);
-    if (!c.get('session')) return c.redirect('/login?return_to=%2Fdevice', 303);
+    const session = c.get('session');
+    if (!session) return c.redirect('/login?return_to=%2Fdevice', 303);
+    const account = session.user.primaryEmail ?? session.user.displayName ?? null;
     if (!(await underRateLimit(c, 'device'))) {
-      return c.html(devicePage({ userCode: '', error: 'Too many tries. Wait a minute.' }), 429);
+      return c.html(
+        devicePage({ userCode: '', account, error: 'Too many tries. Wait a minute.' }),
+        429,
+      );
     }
     const form = await c.req.raw.formData();
     const typed = form.get('user_code');
@@ -325,18 +336,15 @@ export function registerDeviceRoutes(app: Hono<AppEnv>, deps: Deps): void {
       return c.html(
         devicePage({
           userCode: typeof typed === 'string' ? typed.slice(0, 20) : '',
+          account,
           error:
             'That code isn’t valid or has expired. Check it on your device, or start again there.',
         }),
         400,
       );
     }
-    const session = c.get('session');
-    if (
-      row.login_hint !== null &&
-      !(session && (await ownsAddress(c.env, session.user.id, row.login_hint)))
-    ) {
-      return c.html(devicePage({ userCode: row.user_code, error: WRONG_PERSON }), 403);
+    if (row.login_hint !== null && !(await ownsAddress(c.env, session.user.id, row.login_hint))) {
+      return c.html(devicePage({ userCode: row.user_code, account, error: WRONG_PERSON }), 403);
     }
     const authorize = new URLSearchParams({
       response_type: 'code',

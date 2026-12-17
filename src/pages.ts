@@ -58,13 +58,6 @@ const GOOGLE_G =
   '<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>' +
   '</svg>';
 
-const ALERT_ICON =
-  '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">' +
-  '<circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/>' +
-  '<path d="M8 4.25v4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' +
-  '<circle cx="8" cy="11.25" r="0.9" fill="currentColor"/>' +
-  '</svg>';
-
 /** The 2earl mark (the same geometry as public/favicon.svg). */
 const MARK =
   '<svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">' +
@@ -177,7 +170,7 @@ function appShell(shell: ShellContext, main: string): string {
     `<nav class="crumbs" aria-label="Breadcrumb"><a href="${home}">${area}</a>${crumbTrail}</nav>` +
     (path.endsWith('/guide')
       ? ''
-      : `<a class="topbar-help" href="${guideHref(path)}">${icon('help')}<span>Guide</span></a>`) +
+      : `<a class="topbar-help" href="${guideHref(path)}" aria-label="Guide">${icon('help')}<span>Guide</span></a>`) +
     '<details class="account-menu">' +
     `<summary aria-label="Account menu"><span class="avatar" aria-hidden="true">${escapeHtml(initial(viewer.name, viewer.email))}</span><span class="account-menu-name"${named}>${escapeHtml(who)}</span></summary>` +
     '<div class="account-menu-panel">' +
@@ -317,12 +310,12 @@ export function signInPage(
         ? `<input type="hidden" name="email" value="${escapeHtml(fixedEmail)}">` +
           `<p class="section-text">We’ll send a code to <strong>${escapeHtml(fixedEmail)}</strong>.</p>`
         : '<label class="field"><span>Email address</span>' +
-          `<input name="email" type="email" autocomplete="email webauthn" inputmode="email" required maxlength="254" value="${escapeHtml(params.email ?? '')}"${params.error ? ' aria-invalid="true" aria-describedby="email-error"' : ''}></label>` +
+          `<input name="email" type="email" autocomplete="email webauthn" inputmode="email" spellcheck="false" required maxlength="254" value="${escapeHtml(params.email ?? '')}"${params.error ? ' aria-invalid="true" aria-describedby="email-error"' : ''}></label>` +
           (params.error
             ? `<p class="field-error" id="email-error">${escapeHtml(params.error)}</p>`
             : '')) +
       (reauth ? '' : captchaWidget(params.captcha ?? null, 'email_code')) +
-      `<button class="button ${google ? 'secondary' : 'primary'} wide" type="submit">${fixedEmail ? 'Send me a code' : 'Continue with email'}</button>` +
+      `<button class="button primary wide" type="submit">${fixedEmail ? 'Send me a code' : 'Continue with email'}</button>` +
       '</form>'
     : '';
   const googleButton = google
@@ -345,19 +338,29 @@ export function signInPage(
     ? `<button class="button secondary wide passkey-button" type="button" hidden data-passkey="sign-in" data-status="passkey-status" data-return-to="${escapeHtml(returnTo ?? '')}"${reauth ? ' data-reauth="1"' : ''}>Sign in with a passkey</button>` +
       '<p class="passkey-status" id="passkey-status" role="status" aria-live="polite"></p>'
     : '';
+  const altMethods =
+    passwordLink || passkeyButton
+      ? (emailForm ? '<p class="or" role="separator"><span>or</span></p>' : '') +
+        `<div class="alt-methods">${passwordLink}${passkeyButton}</div>`
+      : '';
   const invite = params.mode === 'invite';
+  const showTopError = Boolean(params.error && (!showEmail || fixedEmail !== null));
   return page(
     reauth ? 'Confirm it’s you' : 'Sign in',
     '<div class="auth-card">' +
       '<div class="auth-head">' +
       `<div class="auth-icon">${icon('shield', 'icon')}</div>` +
       (reauth
-        ? '<h1>Confirm it’s you</h1>' + '<p class="lede">Sign in again to continue.</p>'
+        ? '<h1>Confirm it’s you</h1>' +
+          '<p class="lede">Sign in again to continue.</p>' +
+          (fixedEmail
+            ? `<p class="auth-account"><span class="avatar avatar-xs" aria-hidden="true">${escapeHtml(initial(null, fixedEmail))}</span><span translate="no">${escapeHtml(fixedEmail)}</span></p>`
+            : '')
         : '<h1>Sign in</h1>') +
       '</div>' +
       '<div class="auth-body">' +
-      (params.error && !showEmail
-        ? `<p class="warning auth-alert" role="alert">${escapeHtml(params.error)}</p>`
+      (showTopError
+        ? `<p class="warning auth-alert" role="alert">${escapeHtml(params.error ?? '')}</p>`
         : '') +
       (none
         ? '<p class="warning" role="status">None of the ways you can sign in is available right now. Sign in with your organization below, or write to us through the contact form on 2earl.com.</p>'
@@ -365,8 +368,7 @@ export function signInPage(
       googleButton +
       (googleButton && emailForm ? '<p class="or" role="separator"><span>or</span></p>' : '') +
       emailForm +
-      passwordLink +
-      passkeyButton +
+      altMethods +
       signupLink +
       (reauth
         ? ''
@@ -380,7 +382,7 @@ export function signInPage(
           '<a href="https://2earl.com/privacy">Privacy policy</a>.</p>') +
       '</div>' +
       (reauth
-        ? ''
+        ? `<div class="auth-foot"><a href="${escapeHtml(returnTo ?? '/account/security')}">Cancel</a></div>`
         : `<div class="auth-foot"><a href="${escapeHtml(withReturn('/login/sso', returnTo))}">Sign in with your organization (SSO)</a></div>`) +
       '</div>',
     { passkeyScript: passkey, captchaScript: Boolean(params.captcha) && !reauth && showEmail },
@@ -391,6 +393,7 @@ export function signInPage(
 export function emailCodePage(params: {
   email: string;
   purpose: CodePurpose;
+  returnTo?: string | null;
   error?: string;
   resent?: boolean;
 }): string {
@@ -410,37 +413,58 @@ export function emailCodePage(params: {
         : params.purpose === 'reset_password'
           ? 'Set my new password'
           : 'Continue';
+  const iconName: IconName =
+    params.purpose === 'delete_account'
+      ? 'trash'
+      : params.purpose === 'reset_password'
+        ? 'key'
+        : 'mail';
   const button =
     params.purpose === 'delete_account'
       ? '<button class="button danger wide" type="submit">Delete my account</button>'
       : `<button class="button primary wide" type="submit">${label}</button>`;
+  const backLink =
+    params.purpose === 'link_email'
+      ? '<a href="/account/security">Back to security</a>'
+      : params.purpose === 'delete_account'
+        ? '<a href="/account/data">Cancel</a>'
+        : params.purpose === 'reset_password'
+          ? `<a href="${escapeHtml(withReturn('/login/password/forgot', params.returnTo ?? null))}">Use a different address</a>`
+          : params.purpose === 'sign_up'
+            ? `<a href="${escapeHtml(withReturn('/signup', params.returnTo ?? null))}">Use a different address</a>`
+            : `<a href="${escapeHtml(withReturn('/login', params.returnTo ?? null))}">Use a different address, or Google</a>`;
   return page(
     title,
-    `<h1>${escapeHtml(title)}</h1>` +
+    '<section class="auth-card">' +
+      '<header class="auth-head">' +
+      `<span class="auth-icon" aria-hidden="true">${icon(iconName)}</span>` +
+      `<h1>${escapeHtml(title)}</h1>` +
       `<p class="lede">We sent a 6-digit code to <strong>${escapeHtml(params.email)}</strong>. It works for 10 minutes.</p>` +
+      '</header>' +
+      '<div class="auth-body">' +
       (params.resent
         ? '<p class="notice" role="status">We sent a new code. Earlier ones no longer work.</p>'
         : '') +
-      '<form method="post" action="/login/email/code" class="code-form">' +
+      '<form method="post" action="/login/email/code" class="code-form mfa-code-form">' +
       '<label class="field"><span>Code</span>' +
-      `<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required autofocus${params.error ? ' aria-invalid="true" aria-describedby="code-error"' : ''}></label>` +
+      `<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" placeholder="000 000" required autofocus${params.error ? ' aria-invalid="true" aria-describedby="code-error"' : ''}></label>` +
       (params.error
         ? `<p class="field-error" id="code-error">${escapeHtml(params.error)}</p>`
         : '') +
       button +
       '</form>' +
-      '<details class="manual"><summary>Didn’t get it?</summary>' +
-      '<p class="note">Check your spam folder, and that the address is right. Codes can take a minute.</p>' +
+      '<div class="resend-row">' +
+      '<p class="note">Didn’t get it? Check your spam folder — codes can take a minute.</p>' +
       '<form method="post" action="/login/email/resend"><button class="button secondary small" type="submit">Send a new code</button></form>' +
-      (params.purpose === 'sign_in'
-        ? '<p class="note"><a href="/login">Use a different address, or Google</a></p>'
-        : '') +
-      '</details>',
+      '</div>' +
+      '</div>' +
+      `<footer class="auth-foot">${backLink}</footer>` +
+      '</section>',
   );
 }
 
 /** The link from the email opens this; the button does the sign-in (scanners only open links). */
-export function emailLinkPage(token: string, purpose: string): string {
+export function emailLinkPage(token: string, purpose: string, email?: string | null): string {
   const label =
     purpose === 'delete_account'
       ? 'Delete my account'
@@ -453,32 +477,57 @@ export function emailLinkPage(token: string, purpose: string): string {
             : 'Continue to 2earl';
   return page(
     'Continue',
-    '<h1>One more step</h1>' +
+    '<section class="auth-card">' +
+      '<header class="auth-head">' +
+      `<span class="auth-icon" aria-hidden="true">${icon(purpose === 'delete_account' ? 'trash' : 'mail')}</span>` +
+      '<h1>One more step</h1>' +
       '<p class="lede">Continue in this browser.</p>' +
+      (email
+        ? `<p class="auth-account"><span class="avatar avatar-xs" aria-hidden="true">${escapeHtml(initial(null, email))}</span><span translate="no">${escapeHtml(email)}</span></p>`
+        : '') +
+      '</header>' +
+      '<div class="auth-body">' +
       '<form method="post" action="/login/email/link">' +
       `<input type="hidden" name="token" value="${escapeHtml(token)}">` +
       `<button class="button ${purpose === 'delete_account' ? 'danger' : 'primary'} wide" type="submit">${escapeHtml(label)}</button>` +
-      '</form>',
+      '</form>' +
+      '</div></section>',
   );
 }
 
 /** First stop after a new account is created: a name, and a nudge towards a passkey. */
-export function welcomePage(params: { email: string | null; returnTo: string | null }): string {
+export function welcomePage(params: {
+  email: string | null;
+  name?: string | null;
+  returnTo: string | null;
+}): string {
+  const securityHref =
+    params.returnTo && params.returnTo !== '/account' && params.returnTo !== '/'
+      ? `/account/security?return_to=${encodeURIComponent(params.returnTo)}`
+      : '/account/security';
   return page(
     'Welcome',
-    '<h1>Your account is ready</h1>' +
-      `<p class="lede">You signed up as <strong>${escapeHtml(params.email ?? '')}</strong>.</p>` +
+    '<section class="auth-card">' +
+      '<header class="auth-head">' +
+      `<span class="auth-icon" aria-hidden="true">${icon('checkCircle')}</span>` +
+      '<h1>Your account is ready</h1>' +
+      `<p class="lede">You signed up as <strong translate="no">${escapeHtml(params.email ?? '')}</strong>.</p>` +
+      '</header>' +
+      '<div class="auth-body">' +
       '<form method="post" action="/welcome" class="code-form">' +
       returnField(params.returnTo) +
-      '<label class="field"><span>Your name <span class="optional">optional, shown on your account and to people you share with</span></span>' +
-      '<input name="name" type="text" autocomplete="name" maxlength="80"></label>' +
+      (params.name
+        ? ''
+        : '<label class="field"><span>Your name <span class="optional">optional, shown on your account and to people you share with</span></span>' +
+          '<input name="name" type="text" autocomplete="name" maxlength="80" autofocus></label>') +
       '<button class="button primary wide" type="submit">Continue</button>' +
       '</form>' +
-      '<section class="section" aria-labelledby="protect-heading">' +
+      '<div class="welcome-protect" aria-labelledby="protect-heading">' +
       '<h2 id="protect-heading">Protect your account</h2>' +
       '<p class="section-text">Add a passkey or an authenticator app as a second factor. Then nobody can use your account with your email alone.</p>' +
-      '<a class="button secondary" href="/account/security">Add a second factor</a>' +
-      '</section>',
+      `<a class="button secondary wide" href="${escapeHtml(securityHref)}">Add a second factor</a>` +
+      '</div>' +
+      '</div></section>',
   );
 }
 
@@ -486,15 +535,17 @@ export function welcomePage(params: { email: string | null; returnTo: string | n
 export function namePage(name: string | null): string {
   return page(
     'Your name',
-    '<p class="crumb"><a href="/account">Overview</a></p>' +
-      '<h1>Your name</h1>' +
-      '<form method="post" action="/account/name" class="code-form">' +
+    pageHead(
+      'Your name',
+      'Shown to apps you allow and to organizations you join. Leave it empty to show only your address.',
+    ) +
+      '<section class="card"><div class="card-body">' +
+      '<form method="post" action="/account/name" class="stack-form">' +
       '<label class="field"><span>Name</span>' +
-      `<input name="name" type="text" autocomplete="name" maxlength="80" aria-describedby="name-hint" value="${escapeHtml(name ?? '')}"></label>` +
-      '<p class="field-hint" id="name-hint">Shown to apps you allow and to organizations you join. Leave it empty to show only your address.</p>' +
+      `<input name="name" type="text" autocomplete="name" maxlength="80" autofocus value="${escapeHtml(name ?? '')}"></label>` +
       '<div class="consent-actions"><button class="button primary" type="submit">Save name</button>' +
       '<a class="button secondary" href="/account">Cancel</a></div>' +
-      '</form>',
+      '</form></div></section>',
   );
 }
 
@@ -502,18 +553,20 @@ export function namePage(name: string | null): string {
 export function addEmailPage(params: { error?: string; email?: string }): string {
   return page(
     'Add an email address',
-    '<p class="crumb"><a href="/account/security">Sign-in &amp; security</a></p>' +
-      '<h1>Sign in with an email address</h1>' +
-      '<p class="lede">We send a code to the address to check it’s yours. After that, you can sign in with a code sent there.</p>' +
-      '<form method="post" action="/account/methods/email" class="email-form" novalidate>' +
+    pageHead(
+      'Sign in with an email address',
+      'We send a code to the address to check it’s yours. After that, you can sign in with a code sent there.',
+    ) +
+      '<section class="card"><div class="card-body">' +
+      '<form method="post" action="/account/methods/email" class="stack-form" novalidate>' +
       '<label class="field"><span>Email address</span>' +
-      `<input name="email" type="email" autocomplete="email" required maxlength="254" value="${escapeHtml(params.email ?? '')}"${params.error ? ' aria-invalid="true" aria-describedby="email-error"' : ''}></label>` +
+      `<input name="email" type="email" autocomplete="email" inputmode="email" spellcheck="false" required autofocus maxlength="254" value="${escapeHtml(params.email ?? '')}"${params.error ? ' aria-invalid="true" aria-describedby="email-error"' : ''}></label>` +
       (params.error
         ? `<p class="field-error" id="email-error">${escapeHtml(params.error)}</p>`
         : '') +
       '<div class="consent-actions"><button class="button primary" type="submit">Send a code</button>' +
       '<a class="button secondary" href="/account/security">Cancel</a></div>' +
-      '</form>',
+      '</form></div></section>',
   );
 }
 
@@ -616,7 +669,7 @@ export function emptyState(iconName: IconName, title: string, text: string, acti
 }
 
 /** A page heading with its one-line explanation. */
-function pageHead(title: string, lede?: string): string {
+export function pageHead(title: string, lede?: string): string {
   return (
     `<header class="page-head"><h1>${escapeHtml(title)}</h1>` +
     (lede ? `<p class="lede">${escapeHtml(lede)}</p>` : '') +
@@ -730,6 +783,10 @@ export function accountPage(params: {
   devices?: number;
   /** Unused recovery codes. */
   recoveryRemaining?: number;
+  /** Whether this viewer may create organizations. */
+  canCreateOrgs?: boolean;
+  /** Whether the account has a password set. */
+  hasPassword?: boolean;
 }): string {
   const heading = params.name ?? 'Your account';
   const methods = params.methods ?? [];
@@ -746,7 +803,10 @@ export function accountPage(params: {
       ]
         .filter(Boolean)
         .join(' · ');
-  const methodNames = methods.map((m) => (m.provider === 'google' ? 'Google' : 'email code'));
+  const methodNames = [
+    ...methods.map((m) => (m.provider === 'google' ? 'Google' : 'email code')),
+    ...(params.hasPassword ? ['password'] : []),
+  ];
 
   const advice: Advice[] = [];
   const done: string[] = [];
@@ -796,7 +856,7 @@ export function accountPage(params: {
       action: 'Review',
     });
   }
-  if (methods.length === 1 && !methods[0]?.locked) {
+  if (methods.length === 1 && !methods[0]?.locked && !params.hasPassword && passkeys === 0) {
     advice.push({
       tone: 'info',
       title: 'Add a second way to sign in',
@@ -858,7 +918,7 @@ export function accountPage(params: {
         'Organizations',
         String(orgs.length),
         '/account/orgs',
-        orgs.length === 0 ? 'Create one' : 'Manage',
+        orgs.length === 0 ? (params.canCreateOrgs ? 'Create one' : 'View') : 'Manage',
         {
           note: orgs.length === 0 ? 'None yet' : orgs.length === 1 ? 'Workspace' : 'Workspaces',
           tone: orgs.length === 0 ? 'muted' : 'default',
@@ -905,7 +965,7 @@ export function orgsPage(params: {
 }
 
 /** Download a copy, or delete the account. */
-export function dataPage(): string {
+export function dataPage(params: { managedBy?: string | null } = {}): string {
   return page(
     'Your data',
     pageHead('Your data', 'Everything your account holds is yours to take with you or to delete.') +
@@ -916,8 +976,10 @@ export function dataPage(): string {
       '</section>' +
       '<section class="card danger-zone" aria-labelledby="delete-heading">' +
       `<header class="card-head"><span class="card-icon">${icon('trash')}</span><div><h2 id="delete-heading">Delete your account</h2>` +
-      '<p class="section-text">Your account and everything it holds are deleted, here and in every 2earl service. You’ll confirm it on the next page.</p></div></header>' +
-      '<footer class="card-foot"><a class="button danger-outline" href="/account/delete">Delete account…</a></footer>' +
+      (params.managedBy
+        ? `<p class="section-text">This account is managed by “${escapeHtml(params.managedBy)}”. Ask an owner there to delete it.</p></div></header>`
+        : '<p class="section-text">Your account and everything it holds are deleted, here and in every 2earl service. You’ll confirm it on the next page.</p></div></header>' +
+          '<footer class="card-foot"><a class="button danger-outline" href="/account/delete">Delete account…</a></footer>') +
       '</section>',
   );
 }
@@ -925,8 +987,10 @@ export function dataPage(): string {
 const METHOD_LABEL: Record<string, string> = {
   google: 'Google',
   email: 'an email code',
+  password: 'a password',
   passkey: 'a passkey',
   saml: 'your organization’s sign-in (SSO)',
+  oidc: 'your organization’s sign-in (SSO)',
 };
 
 /** "5 minutes ago", "3 days ago": for when a device was last used. */
@@ -990,36 +1054,70 @@ export function sessionsPage(params: {
 }
 
 /** Device sign-in (DESIGN §4.13): the person enters the code their device shows. */
-export function devicePage(params: { userCode: string; error?: string }): string {
+export function devicePage(params: {
+  userCode: string;
+  error?: string;
+  account?: string | null;
+}): string {
   return page(
     'Sign in on a device',
-    '<h1>Sign in on a device</h1>' +
+    '<section class="auth-card">' +
+      '<header class="auth-head">' +
+      `<span class="auth-icon" aria-hidden="true">${icon('monitor')}</span>` +
+      '<h1>Sign in on a device</h1>' +
       '<p class="lede">Enter the code your device shows, for example the 2earl command-line tool in your terminal.</p>' +
-      '<form method="post" action="/device" class="stack-form">' +
+      (params.account
+        ? `<p class="auth-account"><span class="avatar avatar-xs" aria-hidden="true">${escapeHtml(initial(null, params.account))}</span><span translate="no">${escapeHtml(params.account)}</span></p>`
+        : '') +
+      '</header>' +
+      '<div class="auth-body">' +
+      '<form method="post" action="/device" class="stack-form mfa-code-form">' +
       '<label class="field"><span>Code</span>' +
-      `<input name="user_code" type="text" required maxlength="20" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="BCDF-GHJK" value="${escapeHtml(params.userCode)}"${params.error ? ' aria-invalid="true" aria-describedby="device-error"' : ''}></label>` +
+      `<input name="user_code" type="text" required autofocus maxlength="20" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="BCDF-GHJK" value="${escapeHtml(params.userCode)}"${params.error ? ' aria-invalid="true" aria-describedby="device-error"' : ''}></label>` +
       (params.error
         ? `<p class="field-error" id="device-error">${escapeHtml(params.error)}</p>`
         : '') +
-      '<button class="button primary" type="submit">Continue</button></form>' +
-      '<p class="warning">Only continue if you started this yourself, on a device in front of you. 2earl never asks you for this code by email, chat or phone.</p>',
+      '<button class="button primary wide" type="submit">Continue</button></form>' +
+      '<p class="warning auth-alert">Only continue if you started this yourself, on a device in front of you. 2earl never asks you for this code by email, chat or phone.</p>' +
+      '</div>' +
+      (params.account
+        ? '<footer class="auth-foot">' +
+          '<form method="post" action="/logout" class="auth-signout"><span>Wrong account?</span><button class="link-button" type="submit">Sign out</button></form>' +
+          '</footer>'
+        : '') +
+      '</section>',
   );
 }
 
 export function deviceDonePage(result: 'approved' | 'denied' | 'expired'): string {
-  const texts: Record<typeof result, [string, string]> = {
+  const texts: Record<typeof result, [string, string, IconName]> = {
     approved: [
       'Your device is signed in',
       'Go back to your device: it continues on its own in a few seconds. You can close this page.',
+      'checkCircle',
     ],
-    denied: ['Nothing was approved', 'Your device stays signed out. You can close this page.'],
-    expired: ['This request has expired', 'Start again on your device to get a new code.'],
+    denied: [
+      'Nothing was approved',
+      'Your device stays signed out. You can close this page.',
+      'shieldAlert',
+    ],
+    expired: [
+      'This request has expired',
+      'Start again on your device to get a new code.',
+      'alertCircle',
+    ],
   };
   const text = texts[result];
   return page(
     text[0],
-    `<h1>${text[0]}</h1><p class="lede">${text[1]}</p>` +
-      '<a class="button secondary" href="/account">Go to your account</a>',
+    '<section class="auth-card">' +
+      '<header class="auth-head">' +
+      `<span class="auth-icon" aria-hidden="true">${icon(text[2])}</span>` +
+      `<h1>${text[0]}</h1><p class="lede">${text[1]}</p>` +
+      '</header>' +
+      '<div class="auth-body">' +
+      '<a class="button primary wide" href="/account">Go to your account</a>' +
+      '</div></section>',
   );
 }
 
@@ -1069,11 +1167,16 @@ export function signOutPage(params: {
     : 'Choose where to sign out.';
   return page(
     'Sign out',
-    '<h1>Sign out</h1>' +
+    '<section class="auth-card">' +
+      '<header class="auth-head">' +
+      `<span class="auth-icon" aria-hidden="true">${icon('signOut')}</span>` +
+      '<h1>Sign out</h1>' +
       `<p class="lede">${lede}</p>` +
       (params.account
-        ? `<p class="hint signout-account">Signed in as <strong translate="no">${escapeHtml(params.account)}</strong></p>`
+        ? `<p class="auth-account"><span class="avatar avatar-xs" aria-hidden="true">${escapeHtml(initial(null, params.account))}</span><span translate="no">${escapeHtml(params.account)}</span></p>`
         : '') +
+      '</header>' +
+      '<div class="auth-body">' +
       `<form method="post" action="${fromApp ? '/oidc/logout' : '/logout'}">` +
       (fromApp
         ? `<input type="hidden" name="query" value="${escapeHtml(params.query ?? '')}">`
@@ -1083,16 +1186,23 @@ export function signOutPage(params: {
       '<div class="consent-actions">' +
       '<button class="button primary" type="submit">Sign out</button>' +
       (fromApp ? '' : '<a class="button secondary" href="/account">Cancel</a>') +
-      '</div></form>',
+      '</div></form>' +
+      '</div></section>',
   );
 }
 
 export function signedOutPage(): string {
   return page(
     'Signed out',
-    '<h1>You’re signed out</h1>' +
+    '<section class="auth-card">' +
+      '<header class="auth-head">' +
+      `<span class="auth-icon" aria-hidden="true">${icon('signOut')}</span>` +
+      '<h1>You’re signed out</h1>' +
       '<p class="lede">Your 2earl account is signed out in this browser.</p>' +
-      '<a class="button primary" href="/">Sign in again</a>',
+      '</header>' +
+      '<div class="auth-body">' +
+      '<a class="button primary wide" href="/">Sign in again</a>' +
+      '</div></section>',
   );
 }
 
@@ -1232,8 +1342,11 @@ export function deleteAccountPage(params: {
       : `Access for your ${params.appCount === 1 ? 'connected app' : `${String(params.appCount)} connected apps`}`;
   return page(
     'Delete your account',
-    '<h1>Delete your 2earl account</h1>' +
-      `<p class="lede">Your account is deleted as soon as you confirm ${confirmWith.google ? 'with Google' : 'with a code we email you'}. It can’t be restored.</p>` +
+    pageHead(
+      'Delete your 2earl account',
+      `Your account is deleted as soon as you confirm ${confirmWith.google ? 'with Google' : 'with a code we email you'}. It can’t be restored.`,
+    ) +
+      '<section class="card"><div class="card-body">' +
       '<div class="ledger">' +
       '<section aria-labelledby="deleted-heading">' +
       '<h2 id="deleted-heading">Deleted now</h2>' +
@@ -1274,20 +1387,29 @@ export function deleteAccountPage(params: {
       (confirmWith.email
         ? `<button class="button ${confirmWith.google ? 'secondary' : 'danger'}" type="submit" name="method" value="email">Confirm with an email code</button>`
         : '') +
-      '<a class="button secondary" href="/account">Keep account</a>' +
+      '<a class="button secondary" href="/account/data">Keep account</a>' +
       '</div>' +
       '</form>' +
-      '<p class="fine">Google will ask you to choose your account. Choose the one you sign in to 2earl with.</p>',
+      (confirmWith.google
+        ? '<p class="fine">Google will ask you to choose your account. Choose the one you sign in to 2earl with.</p>'
+        : '') +
+      '</div></section>',
   );
 }
 
 export function accountDeletedPage(): string {
   return page(
     'Account deleted',
-    '<h1>Your account is deleted</h1>' +
-      '<p class="lede">Your 2earl account, its link to Google and its sessions are gone, and connected apps no longer have access.</p>' +
-      '<p class="note">Google still lists 2earl among the apps you signed in to. You can remove it in your Google Account under Security → Your connections to third-party apps &amp; services.</p>' +
-      '<a class="button secondary" href="https://2earl.com">Go to 2earl.com</a>',
+    '<section class="auth-card">' +
+      '<header class="auth-head">' +
+      `<span class="auth-icon" aria-hidden="true">${icon('checkCircle')}</span>` +
+      '<h1>Your account is deleted</h1>' +
+      '<p class="lede">Your 2earl account and its sessions are gone, and connected apps no longer have access.</p>' +
+      '</header>' +
+      '<div class="auth-body">' +
+      '<p class="note">If you signed in with Google, Google still lists 2earl among the apps you signed in to. You can remove it in your Google Account under Security → Your connections to third-party apps &amp; services.</p>' +
+      '<a class="button secondary wide" href="https://2earl.com">Go to 2earl.com</a>' +
+      '</div></section>',
   );
 }
 
@@ -1302,7 +1424,7 @@ export interface FactorView {
   provider?: PasskeyProvider | null;
 }
 
-function factorRow(factor: FactorView): string {
+function factorRow(factor: FactorView, locked = false): string {
   const used = factor.lastUsedAt ? ` · Last used ${formatDate(factor.lastUsedAt)}` : '';
   // Under its own heading, the authenticator app needs no name of its own.
   const name = factor.kind === 'totp' ? 'Turned on' : factor.label;
@@ -1317,10 +1439,12 @@ function factorRow(factor: FactorView): string {
     `<p class="app-name">${escapeHtml(name)}</p>` +
     `<p class="app-meta">${where}Added ${formatDate(factor.createdAt)}${used}</p>` +
     '</div>' +
-    '<form method="post" action="/account/security/factors/remove">' +
-    `<input type="hidden" name="factor" value="${escapeHtml(factor.id)}">` +
-    `<button class="button secondary small" type="submit" aria-label="Remove ${escapeHtml(factor.label)}">Remove</button>` +
-    '</form>' +
+    (locked
+      ? '<span class="chip chip-muted">Required</span>'
+      : '<form method="post" action="/account/security/factors/remove">' +
+        `<input type="hidden" name="factor" value="${escapeHtml(factor.id)}">` +
+        `<button class="button secondary small" type="submit" aria-label="Remove ${escapeHtml(factor.label)}">Remove</button>` +
+        '</form>') +
     '</li>'
   );
 }
@@ -1415,7 +1539,7 @@ export function securityPage(params: {
   const hasFactor = params.factors.length > 0;
   const lastFactorLocked = params.mfaRequired && params.factors.length === 1;
 
-  const passkeyList = `<ul class="apps">${passkeys.map(factorRow).join('')}</ul>`;
+  const passkeyList = `<ul class="apps">${passkeys.map((f) => factorRow(f, lastFactorLocked)).join('')}</ul>`;
 
   const chip = (text: string, tone: 'good' | 'wait' | 'alert' | 'muted') =>
     `<span class="chip chip-${tone}">${escapeHtml(text)}</span>`;
@@ -1499,7 +1623,7 @@ export function securityPage(params: {
           : 'Six-digit codes from an app such as Google Authenticator, Microsoft Authenticator, 1Password or Aegis.',
       ) +
       (totp
-        ? `<div class="card-body"><ul class="apps">${factorRow(totp)}</ul></div>`
+        ? `<div class="card-body"><ul class="apps">${factorRow(totp, lastFactorLocked)}</ul></div>`
         : `<footer class="card-foot"><a class="button secondary small" href="/account/security/totp?return_to=${encodeURIComponent(params.next)}">Set up an authenticator app</a></footer>`) +
       '</section>' +
       '<section class="card" aria-labelledby="recovery-heading">' +
@@ -1518,8 +1642,10 @@ export function securityPage(params: {
           : 'Created when you add your first passkey or app.',
       ) +
       (hasFactor
-        ? '<footer class="card-foot"><form method="post" action="/account/security/recovery-codes">' +
-          '<button class="button secondary small" type="submit">Create new codes</button></form></footer>'
+        ? '<footer class="card-foot"><details class="confirm-delete inline-confirm"><summary>Create new codes…</summary>' +
+          '<form method="post" action="/account/security/recovery-codes">' +
+          '<p class="section-text">Your current recovery codes will stop working immediately.</p>' +
+          '<button class="button secondary small" type="submit">Create new codes</button></form></details></footer>'
         : '') +
       '</section>' +
       (lastFactorLocked
@@ -1528,9 +1654,11 @@ export function securityPage(params: {
       '<p class="fine">Adding or removing a factor asks for your second factor again if you last used it more than 5 minutes ago.</p>' +
       (params.browsers && params.browsers.list.length > 0 ? browsersCard(params.browsers) : '') +
       (params.activity ? recentActivity(params.activity) : '') +
-      (params.methods
-        ? ''
-        : '<div class="actions"><a class="button secondary" href="/account">Back to your account</a></div>'),
+      (params.mustEnrol
+        ? '<div class="actions"><form method="post" action="/logout"><button class="button secondary" type="submit">Sign out</button></form></div>'
+        : params.methods
+          ? ''
+          : '<div class="actions"><a class="button secondary" href="/account">Back to your account</a></div>'),
     { passkeyScript: true },
   );
 }
@@ -1600,18 +1728,20 @@ export function totpSetupPage(params: {
       '</div>' +
       `<details class="mfa-recovery"><summary><span>Can’t scan it? Enter the key instead</span>${icon('chevron')}</summary>` +
       '<div class="mfa-recovery-body">' +
-      `<p class="secret-box"><code class="secret">${escapeHtml(groupSecret(params.secret))}</code></p>` +
+      `<div class="secret-box" id="totp-secret"><code class="secret">${escapeHtml(groupSecret(params.secret))}</code>` +
+      '<button class="button secondary small" type="button" data-copy="totp-secret" hidden>Copy key</button></div>' +
       '<p class="note">Account: 2earl. Type: time-based. Six digits, every 30 seconds.</p>' +
       '</div></details>' +
       '<form method="post" action="/account/security/totp" class="code-form mfa-code-form">' +
       `<input type="hidden" name="next" value="${escapeHtml(params.next)}">` +
       '<label class="field"><span>Code from the app</span>' +
-      '<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" placeholder="000 000" required></label>' +
+      '<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" placeholder="000 000" required autofocus></label>' +
       '<div class="consent-actions">' +
       '<button class="button primary" type="submit">Turn on</button>' +
       '<a class="button secondary" href="/account/security">Cancel</a>' +
       '</div></form>' +
       '</div></section>',
+    { passkeyScript: true },
   );
 }
 
@@ -1623,15 +1753,21 @@ export function recoveryCodesPage(params: { codes: string[]; next: string }): st
       '<header class="auth-head">' +
       `<span class="auth-icon" aria-hidden="true">${icon('lifebuoy')}</span>` +
       '<h1 id="recovery-codes-heading">Save your recovery codes</h1>' +
-      '<p class="lede">If you can’t use your passkey or app, each of these codes lets you in once. This is the only time they’re shown.</p>' +
+      '<p class="lede">If you can’t use your passkey or app, each of these codes lets you in once. This is the only time they’re shown — save them before leaving or refreshing.</p>' +
       '</header>' +
       '<div class="auth-body">' +
-      `<ul class="codes">${params.codes.map((code) => `<li><code>${escapeHtml(code)}</code></li>`).join('')}</ul>` +
-      `<p class="note">Keep them in a password manager, or <a href="data:text/plain;charset=utf-8,${encodeURIComponent(text)}" download="2earl-recovery-codes.txt">download them as a text file</a>.</p>` +
+      `<ul class="codes" id="recovery-codes-list">${params.codes.map((code) => `<li><code>${escapeHtml(code)}</code></li>`).join('')}</ul>` +
+      '<div class="code-actions">' +
+      '<button class="button secondary small" type="button" data-copy="recovery-codes-list" hidden>Copy all</button>' +
+      `<a class="button secondary small" href="data:text/plain;charset=utf-8,${encodeURIComponent(text)}" download="2earl-recovery-codes.txt">Download .txt</a>` +
+      '<button class="button secondary small" type="button" data-print hidden>Print</button>' +
+      '</div>' +
+      '<p class="note">Keep them in a password manager or somewhere safe.</p>' +
       '</div>' +
       '<footer class="auth-foot">' +
       `<a class="button primary wide" href="${escapeHtml(params.next)}">I’ve saved them</a>` +
       '</footer></section>',
+    { passkeyScript: true },
   );
 }
 
@@ -1711,7 +1847,12 @@ export function challengePage(params: {
       '</div>' +
       '</div>' +
       '<footer class="auth-foot">' +
-      '<form method="post" action="/logout" class="auth-signout"><span>Wrong account?</span><button class="link-button" type="submit">Sign out</button></form>' +
+      (params.stepUp
+        ? '<div class="auth-foot-links">' +
+          '<a href="/account/security">Cancel</a>' +
+          '<form method="post" action="/logout" class="auth-signout"><span>Wrong account?</span><button class="link-button" type="submit">Sign out</button></form>' +
+          '</div>'
+        : '<form method="post" action="/logout" class="auth-signout"><span>Wrong account?</span><button class="link-button" type="submit">Sign out</button></form>') +
       '</footer></section>',
     { passkeyScript: params.hasPasskey },
   );
@@ -1726,12 +1867,17 @@ export interface Message {
 export function messagePage(message: Message, status = 'Sign-in stopped'): string {
   return page(
     message.title,
-    `<p class="status">${ALERT_ICON}<span>${escapeHtml(status)}</span></p>` +
+    '<section class="auth-card">' +
+      '<header class="auth-head">' +
+      `<span class="auth-icon auth-icon-alert" aria-hidden="true">${icon('alertCircle')}</span>` +
+      `<p class="step">${escapeHtml(status)}</p>` +
       `<h1>${escapeHtml(message.title)}</h1>` +
       `<p class="lede">${escapeHtml(message.body)}</p>` +
+      '</header>' +
       (message.action
-        ? `<a class="button primary" href="${escapeHtml(message.action.href)}">${escapeHtml(message.action.label)}</a>`
-        : ''),
+        ? `<div class="auth-body"><a class="button primary wide" href="${escapeHtml(message.action.href)}">${escapeHtml(message.action.label)}</a></div>`
+        : '') +
+      '</section>',
   );
 }
 
@@ -1860,22 +2006,36 @@ export const MESSAGES = {
  * with the reference that finds it in the logs.
  */
 export function serverErrorPage(reference: string | null): string {
+  const href = shellContext() ? '/account' : '/';
   return page(
     'Something went wrong',
-    `<p class="status">${ALERT_ICON}<span>Error on our side</span></p>` +
+    '<section class="auth-card">' +
+      '<header class="auth-head">' +
+      `<span class="auth-icon auth-icon-alert" aria-hidden="true">${icon('alertCircle')}</span>` +
+      '<p class="step">Error on our side</p>' +
       '<h1>Something went wrong on our side</h1>' +
       '<p class="lede">Nothing you did caused this. Try again in a moment; if it keeps happening, write to us with the reference below.</p>' +
-      '<a class="button primary" href="/account">Try again</a>' +
-      (reference ? `<p class="fine">Reference: <code>${escapeHtml(reference)}</code></p>` : ''),
+      '</header>' +
+      '<div class="auth-body">' +
+      `<a class="button primary wide" href="${href}">Try again</a>` +
+      (reference ? `<p class="fine">Reference: <code>${escapeHtml(reference)}</code></p>` : '') +
+      '</div></section>',
   );
 }
 
 export function notFoundPage(): string {
+  const signedIn = Boolean(shellContext());
   return page(
     'Page not found',
-    '<h1>There’s nothing at this address</h1>' +
-      '<p class="lede">Check the link, or go to your account.</p>' +
-      '<a class="button primary" href="/account">Go to your account</a>',
+    '<section class="auth-card">' +
+      '<header class="auth-head">' +
+      `<span class="auth-icon" aria-hidden="true">${icon('alertCircle')}</span>` +
+      '<h1>There’s nothing at this address</h1>' +
+      `<p class="lede">${signedIn ? 'Check the link, or go to your account.' : 'Check the link, or go back to sign in.'}</p>` +
+      '</header>' +
+      '<div class="auth-body">' +
+      `<a class="button primary wide" href="${signedIn ? '/account' : '/'}">${signedIn ? 'Go to your account' : 'Go to sign-in'}</a>` +
+      '</div></section>',
   );
 }
 
@@ -1887,12 +2047,17 @@ export function ssoPage(params: {
 }): string {
   return page(
     'Single sign-on',
-    '<h1>Sign in with your organization</h1>' +
-      '<p class="lede">If your organization connected its sign-in to 2earl, enter your work address and we’ll send you there. On the sign-in page, typing a work address does the same.</p>' +
+    '<section class="auth-card">' +
+      '<header class="auth-head">' +
+      `<span class="auth-icon" aria-hidden="true">${icon('building')}</span>` +
+      '<h1>Sign in with your organization</h1>' +
+      '<p class="lede">Enter your work email address and we’ll send you to your organization’s sign-in.</p>' +
+      '</header>' +
+      '<div class="auth-body">' +
       '<form method="post" action="/login/sso" class="email-form" novalidate>' +
       returnField(params.returnTo) +
       '<label class="field"><span>Work email address</span>' +
-      `<input name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254" value="${escapeHtml(params.email ?? '')}"${params.error ? ' aria-invalid="true" aria-describedby="sso-error"' : ''}></label>` +
+      `<input name="email" type="email" autocomplete="email" inputmode="email" spellcheck="false" required autofocus maxlength="254" value="${escapeHtml(params.email ?? '')}"${params.error ? ' aria-invalid="true" aria-describedby="sso-error"' : ''}></label>` +
       (params.error
         ? `<p class="field-error" id="sso-error">${escapeHtml(params.error)}</p>`
         : '') +
@@ -1901,6 +2066,8 @@ export function ssoPage(params: {
       // code; the organization's rules decide whether it lets them in.
       '<p class="note">Your organization’s sign-in isn’t working? <button class="link-button" type="submit" formaction="/login/email" formnovalidate name="code" value="1">Send me a code by email instead</button></p>' +
       '</form>' +
-      `<p class="note"><a href="${escapeHtml(withReturn('/login', params.returnTo))}">Sign in another way</a></p>`,
+      '</div>' +
+      `<footer class="auth-foot"><a href="${escapeHtml(withReturn('/login', params.returnTo))}">Sign in another way</a></footer>` +
+      '</section>',
   );
 }

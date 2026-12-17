@@ -33,6 +33,7 @@ export function orgIamPage(params: {
   error?: string | undefined;
 }): string {
   const { org } = params;
+  const active = org.status === 'active';
   const base = `/orgs/${escapeHtml(org.id)}`;
   const actionUrl = `${base}/iam`;
   const labelOf = new Map(params.principals.map((p) => [p.value, p.label]));
@@ -52,11 +53,15 @@ export function orgIamPage(params: {
               '</p>' +
               `<p class="app-meta">Actions: ${p.actions.map((a) => `<code>${escapeHtml(a)}</code>`).join(' ')}</p>` +
               `<p class="app-meta">Resources: ${p.resources.map((r) => `<code>${escapeHtml(r)}</code>`).join(' ')}</p>` +
-              '</div><div class="row-actions">' +
-              `<form method="post" action="${actionUrl}">` +
-              hidden({ action: 'delete_policy', policy_id: p.id }) +
-              '<button class="button secondary small" type="submit">Delete</button></form>' +
-              '</div></li>',
+              '</div>' +
+              (active
+                ? '<div class="row-actions">' +
+                  `<form method="post" action="${actionUrl}">` +
+                  hidden({ action: 'delete_policy', policy_id: p.id }) +
+                  '<button class="button secondary small" type="submit">Delete</button></form>' +
+                  '</div>'
+                : '') +
+              '</li>',
           )
           .join('')}</ul>`;
 
@@ -76,11 +81,15 @@ export function orgIamPage(params: {
                 : '') +
               '</p>' +
               `<p class="app-meta"><code>${escapeHtml(a.principalType)}:${escapeHtml(a.principalId)}</code></p>` +
-              '</div><div class="row-actions">' +
-              `<form method="post" action="${actionUrl}">` +
-              hidden({ action: 'detach_policy', attachment_id: a.id }) +
-              '<button class="button secondary small" type="submit">Detach</button></form>' +
-              '</div></li>'
+              '</div>' +
+              (active
+                ? '<div class="row-actions">' +
+                  `<form method="post" action="${actionUrl}">` +
+                  hidden({ action: 'detach_policy', attachment_id: a.id }) +
+                  '<button class="button secondary small" type="submit">Detach</button></form>' +
+                  '</div>'
+                : '') +
+              '</li>'
             );
           })
           .join('')}</ul>`;
@@ -120,19 +129,21 @@ export function orgIamPage(params: {
       '<h2 id="iam-policies-h">IAM policies</h2>' +
       '<p class="section-text">Explicit Allow and Deny statements with wildcard actions, resource patterns, permission boundaries, and time-bound attachments. Explicit Deny always wins.</p>' +
       policyRows +
-      `<details class="disclosure"><summary>Create IAM policy</summary><form method="post" action="${actionUrl}" class="stack-form">` +
-      hidden({ action: 'create_policy' }) +
-      '<label class="field"><span>Policy name</span><input name="name" type="text" required maxlength="80" placeholder="Deny KYC deletion"></label>' +
-      '<label class="field"><span>Effect</span><select name="effect"><option value="allow">Allow</option><option value="deny">Deny</option></select></label>' +
-      '<label class="field"><span>Actions (one per line, supports *)</span><textarea name="actions" rows="2" required spellcheck="false" placeholder="kyc:sessions.*"></textarea></label>' +
-      '<label class="field"><span>Resources (one per line, * for all)</span><textarea name="resources" rows="2" required spellcheck="false">*</textarea></label>' +
-      '<label class="confirm"><input type="checkbox" name="require_aal2" value="1"><span>Require recent second factor (AAL2)</span></label>' +
-      '<button class="button primary" type="submit">Save policy</button></form></details>' +
+      (active
+        ? `<details class="disclosure"><summary>Create IAM policy</summary><form method="post" action="${actionUrl}" class="stack-form">` +
+          hidden({ action: 'create_policy' }) +
+          '<label class="field"><span>Policy name</span><input name="name" type="text" required maxlength="80" placeholder="Deny KYC deletion"></label>' +
+          '<label class="field"><span>Effect</span><select name="effect"><option value="allow">Allow</option><option value="deny">Deny</option></select></label>' +
+          '<label class="field"><span>Actions (one per line, supports *)</span><textarea name="actions" rows="2" required spellcheck="false" placeholder="kyc:sessions.*"></textarea></label>' +
+          '<label class="field"><span>Resources (one per line, * for all)</span><textarea name="resources" rows="2" required spellcheck="false">*</textarea></label>' +
+          '<label class="confirm"><input type="checkbox" name="require_aal2" value="1"><span>Require recent second factor (AAL2)</span></label>' +
+          '<button class="button primary" type="submit">Save policy</button></form></details>'
+        : '') +
       '</section>' +
       '<section class="section" aria-labelledby="iam-attach-h">' +
       '<h2 id="iam-attach-h">Attachments and permission boundaries</h2>' +
       attachmentRows +
-      (params.policies.length > 0 && params.principals.length > 0
+      (active && params.policies.length > 0 && params.principals.length > 0
         ? `<details class="disclosure"><summary>Attach policy</summary><form method="post" action="${actionUrl}" class="stack-form">` +
           hidden({ action: 'attach_policy' }) +
           `<label class="field"><span>Policy</span><select name="policy_id" required>${policyOptions}</select></label>` +

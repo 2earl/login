@@ -1490,6 +1490,14 @@ export function directoryPage(params: {
     orgHeader(params.org, 'owner', 'directory') +
       flash(params) +
       '<p class="lede">Verify your company’s domains, manage the 2earl accounts at them, connect your directory (Okta, Microsoft Entra ID or any SCIM 2.0 client) and your single sign-on.</p>' +
+      '<nav class="jump-nav" aria-label="On this page">' +
+      '<a href="#domains-heading">Domains</a>' +
+      '<a href="#managed-heading">Managed accounts</a>' +
+      '<a href="#saml-heading">Single sign-on</a>' +
+      '<a href="#scim-heading">Directory sync</a>' +
+      '<a href="#policy-heading">Security rules</a>' +
+      '<a href="#apps-heading">Allowed apps</a>' +
+      '</nav>' +
       setupList({
         verified,
         managed: params.domains.some((d) => d.managedAt !== null),
@@ -1881,7 +1889,7 @@ function metadataStatus(saml: SamlView | null, now: number): string {
       ? 'recently'
       : `on ${escapeHtml(formatDate(saml.metadataCheckedAt))}`;
   return saml.metadataError
-    ? `</span><span class="field-error">Last read ${when}: ${escapeHtml(saml.metadataError)}`
+    ? ` <span class="field-error">Last read ${when}: ${escapeHtml(saml.metadataError)}</span>`
     : ` <span class="tag tag-muted">Last read ${when}</span>`;
 }
 

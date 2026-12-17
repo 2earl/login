@@ -60,6 +60,12 @@ const WORDS = {
     'The passkey request didn’t work. Try again.':
       'Geçiş anahtarı isteği çalışmadı. Yeniden deneyin.',
     'This browser can’t use passkeys.': 'Bu tarayıcı geçiş anahtarlarını kullanamıyor.',
+    'Waiting for passkey…': 'Geçiş anahtarı bekleniyor…',
+    Show: 'Göster',
+    Hide: 'Gizle',
+    'Show password': 'Parolayı göster',
+    'Hide password': 'Parolayı gizle',
+    Copied: 'Kopyalandı',
   },
 };
 const t = (text) => WORDS[document.documentElement.lang]?.[text] ?? text;
@@ -91,15 +97,19 @@ function wire(button, run, onFailure) {
   if (!('fallback' in button.dataset)) button.hidden = false;
   const go = async ({ quiet = false } = {}) => {
     button.disabled = true;
-    if (status) status.textContent = '';
+    if (status) status.textContent = quiet ? '' : t('Waiting for passkey…');
     try {
       const next = await run(button);
       if (next) window.location.assign(next);
     } catch (error) {
       // An attempt nobody clicked for says nothing when the browser declines it: Safari allows
       // one request without a click per page, and a closed window needs no explaining either.
-      if (status && !(quiet && error?.name === 'NotAllowedError')) {
+      if (error?.name === 'AbortError') {
+        if (status) status.textContent = '';
+      } else if (status && !(quiet && error?.name === 'NotAllowedError')) {
         status.textContent = explain(error);
+      } else if (status) {
+        status.textContent = '';
       }
       onFailure?.(error);
     } finally {
@@ -147,13 +157,18 @@ async function register(button) {
 
 // Whether the last challenge was limited to this device's own provider's passkeys.
 let narrowed = false;
+let pendingAuth = null;
 
 async function authenticate(button) {
+  pendingAuth?.abort();
+  pendingAuth = new window.AbortController();
+  const { signal } = pendingAuth;
   const { narrowed: limited, ...options } = await post('/mfa/passkey/options', {
     prefer: button.dataset.prefer ?? defaultProvider,
   });
   narrowed = limited === true;
   const credential = await navigator.credentials.get({
+    signal,
     publicKey: {
       ...options,
       challenge: fromB64url(options.challenge),
@@ -292,6 +307,8 @@ function revealOtherWays() {
   }
 }
 showOtherWays?.addEventListener('click', () => {
+  pendingAuth?.abort();
+  pendingAuth = null;
   narrowed = true; // asked for on purpose: offer every passkey too
   revealOtherWays();
 });
@@ -302,4 +319,48 @@ for (const button of document.querySelectorAll('[data-passkey="authenticate"]'))
     if (showOtherWays) showOtherWays.hidden = false;
     void go({ quiet: true });
   }
+}
+
+// Progressive-enhancement helpers: password visibility toggle, copy-to-clipboard, and print.
+for (const toggle of document.querySelectorAll('[data-password-toggle]')) {
+  const input = document.getElementById(toggle.dataset.passwordToggle);
+  if (!input) continue;
+  toggle.hidden = false;
+  toggle.addEventListener('click', () => {
+    const showing = input.type === 'text';
+    input.type = showing ? 'password' : 'text';
+    toggle.setAttribute('aria-pressed', showing ? 'false' : 'true');
+    toggle.setAttribute('aria-label', t(showing ? 'Show password' : 'Hide password'));
+    toggle.textContent = t(showing ? 'Show' : 'Hide');
+  });
+}
+
+for (const button of document.querySelectorAll('[data-copy]')) {
+  if (!navigator.clipboard?.writeText) continue;
+  const target = document.getElementById(button.dataset.copy);
+  if (!target) continue;
+  button.hidden = false;
+  const original = button.textContent;
+  button.addEventListener('click', async () => {
+    const codes = target.querySelectorAll('code');
+    const text =
+      codes.length > 0
+        ? Array.from(codes, (el) => el.textContent?.trim() ?? '').join('\n')
+        : (target.textContent?.trim() ?? '');
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      button.textContent = t('Copied');
+      window.setTimeout(() => {
+        button.textContent = original;
+      }, 2000);
+    } catch {
+      // Clipboard blocked: leave text selectable.
+    }
+  });
+}
+
+for (const button of document.querySelectorAll('[data-print]')) {
+  button.hidden = false;
+  button.addEventListener('click', () => window.print());
 }

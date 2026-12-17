@@ -41,6 +41,7 @@ export function shellContext(): ShellContext | undefined {
 
 /** Pages under these paths are part of the signed-in app; everything else stays focused. */
 export function isShellPath(path: string): boolean {
+  if (path === '/account/managed') return false;
   return (
     path === '/account' ||
     path.startsWith('/account/') ||
@@ -165,46 +166,46 @@ export const ADMIN_NAV: {
     key: 'invitations',
     label: 'Sign-up',
     href: '/admin/invitations',
-    group: 'Platform',
+    group: 'Access',
     icon: 'mail',
   },
   {
     key: 'signin',
     label: 'Sign-in methods',
     href: '/admin/sign-in',
-    group: 'Platform',
+    group: 'Access',
     icon: 'key',
   },
-  { key: 'apps', label: 'Clients & IdP', href: '/admin/apps', group: 'Platform', icon: 'apps' },
+  { key: 'apps', label: 'Clients & IdP', href: '/admin/apps', group: 'Integrations', icon: 'apps' },
   {
     key: 'services',
     label: 'Services',
     href: '/admin/services',
-    group: 'Platform',
+    group: 'Integrations',
     icon: 'data',
-  },
-  {
-    key: 'settings',
-    label: 'Settings',
-    href: '/admin/settings',
-    group: 'Platform',
-    icon: 'sliders',
-  },
-  {
-    key: 'deletions',
-    label: 'Deletions',
-    href: '/admin/deletions',
-    group: 'Platform',
-    icon: 'trash',
   },
   {
     key: 'apikeys',
     label: 'Platform API',
     href: '/admin/api-keys',
-    group: 'Platform',
+    group: 'Integrations',
     icon: 'key',
   },
-  { key: 'log', label: 'Security log', href: '/admin/log', group: 'Platform', icon: 'log' },
+  { key: 'log', label: 'Security log', href: '/admin/log', group: 'Operations', icon: 'log' },
+  {
+    key: 'deletions',
+    label: 'Deletions',
+    href: '/admin/deletions',
+    group: 'Operations',
+    icon: 'trash',
+  },
+  {
+    key: 'settings',
+    label: 'Settings',
+    href: '/admin/settings',
+    group: 'Operations',
+    icon: 'sliders',
+  },
   { key: 'guide', label: 'Admin guide', href: '/admin/guide', group: 'Help', icon: 'book' },
 ];
 

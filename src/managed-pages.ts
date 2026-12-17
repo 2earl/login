@@ -1,3 +1,4 @@
+import { icon } from './icons';
 import type { PendingChoice } from './managed';
 import { escapeHtml, page } from './pages';
 
@@ -9,7 +10,9 @@ export function managedChoicePage(params: {
 }): string {
   const { choice } = params;
   const org = escapeHtml(choice.orgName);
-  const list = choice.addresses.map((a) => `<strong>${escapeHtml(a)}</strong>`).join(', ');
+  const list = choice.addresses
+    .map((a) => `<strong translate="no">${escapeHtml(a)}</strong>`)
+    .join(', ');
   const fields = (value: string) =>
     `<input type="hidden" name="org" value="${escapeHtml(choice.orgId)}">` +
     `<input type="hidden" name="choice" value="${value}">` +
@@ -18,9 +21,16 @@ export function managedChoicePage(params: {
       : '');
   return page(
     'Your account and your organization',
-    `<h1>“${org}” manages accounts at your address’s domain</h1>` +
+    '<section class="auth-card">' +
+      '<header class="auth-head">' +
+      `<span class="auth-icon" aria-hidden="true">${icon('building')}</span>` +
+      `<h1>“${org}” manages accounts at your address’s domain</h1>` +
       `<p class="lede">Your account signs in with ${list || 'an address at that domain'}. “${org}” proved it controls that domain. Choose what happens to your account.</p>` +
-      (params.error ? `<p class="warning" role="alert">${escapeHtml(params.error)}</p>` : '') +
+      '</header>' +
+      '<div class="auth-body">' +
+      (params.error
+        ? `<p class="warning auth-alert" role="alert">${escapeHtml(params.error)}</p>`
+        : '') +
       (choice.canJoin
         ? '<section class="section choice" aria-labelledby="join-heading">' +
           '<h2 id="join-heading">Let the organization manage it</h2>' +
@@ -32,7 +42,7 @@ export function managedChoicePage(params: {
           '</ul>' +
           '<form method="post" action="/account/managed">' +
           fields('join') +
-          '<button class="button primary" type="submit">Let it manage my account</button></form>' +
+          '<button class="button primary wide" type="submit">Let it manage my account</button></form>' +
           '</section>'
         : '<p class="section-text">Another organization already manages your account, so this address can only be removed from it.</p>') +
       '<section class="section choice" aria-labelledby="keep-heading">' +
@@ -41,13 +51,17 @@ export function managedChoicePage(params: {
       (choice.hasOtherWay
         ? '<form method="post" action="/account/managed">' +
           fields('personal') +
-          `<button class="button secondary" type="submit">${choice.canJoin ? 'Keep it my own' : 'Remove the address'}</button></form>`
+          `<button class="button secondary wide" type="submit">${choice.canJoin ? 'Keep it my own' : 'Remove the address'}</button></form>`
         : '<p class="note">That address is your only way to sign in. Add another one first: a different email address, or a Google account.</p>' +
           '<div class="data-actions">' +
           '<a class="button secondary" href="/account/methods/email">Add an email address</a>' +
           '<form method="post" action="/account/methods/google"><button class="button secondary" type="submit">Add Google</button></form>' +
           '</div>') +
       '</section>' +
-      '<p class="fine">Until you choose, your account works only for this. You can also <a href="/account/export">download your data</a> or <a href="/account/delete">delete your account</a>.</p>',
+      '<p class="fine">Until you choose, your account works only for this. You can also <a href="/account/export">download your data</a> or <a href="/account/delete">delete your account</a>.</p>' +
+      '</div>' +
+      '<footer class="auth-foot">' +
+      '<form method="post" action="/logout" class="auth-signout"><span>Wrong account?</span><button class="link-button" type="submit">Sign out</button></form>' +
+      '</footer></section>',
   );
 }
