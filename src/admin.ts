@@ -46,6 +46,7 @@ import {
   type AdminUser,
 } from './admin-pages';
 import { servicePeople, servicePeopleCounts, userServices } from './service-people';
+import { groupApps } from './app-groups';
 import { connectedApps } from './connected-apps';
 import type { Deps } from './app';
 import { untrustAllStatement } from './known-devices';
@@ -575,12 +576,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           createdAt: d.createdAt,
           method: d.method,
         })),
-        apps: apps.map((a) => ({
-          name: a.name,
-          domain: a.domain,
-          scopes: a.scopes,
-          allowedAt: a.allowedAt,
-        })),
+        apps: groupApps(apps),
         services,
         events: events.results.map((e) => ({
           at: e.at,

@@ -933,16 +933,22 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     const session = c.get('session');
     if (!session) return c.redirect('/login?return_to=%2Faccount', 303);
     const form = await c.req.raw.formData();
-    const grantId = form.get('grant');
-    if (typeof grantId !== 'string' || grantId.length === 0) {
+    // One app can hold many grants (one per sign-in); disconnecting it ends them all.
+    const grantIds = [
+      ...new Set(
+        form.getAll('grant').filter((v): v is string => typeof v === 'string' && v.length > 0),
+      ),
+    ].slice(0, 200);
+    if (grantIds.length === 0) {
       return c.redirect('/account', 303);
     }
     const oauth = (await resolveAuthorizationServer(c.env)).getOAuthApi(c.env);
     // revokeGrant is scoped to this user: another user's grant ID does nothing.
-    await oauth.revokeGrant(grantId, session.user.id);
+    await Promise.all(grantIds.map((id) => oauth.revokeGrant(id, session.user.id)));
     await audit(c.env.DB, deps.now(), 'grant.revoked', {
       actorUserId: session.user.id,
       ipPrefix: clientIp(c),
+      ...(grantIds.length > 1 ? { detail: { grants: grantIds.length } } : {}),
     });
     return c.redirect('/account/apps?disconnected=1', 303);
   });

@@ -3068,6 +3068,11 @@ export const tr: Catalog = {
       'Son giriş en fazla günde bir kez, hizmet yeni bir belirteç aldığında güncellenir.',
     'Added {0} · Last used {1}': '{0} tarihinde eklendi · Son kullanım {1}',
     '{0} · Allowed on {1}': '{0} · {1} tarihinde izin verildi',
+    'Allowed {0} times': '{0} kez izin verildi',
+    'First allowed {0} · Last allowed {1}': 'İlk izin {0} · Son izin {1}',
+    '{0} · First allowed {1} · Last allowed {2}': '{0} · İlk izin {1} · Son izin {2}',
+    'Every sign-in to an app records a new approval, so one app can have many: {0} in all.':
+      'Bir uygulamaya her girişte yeni bir izin kaydedilir; bu yüzden bir uygulamanın birçok izni olabilir: toplam {0}.',
     'Recent security events': 'Son güvenlik olayları',
     'Account opened by staff': 'Hesap personel tarafından açıldı',
     target: 'hedef',

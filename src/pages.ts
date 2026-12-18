@@ -5,6 +5,7 @@
  */
 
 import { clientIconPath, serviceIconPath } from './app-icons';
+import { groupApps } from './app-groups';
 import { ASSET_URLS } from './assets.generated';
 import type { SignupMode } from './settings';
 import type { CodePurpose } from './mail';
@@ -627,7 +628,8 @@ export interface ConnectedApp {
   allowedAt: number;
 }
 
-function connectedApps(apps: ConnectedApp[]): string {
+function connectedApps(grants: ConnectedApp[]): string {
+  const apps = groupApps(grants);
   if (apps.length === 0) {
     return emptyState(
       'apps',
@@ -644,13 +646,20 @@ function connectedApps(apps: ConnectedApp[]): string {
           appIcon(clientIconPath(app.clientId)) +
           '<div class="app-main">' +
           `<p class="app-name">${escapeHtml(app.name)}</p>` +
-          `<p class="app-meta">${app.domain ? `${escapeHtml(app.domain)} · ` : ''}Allowed on ${formatDate(app.allowedAt)}</p>` +
+          `<p class="app-meta">${app.domain ? `${escapeHtml(app.domain)} · ` : ''}${
+            app.grantIds.length > 1 &&
+            formatDate(app.firstAllowedAt) !== formatDate(app.lastAllowedAt)
+              ? `First allowed ${formatDate(app.firstAllowedAt)} · Last allowed ${formatDate(app.lastAllowedAt)}`
+              : `Allowed on ${formatDate(app.lastAllowedAt)}`
+          }</p>` +
           (app.scopes.length > 0
             ? `<ul class="app-scopes">${app.scopes.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul>`
             : '') +
           '</div>' +
           '<form method="post" action="/account/apps/disconnect">' +
-          `<input type="hidden" name="grant" value="${escapeHtml(app.grantId)}">` +
+          app.grantIds
+            .map((id) => `<input type="hidden" name="grant" value="${escapeHtml(id)}">`)
+            .join('') +
           `<button class="button secondary small" type="submit" aria-label="Disconnect ${escapeHtml(app.name)}">Disconnect</button>` +
           '</form>' +
           '</li>',
