@@ -52,6 +52,13 @@ describe('account, admin and organization pages in Turkish', () => {
 
     const ownerId =
       (await env.DB.prepare('SELECT id FROM users LIMIT 1').first<{ id: string }>())?.id ?? '';
+    // Services the account used, shown on its admin page.
+    await env.DB.prepare(
+      `INSERT INTO service_people (service_id, user_id, first_at, last_at)
+       VALUES ('meyl', ?1, 1000, 1000), ('promptshare', ?1, 1000, 90000)`,
+    )
+      .bind(ownerId)
+      .run();
     const missing = collectMissing();
     // A temporary user (DESIGN §4.47): the answer shows its address and password once.
     const madeTemporary = await post('/admin/temporary', {

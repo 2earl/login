@@ -85,3 +85,30 @@ export async function servicePeopleCounts(db: D1Database): Promise<Map<string, n
     .all<{ service_id: string; n: number }>();
   return new Map(results.map((row) => [row.service_id, row.n]));
 }
+
+export interface UserService {
+  id: string;
+  /** The service's name in the registry; its id when it is no longer registered. */
+  name: string;
+  firstAt: number;
+  lastAt: number;
+}
+
+/** The services an account has used (signed in to, or connected an app to), most recent first. */
+export async function userServices(db: D1Database, userId: string): Promise<UserService[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT p.service_id, s.name, p.first_at, p.last_at
+       FROM service_people p LEFT JOIN registered_services s ON s.id = p.service_id
+       WHERE p.user_id = ?
+       ORDER BY p.last_at DESC, p.service_id`,
+    )
+    .bind(userId)
+    .all<{ service_id: string; name: string | null; first_at: number; last_at: number }>();
+  return results.map((row) => ({
+    id: row.service_id,
+    name: row.name ?? row.service_id,
+    firstAt: row.first_at,
+    lastAt: row.last_at,
+  }));
+}

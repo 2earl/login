@@ -438,7 +438,10 @@ export interface AdminUserDetail {
     createdAt: number;
     method: string | null;
   }[];
-  apps: { name: string; domain: string | null; allowedAt: number }[];
+  /** Third-party apps the account allowed to act for it, with what they may do. */
+  apps: { name: string; domain: string | null; scopes: string[]; allowedAt: number }[];
+  /** 2earl services the account signed in to or connected an app to (DESIGN §4.58). */
+  services: { id: string; name: string; firstAt: number; lastAt: number }[];
   events: AdminLogEvent[];
 }
 
@@ -455,8 +458,16 @@ export function adminUserPage(params: AdminView & AdminUserDetail): string {
     items.length
       ? `<ul class="admin-list">${items.join('')}</ul>`
       : `<p class="empty">${escapeHtml(empty)}</p>`;
-  const row = (main: string, sub: string, aside = '') =>
-    `<li class="admin-row"><div class="app-main"><p class="app-name">${main}</p>${sub ? `<p class="app-sub">${sub}</p>` : ''}</div>${aside}</li>`;
+  const row = (main: string, sub: string | string[], aside = '') =>
+    `<li class="admin-row"><div class="app-main"><p class="app-name">${main}</p>${(Array.isArray(
+      sub,
+    )
+      ? sub
+      : [sub]
+    )
+      .filter(Boolean)
+      .map((line) => `<p class="app-sub">${line}</p>`)
+      .join('')}</div>${aside}</li>`;
   const section = (id: string, title: string, count: number | null, body: string) =>
     `<section class="section" aria-labelledby="${id}-heading"><h2 id="${id}-heading">${escapeHtml(title)}${count === null ? '' : ` <span class="count">${String(count)}</span>`}</h2>${body}</section>`;
 
@@ -516,9 +527,20 @@ export function adminUserPage(params: AdminView & AdminUserDetail): string {
     ),
   );
   const apps = params.apps.map((a) =>
-    row(
-      escapeHtml(a.name),
+    row(escapeHtml(a.name), [
       `${a.domain ? `${escapeHtml(a.domain)} · ` : ''}Allowed on ${formatDate(a.allowedAt)}`,
+      a.scopes.map((x) => escapeHtml(x)).join(' · '),
+    ]),
+  );
+  const seePeople = staffCan.manageStaff(params.role);
+  const services = params.services.map((sv) =>
+    row(
+      seePeople
+        ? `<a href="/admin/services/${escapeHtml(encodeURIComponent(sv.id))}/people">${escapeHtml(sv.name)}</a>`
+        : escapeHtml(sv.name),
+      sv.firstAt === sv.lastAt
+        ? `First signed in ${dateTime(sv.firstAt)} UTC`
+        : `First signed in ${dateTime(sv.firstAt)} UTC · Last signed in ${dateTime(sv.lastAt)} UTC`,
     ),
   );
   const events = params.events
@@ -560,6 +582,15 @@ export function adminUserPage(params: AdminView & AdminUserDetail): string {
         'Signed-in devices',
         params.devices.length,
         list(devices, 'Signed in nowhere.'),
+      ) +
+      section(
+        'services',
+        '2earl services',
+        params.services.length,
+        list(services, 'Hasn’t signed in to a 2earl service yet.') +
+          (params.services.length
+            ? '<p class="hint">Last sign-in is updated at most once a day, when the service gets a new token.</p>'
+            : ''),
       ) +
       section('apps', 'Connected apps', params.apps.length, list(apps, 'No connected apps.')) +
       section(
