@@ -501,6 +501,42 @@ describe('connected apps', () => {
     expect(await count('audit_events', "event = 'grant.revoked'")).toBe(1);
   });
 
+  it('shows an app allowed twice once, and disconnecting it ends both', async () => {
+    // The same app registered twice (a CIMD client keeps a grant per sign-in the same way).
+    const first = await authorizeAndExchange();
+    clientId = (
+      await oauth().createClient({
+        redirectUris: [REDIRECT_URI],
+        clientName: 'Test MCP Client',
+        tokenEndpointAuthMethod: 'none',
+      })
+    ).clientId;
+    const second = await authorizeAndExchange();
+    const userId = (await env.DB.prepare('SELECT id FROM users').first<{ id: string }>())?.id ?? '';
+    expect((await oauth().listUserGrants(userId)).items).toHaveLength(2);
+    const html = await (
+      await call(app, '/account/apps', { cookies: { '__Host-session': session } })
+    ).text();
+    expect(html.match(/<li class="app">/g)).toHaveLength(1);
+    const ids = [...html.matchAll(/name="grant" value="([^"]+)"/g)].map((m) => m[1] ?? '');
+    expect(ids).toHaveLength(2);
+    const body = new URLSearchParams();
+    for (const id of ids) body.append('grant', id);
+    const response = await call(app, '/account/apps/disconnect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...SAME_ORIGIN },
+      body,
+      cookies: { '__Host-session': session },
+    });
+    expect(response.status).toBe(303);
+    expect((await oauth().listUserGrants(userId)).items).toHaveLength(0);
+    for (const { body: tokens } of [first, second]) {
+      expect(
+        await authorizationServer(env).validateToken(RESOURCE, String(tokens.access_token), env),
+      ).toBeNull();
+    }
+  });
+
   it('refuses a disconnect posted from another site', async () => {
     await authorizeAndExchange();
     const response = await call(app, '/account/apps/disconnect', {

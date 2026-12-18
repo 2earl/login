@@ -1,4 +1,5 @@
 import { clientIconPath, serviceIconPath } from './app-icons';
+import type { AppGroup } from './app-groups';
 import type { MailHealth } from './mail-health';
 import type { AuditEvent } from './audit';
 import type { PendingNotices } from './deletion-notices';
@@ -438,8 +439,8 @@ export interface AdminUserDetail {
     createdAt: number;
     method: string | null;
   }[];
-  /** Third-party apps the account allowed to act for it, with what they may do. */
-  apps: { name: string; domain: string | null; scopes: string[]; allowedAt: number }[];
+  /** Apps the account allowed to act for it, one entry per app however often it was allowed. */
+  apps: AppGroup[];
   /** 2earl services the account signed in to or connected an app to (DESIGN §4.58). */
   services: { id: string; name: string; firstAt: number; lastAt: number }[];
   events: AdminLogEvent[];
@@ -451,6 +452,13 @@ const ORG_ROLE_NAME: Record<string, string> = {
   member: 'Member',
   auditor: 'Auditor',
 };
+
+/** When an app was allowed: once, or first and last. */
+function allowedWhen(a: AppGroup): string {
+  return a.grantIds.length > 1 && formatDate(a.firstAllowedAt) !== formatDate(a.lastAllowedAt)
+    ? `First allowed ${formatDate(a.firstAllowedAt)} · Last allowed ${formatDate(a.lastAllowedAt)}`
+    : `Allowed on ${formatDate(a.lastAllowedAt)}`;
+}
 
 export function adminUserPage(params: AdminView & AdminUserDetail): string {
   const { user } = params;
@@ -526,12 +534,19 @@ export function adminUserPage(params: AdminView & AdminUserDetail): string {
       `Last seen ${dateTime(d.lastSeenAt)} UTC · Signed in ${formatDate(d.createdAt)}`,
     ),
   );
-  const apps = params.apps.map((a) =>
-    row(escapeHtml(a.name), [
-      `${a.domain ? `${escapeHtml(a.domain)} · ` : ''}Allowed on ${formatDate(a.allowedAt)}`,
-      a.scopes.map((x) => escapeHtml(x)).join(' · '),
-    ]),
+  const apps = params.apps.map(
+    (a) =>
+      '<li class="admin-row"><div class="app-main">' +
+      `<p class="app-name"><span class="app-title">${appIcon(clientIconPath(a.clientId), 'sm', 'app-icon-xs')}<span>${escapeHtml(a.name)}</span></span>` +
+      (a.grantIds.length > 1 ? chip(`Allowed ${String(a.grantIds.length)} times`) : '') +
+      '</p>' +
+      `<p class="app-sub">${a.domain ? `${escapeHtml(a.domain)} · ` : ''}${allowedWhen(a)}</p>` +
+      (a.scopes.length
+        ? `<ul class="app-scopes">${a.scopes.map((x) => `<li>${escapeHtml(x)}</li>`).join('')}</ul>`
+        : '') +
+      '</div></li>',
   );
+  const grantCount = params.apps.reduce((n, a) => n + a.grantIds.length, 0);
   const seePeople = staffCan.manageStaff(params.role);
   const services = params.services.map((sv) =>
     row(
@@ -592,7 +607,15 @@ export function adminUserPage(params: AdminView & AdminUserDetail): string {
             ? '<p class="hint">Last sign-in is updated at most once a day, when the service gets a new token.</p>'
             : ''),
       ) +
-      section('apps', 'Connected apps', params.apps.length, list(apps, 'No connected apps.')) +
+      section(
+        'apps',
+        'Connected apps',
+        params.apps.length,
+        list(apps, 'No connected apps.') +
+          (grantCount > params.apps.length
+            ? `<p class="hint">Every sign-in to an app records a new approval, so one app can have many: ${String(grantCount)} in all.</p>`
+            : ''),
+      ) +
       section(
         'events',
         'Recent security events',

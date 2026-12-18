@@ -1442,6 +1442,15 @@ code {
   height: 1.25rem;
   border-radius: 0.3125rem;
 }
+.app-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  vertical-align: middle;
+}
+.admin-row .app-scopes {
+  margin-top: 0.375rem;
+}
 .consent-service {
   display: inline-flex;
   align-items: center;
