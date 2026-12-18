@@ -45,7 +45,8 @@ import {
   type AdminRegisteredApp,
   type AdminUser,
 } from './admin-pages';
-import { servicePeople, servicePeopleCounts } from './service-people';
+import { servicePeople, servicePeopleCounts, userServices } from './service-people';
+import { connectedApps } from './connected-apps';
 import type { Deps } from './app';
 import { untrustAllStatement } from './known-devices';
 import { audit, type AuditEvent } from './audit';
@@ -514,59 +515,41 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!user) return c.html(notFoundPage(), 404);
     const db = c.env.DB;
     const now = deps.now();
-    const [orgRows, identities, factors, recovery, devices, grants, events] = await Promise.all([
-      db
-        .prepare(
-          `SELECT o.id AS orgId, o.name, m.role, o.internal_service AS team FROM org_members m
+    const [orgRows, identities, factors, recovery, devices, apps, services, events] =
+      await Promise.all([
+        db
+          .prepare(
+            `SELECT o.id AS orgId, o.name, m.role, o.internal_service AS team FROM org_members m
            JOIN organizations o ON o.id = m.org_id WHERE m.user_id = ? ORDER BY o.name`,
-        )
-        .bind(id)
-        .all<{ orgId: string; name: string; role: string; team: string | null }>(),
-      db
-        .prepare(
-          'SELECT provider, email, last_login_at FROM identities WHERE user_id = ? ORDER BY created_at',
-        )
-        .bind(id)
-        .all<{ provider: string; email: string | null; last_login_at: number }>(),
-      listFactors(db, id),
-      remainingRecoveryCodes(db, id),
-      listSessions(db, c.env.SESSION_PEPPER, now, id, ''),
-      oauth(c)
-        .listUserGrants(id)
-        .then((r) => r.items)
-        .catch(() => []),
-      db
-        .prepare(
-          `SELECT at, event, client_id, ip_prefix, detail FROM audit_events
+          )
+          .bind(id)
+          .all<{ orgId: string; name: string; role: string; team: string | null }>(),
+        db
+          .prepare(
+            'SELECT provider, email, last_login_at FROM identities WHERE user_id = ? ORDER BY created_at',
+          )
+          .bind(id)
+          .all<{ provider: string; email: string | null; last_login_at: number }>(),
+        listFactors(db, id),
+        remainingRecoveryCodes(db, id),
+        listSessions(db, c.env.SESSION_PEPPER, now, id, ''),
+        connectedApps(oauth(c), id, c.env).catch(() => []),
+        userServices(db, id),
+        db
+          .prepare(
+            `SELECT at, event, client_id, ip_prefix, detail FROM audit_events
            WHERE actor_user_id = ?1 OR json_extract(detail, '$.target') = ?1
            ORDER BY at DESC LIMIT 25`,
-        )
-        .bind(id)
-        .all<{
-          at: number;
-          event: string;
-          client_id: string | null;
-          ip_prefix: string | null;
-          detail: string | null;
-        }>(),
-    ]);
-    const apps = await Promise.all(
-      grants.map(async (g) => {
-        let name = 'Unknown app';
-        try {
-          name = (await oauth(c).lookupClient(g.clientId))?.clientName ?? name;
-        } catch {
-          // A client document that can't be fetched now: still listed.
-        }
-        let domain: string | null;
-        try {
-          domain = g.clientId.startsWith('https://') ? new URL(g.clientId).host : null;
-        } catch {
-          domain = null;
-        }
-        return { name, domain, allowedAt: g.createdAt };
-      }),
-    );
+          )
+          .bind(id)
+          .all<{
+            at: number;
+            event: string;
+            client_id: string | null;
+            ip_prefix: string | null;
+            detail: string | null;
+          }>(),
+      ]);
     await record(c, who.session, 'admin.user_viewed', { target: id });
     return c.html(
       adminUserPage({
@@ -592,7 +575,13 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
           createdAt: d.createdAt,
           method: d.method,
         })),
-        apps,
+        apps: apps.map((a) => ({
+          name: a.name,
+          domain: a.domain,
+          scopes: a.scopes,
+          allowedAt: a.allowedAt,
+        })),
+        services,
         events: events.results.map((e) => ({
           at: e.at,
           event: e.event,

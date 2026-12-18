@@ -124,14 +124,22 @@ describe('one account in /admin', () => {
       (await env.DB.prepare('SELECT id FROM users LIMIT 1').first<{ id: string }>())?.id ?? '';
     const list = await (await call(app, '/admin/users', { cookies: as(owner) })).text();
     expect(list).toContain(`href="/admin/users/${id}"`);
+    await env.DB.prepare(
+      "INSERT INTO service_people (service_id, user_id, first_at, last_at) VALUES ('meyl', ?, 1000, 90000)",
+    )
+      .bind(id)
+      .run();
     const page = await call(app, `/admin/users/${id}`, { cookies: as(owner) });
     expect(page.status).toBe(200);
     const html = await page.text();
+    expect(html).toContain('href="/admin/services/meyl/people">Meyl</a>');
+    expect(html).toContain('Last signed in');
     for (const heading of [
       'Organizations',
       'Ways to sign in',
       'Second factor',
       'Signed-in devices',
+      '2earl services',
       'Connected apps',
       'Recent security events',
     ]) {
