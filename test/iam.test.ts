@@ -2,7 +2,7 @@ import { RES } from './resources';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app';
-import { check, explainCheck } from '../src/authz/engine';
+import { check, effective, explainCheck } from '../src/authz/engine';
 import { attachIamPolicy, createIamPolicy, evaluateIamDecision } from '../src/authz/iam';
 import { setOAuthClock } from '../src/oauth';
 import { createServiceAccount } from '../src/service-accounts';
@@ -262,5 +262,71 @@ describe('Full IAM Policy Engine', () => {
 
     expect(await count('iam_policies')).toBe(1);
     expect(await count('iam_policy_attachments')).toBe(1);
+  });
+
+  it('prevents org IAM allow policies from escalating to platform-only permissions', async () => {
+    await env.DB.prepare("UPDATE sessions SET aal = 'aal2', aal2_at = ?").bind(now).run();
+
+    // Even a wildcard allow policy in a customer org cannot grant platform/Merkez permissions.
+    const wildAllow = await createIamPolicy(env.DB, now, {
+      orgId,
+      name: 'Wildcard Allow',
+      effect: 'allow',
+      actions: ['*'],
+      resources: ['*'],
+      createdBy: userId,
+    });
+    expect(wildAllow.ok).toBe(true);
+    if (!wildAllow.ok) return;
+    await attachIamPolicy(env.DB, now, {
+      orgId,
+      policyId: wildAllow.policy.id,
+      principalType: 'user',
+      principalId: userId,
+    });
+
+    // Platform-only Emanet Merkez permission must NOT be granted in customer org scope.
+    expect(
+      await check(env, {
+        subject: { type: 'user', id: userId },
+        action: 'emanet:control.money',
+        orgId,
+        context: { now },
+      }),
+    ).toBe(false);
+    const eff = await effective(env, {
+      subject: { type: 'user', id: userId },
+      service: 'emanet',
+      orgId,
+      context: { now },
+    });
+    expect(eff.permissions.has('emanet:control.money')).toBe(false);
+    expect(eff.permissions.has('emanet:control.review')).toBe(false);
+
+    // /orgs/:org/iam does not expose platform-only actions and rejects explicit allow policies for them.
+    const iamHtml = await (
+      await call(app, `/orgs/${orgId}/iam`, {
+        cookies: { '__Host-session': session },
+        ip: freshIp(),
+      })
+    ).text();
+    expect(iamHtml).not.toContain('emanet:control.money');
+    expect(iamHtml).not.toContain('login:staff.');
+
+    const forgedAllow = await call(app, `/orgs/${orgId}/iam`, {
+      method: 'POST',
+      headers: FORM,
+      cookies: { '__Host-session': session },
+      body: new URLSearchParams({
+        action: 'create_policy',
+        name: 'Escalate Merkez',
+        effect: 'allow',
+        actions: 'emanet:control.money',
+        resources: '*',
+      }),
+      ip: freshIp(),
+    });
+    expect(forgedAllow.status).toBe(400);
+    expect(await forgedAllow.text()).toContain('aren’t available in this organization');
   });
 });

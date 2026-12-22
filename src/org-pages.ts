@@ -674,6 +674,8 @@ export interface AccessService {
   id: string;
   name: string;
   permissions: { id: string; label: string }[];
+  /** Org-scoped permissions the viewer holds and may include in a new custom role. */
+  creatablePermissions?: { id: string; label: string }[];
   systemRoles: { id: string; name: string; permissions: string[]; privileged: boolean }[];
   customRoles: CustomRole[];
   /** The role each base role gives here (DESIGN §4.32), shown so nobody is surprised. */
@@ -750,9 +752,10 @@ export function orgAccessPage(params: {
             '</div>' +
             (active && params.canManageRoles
               ? '<div class="row-actions">' +
+                '<details class="confirm-delete inline-confirm"><summary>Delete…</summary>' +
                 `<form method="post" action="${base}/access/roles">` +
                 hidden({ action: 'delete', id: r.id }) +
-                '<button class="button secondary small" type="submit">Delete</button></form></div>'
+                '<button class="button danger small" type="submit">Delete role</button></form></details></div>'
               : '') +
             '</li>',
         ),
@@ -825,21 +828,23 @@ export function orgAccessPage(params: {
             '</fieldset></details>' +
             '<div class="action-row"><button class="button primary" type="submit">Give role</button></div></form>'
           : '';
+      const creatable = service.creatablePermissions ?? service.permissions;
       const defineForm =
-        active && params.canManageRoles
+        active && params.canManageRoles && creatable.length > 0
           ? `<details class="disclosure"><summary>Create a role for ${escapeHtml(service.name)}</summary>` +
             `<form method="post" action="${base}/access/roles" class="stack-form">` +
             hidden({ action: 'create', service: service.id }) +
             '<label class="field"><span>Name</span><input name="name" type="text" required maxlength="60" autocomplete="off"></label>' +
             '<label class="field"><span>Description (optional)</span><input name="description" type="text" maxlength="300" autocomplete="off"></label>' +
             '<fieldset class="field"><legend>Permissions</legend>' +
-            service.permissions
+            '<div class="perm-grid">' +
+            creatable
               .map(
                 (p) =>
-                  `<label class="confirm"><input type="checkbox" name="permission" value="${escapeHtml(p.id)}"><span>${escapeHtml(p.label)}</span></label>`,
+                  `<label class="confirm perm-option"><input type="checkbox" name="permission" value="${escapeHtml(p.id)}"><span class="perm-copy"><span>${escapeHtml(p.label)}</span><code class="perm-id" translate="no">${escapeHtml(p.id)}</code></span></label>`,
               )
               .join('') +
-            '</fieldset><button class="button secondary" type="submit">Create role</button></form></details>'
+            '</div></fieldset><button class="button primary" type="submit">Create role</button></form></details>'
           : '';
       return (
         `<section class="app-section" aria-labelledby="svc-${escapeHtml(service.id)}">` +

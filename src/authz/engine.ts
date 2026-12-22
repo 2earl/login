@@ -2,7 +2,14 @@ import { staffRoleOf } from '../staff';
 import { resolveAuthzOf, resolveService, resolveSystemRole } from '../service-registry';
 import { conditionHolds, parseCondition } from './conditions';
 import { evaluateIamDecision, type IamEffect } from './iam';
-import { CUSTOM_ROLE_PATTERN, serviceOf, type BaseOrgRole, type BaseStaffRole } from './types';
+import { NEVER_ASSIGNABLE } from './login-manifest';
+import {
+  CUSTOM_ROLE_PATTERN,
+  scopedPermissions,
+  serviceOf,
+  type BaseOrgRole,
+  type BaseStaffRole,
+} from './types';
 
 /**
  * How a decision is made (DESIGN §4.32). Read live from D1 on every call; nothing is cached, and
@@ -295,10 +302,12 @@ async function effectiveRbac(
     }
   }
 
+  const orgAllowed = orgId !== null ? scopedPermissions(manifest, 'org') : null;
   const roles = new Set<string>();
   for (const { role, resource } of roleIds) {
     let permissions: readonly string[] | undefined;
-    if (CUSTOM_ROLE_PATTERN.test(role)) {
+    const isCustom = CUSTOM_ROLE_PATTERN.test(role);
+    if (isCustom) {
       permissions = custom.get(role);
     } else if (serviceOf(role) === query.service) {
       const system = await resolveSystemRole(env, role);
@@ -310,8 +319,10 @@ async function effectiveRbac(
     if (!permissions) continue;
     roles.add(role);
     for (const permission of permissions) {
-      // A permission the code no longer declares gives nothing.
+      // A permission the code no longer declares gives nothing; custom roles never grant
+      // platform-only or never-assignable permissions.
       if (!Object.hasOwn(manifest.permissions, permission)) continue;
+      if (isCustom && (NEVER_ASSIGNABLE.has(permission) || !orgAllowed?.has(permission))) continue;
       if (resource === '') {
         result.permissions.add(permission);
       } else {
@@ -357,6 +368,7 @@ export async function effective(
     ip: query.context?.ip ?? null,
     managed,
   };
+  const orgAllowed = scopedPermissions(manifest, 'org');
   for (const permission of Object.keys(manifest.permissions)) {
     const iam = await evaluateIamDecision(env.DB, {
       subject: query.subject,
@@ -368,7 +380,11 @@ export async function effective(
     if (iam.decision === 'deny' || iam.boundaryBlocked) {
       rbac.permissions.delete(permission);
       rbac.scoped.delete(permission);
-    } else if (iam.decision === 'allow') {
+    } else if (
+      iam.decision === 'allow' &&
+      orgAllowed.has(permission) &&
+      !NEVER_ASSIGNABLE.has(permission)
+    ) {
       rbac.permissions.add(permission);
       rbac.scoped.delete(permission);
     }
@@ -525,7 +541,13 @@ export async function explainCheck(
       roles: found.roles,
     };
   }
-  if (iam.decision === 'allow') {
+  if (
+    iam.decision === 'allow' &&
+    (orgId === null ||
+      (manifest !== undefined &&
+        scopedPermissions(manifest, 'org').has(query.action) &&
+        !NEVER_ASSIGNABLE.has(query.action)))
+  ) {
     return {
       allowed: true,
       reason: 'iam_allow',
