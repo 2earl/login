@@ -5635,3 +5635,281 @@ pre {
     grid-column: 1 / -1;
   }
 }
+
+/* ---- Organization overview (/orgs/:org) ------------------------------------------------------ */
+
+.org-title-body {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.org-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.7rem;
+}
+
+.org-id-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.55rem;
+  font-size: 0.8125rem;
+}
+
+.org-id-label {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.org-id-bar code {
+  padding: 0.1rem 0.45rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 0.78rem;
+}
+
+.org-id-copy {
+  min-height: 1.65rem;
+  padding: 0 0.5rem;
+  font-size: 0.75rem;
+}
+
+.org-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
+}
+
+.org-stat {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--fg);
+  text-decoration: none;
+  transition:
+    border-color 120ms ease,
+    transform 120ms ease;
+}
+
+a.org-stat:hover {
+  border-color: color-mix(in srgb, var(--link) 45%, var(--rule));
+  transform: translateY(-1px);
+  text-decoration: none;
+}
+
+.org-stat.is-accent {
+  border-color: color-mix(in srgb, var(--link) 35%, var(--rule));
+  background: color-mix(in srgb, var(--brand-tint) 60%, var(--surface));
+}
+
+.org-stat-label {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.org-stat-value {
+  font-size: 1.35rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.org-stat-role {
+  font-size: 1.1rem;
+}
+
+.setup-callout {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.setup-callout-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+}
+
+.setup-callout-top > div {
+  flex: 1 1 20rem;
+}
+
+.setup-callout-top p {
+  margin: 0;
+}
+
+.setup-progress {
+  height: 0.4rem;
+  border-radius: 999px;
+  background: var(--surface-2, var(--bg));
+  overflow: hidden;
+}
+
+.setup-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--vermilion, var(--link));
+  transition: width 220ms ease;
+}
+
+.setup-steps-mini {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-steps-mini a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.65rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition: border-color 120ms ease;
+}
+
+.setup-steps-mini a:hover {
+  border-color: var(--link);
+  color: var(--link);
+  text-decoration: none;
+}
+
+.setup-steps-mini li.is-done a {
+  border-color: color-mix(in srgb, var(--good, #15803d) 30%, var(--rule));
+  color: var(--muted);
+}
+
+.setup-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.setup-steps-mini li.is-done .setup-dot {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--good, #15803d) 16%, transparent);
+  color: var(--good, #15803d);
+}
+
+.invite-form {
+  grid-template-columns: minmax(0, 1fr) minmax(11.5rem, 13.5rem) auto;
+}
+
+details.bulk-invite {
+  margin: 0.85rem 0 0.5rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--rule);
+}
+
+details.bulk-invite[open] {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.role-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0 0 1rem;
+}
+
+.role-filters a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-decoration: none;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+.role-filters a:hover {
+  border-color: var(--link);
+  color: var(--link);
+  text-decoration: none;
+}
+
+.role-filters a[aria-current='true'] {
+  border-color: color-mix(in srgb, var(--link) 45%, var(--rule));
+  background: var(--brand-tint);
+  color: var(--link);
+  font-weight: 600;
+}
+
+.role-filters .count {
+  font-size: 0.75rem;
+  opacity: 0.8;
+}
+
+.avatar-role-owner {
+  background: color-mix(in srgb, var(--vermilion, #f15a24) 16%, var(--surface-2));
+  color: var(--link);
+}
+
+.avatar-role-admin {
+  background: color-mix(in srgb, var(--amber, #fbb03b) 22%, var(--surface-2));
+  color: var(--fg);
+}
+
+.avatar-role-auditor {
+  background: color-mix(in srgb, var(--info, #3b82f6) 14%, var(--surface-2));
+  color: var(--fg);
+}
+
+.inv-email-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.inv-email-row .person-name {
+  margin: 0;
+}
+
+@media (max-width: 48rem) {
+  .org-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .invite-form {
+    grid-template-columns: 1fr;
+  }
+}

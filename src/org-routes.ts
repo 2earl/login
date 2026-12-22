@@ -246,6 +246,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
       error?: string;
       email?: string;
       query?: string;
+      roleFilter?: OrgRole;
       /** Lines of a bulk invitation that weren't sent, and why (DESIGN §4.53). */
       bulkSkipped?: { email: string; reason: string }[];
     } = {},
@@ -459,9 +460,16 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!session) return signIn(c);
     const done = DONE[c.req.query('done') ?? ''];
     const query = (c.req.query('q') ?? '').trim().slice(0, 254);
+    const rawRole = c.req.query('role') ?? '';
+    const roleFilter = (['owner', 'admin', 'auditor', 'member'] as const).includes(
+      rawRole as OrgRole,
+    )
+      ? (rawRole as OrgRole)
+      : undefined;
     return showOrg(c, session, c.req.param('org'), {
       ...(done ? { notice: done } : {}),
       ...(query ? { query } : {}),
+      ...(roleFilter ? { roleFilter } : {}),
     });
   });
 

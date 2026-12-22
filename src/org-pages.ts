@@ -87,11 +87,11 @@ export function orgHeader(org: Organization, role: OrgRole, tab: OrgTab): string
   return (
     '<header class="org-head">' +
     '<p class="crumb"><a href="/account/orgs">Organizations</a></p>' +
-    `<div class="org-title"><span class="avatar avatar-square org-avatar" aria-hidden="true">${escapeHtml(firstLetter(org.name))}</span><h1>${escapeHtml(org.name)}</h1><span class="role-badge role-${role}">${escapeHtml(ROLE_LABEL[role])}</span>` +
+    `<div class="org-title"><span class="avatar avatar-square org-avatar" aria-hidden="true">${escapeHtml(firstLetter(org.name))}</span><div class="org-title-body"><div class="org-title-line"><h1>${escapeHtml(org.name)}</h1><span class="role-badge role-${role}">${escapeHtml(ROLE_LABEL[role])}</span>` +
     (org.team
       ? `<span class="tag tag-muted">${escapeHtml(serviceName(org.team))} app team</span>`
       : '') +
-    '</div>' +
+    `</div><div class="org-id-bar"><span class="org-id-label">Organization ID</span><code id="org-id-code" translate="no">${escapeHtml(org.id)}</code><button class="button secondary small org-id-copy" type="button" data-copy="org-id-code" hidden>Copy</button></div></div></div>` +
     (org.status === 'active'
       ? ''
       : '<p class="warning" role="alert">This organization is suspended by 2earl. Nothing in it can be changed, and 2earl services don’t see it. Write to us through the contact form on 2earl.com if you think that’s a mistake.</p>') +
@@ -338,20 +338,26 @@ function memberRow(
                 : `<form method="post" action="${base}/members/sign-out">` +
                   hidden({ user: member.userId }) +
                   `<button class="button secondary small" type="submit" aria-label="Sign ${who} out everywhere">Sign out everywhere</button></form>`) +
-              `<form method="post" action="${base}/members/${member.deactivated ? 'reactivate' : 'deactivate'}">` +
-              hidden({ user: member.userId }) +
-              `<button class="button secondary small" type="submit">${member.deactivated ? 'Reactivate' : 'Deactivate'}</button></form>` +
+              (member.deactivated
+                ? `<form method="post" action="${base}/members/reactivate">` +
+                  hidden({ user: member.userId }) +
+                  '<button class="button secondary small" type="submit">Reactivate</button></form>'
+                : '<details class="confirm-delete inline-confirm"><summary>Deactivate…</summary>' +
+                  `<form method="post" action="${base}/members/deactivate">` +
+                  hidden({ user: member.userId }) +
+                  '<button class="button danger small" type="submit">Deactivate account</button></form></details>') +
               (actor.role === 'owner'
                 ? `<a class="button danger-outline small" href="${base}/accounts/delete?user=${encodeURIComponent(member.userId)}">Delete account…</a>`
                 : '')
-            : `<form method="post" action="${base}/members/remove">` +
+            : '<details class="confirm-delete inline-confirm"><summary>Remove…</summary>' +
+              `<form method="post" action="${base}/members/remove">` +
               hidden({ user: member.userId }) +
-              '<button class="button secondary small" type="submit">Remove</button></form>'
+              '<button class="button danger small" type="submit">Remove from organization</button></form></details>'
           : '') +
         '</div>';
   return (
     '<li class="person">' +
-    `<span class="avatar avatar-sm" aria-hidden="true">${escapeHtml(firstLetter(member.name ?? member.email))}</span>` +
+    `<span class="avatar avatar-sm avatar-role-${member.role}" aria-hidden="true">${escapeHtml(firstLetter(member.name ?? member.email))}</span>` +
     `<div class="person-main"><p class="person-name">${who}${me ? ' <span class="tag">You</span>' : ''} <span class="role-badge role-${member.role}">${escapeHtml(ROLE_LABEL[member.role])}</span>` +
     (member.managed ? ' <span class="tag tag-muted">Managed</span>' : '') +
     (member.roleFromDirectory ? ' <span class="tag tag-muted">Role from directory</span>' : '') +
@@ -363,11 +369,17 @@ function memberRow(
   );
 }
 
-function invitationRow(base: string, invitation: OpenInvitation, editable: boolean): string {
+function invitationRow(
+  base: string,
+  invitation: OpenInvitation,
+  editable: boolean,
+  index: number,
+): string {
+  const emailId = `inv-email-${String(index)}`;
   return (
     '<li class="person person-pending">' +
     '<span class="avatar avatar-sm avatar-pending" aria-hidden="true">@</span>' +
-    `<div class="person-main"><p class="person-name">${escapeHtml(invitation.email)} <span class="tag tag-muted">Invited</span></p>` +
+    `<div class="person-main"><div class="inv-email-row"><p class="person-name"><span id="${emailId}" translate="no">${escapeHtml(invitation.email)}</span> <span class="tag tag-muted">Invited</span></p><button class="button secondary small temp-copy" type="button" data-copy="${emailId}" hidden>Copy</button></div>` +
     `<p class="person-meta">${escapeHtml(ROLE_LABEL[invitation.role])}` +
     (invitation.invitedBy ? ` · by ${escapeHtml(invitation.invitedBy)}` : '') +
     ` · until ${formatDate(invitation.expiresAt)}</p></div>` +
@@ -409,6 +421,7 @@ export function orgPage(params: {
   error?: string | undefined;
   email?: string;
   query?: string;
+  roleFilter?: OrgRole;
   /** For owners: how far the company setup is (steps done of 5), to point them to it. */
   setup?: SetupState;
   /** Lines of a bulk invitation that weren't sent, and why (DESIGN §4.53). */
@@ -418,37 +431,90 @@ export function orgPage(params: {
   const base = `/orgs/${escapeHtml(org.id)}`;
   const active = org.status === 'active';
   const inviting = active && canInvite(role);
-  const setupDone = params.setup ? setupSteps(params.setup).filter((s) => s.done).length : 5;
+  const stepsList = params.setup ? setupSteps(params.setup) : [];
+  const setupDone = params.setup ? stepsList.filter((s) => s.done).length : 5;
   const query = (params.query ?? '').trim();
+  const roleFilter = params.roleFilter;
   const needle = query.toLocaleLowerCase('tr-TR');
-  const shown = needle
-    ? params.members.filter(
-        (m) =>
-          (m.name ?? '').toLocaleLowerCase('tr-TR').includes(needle) ||
-          (m.email ?? '').toLocaleLowerCase('tr-TR').includes(needle) ||
-          ROLE_LABEL[m.role].toLocaleLowerCase('tr-TR').includes(needle),
-      )
-    : params.members;
-  const showSearch = params.members.length > 5 || query !== '';
+  const shown = params.members.filter((m) => {
+    if (roleFilter && m.role !== roleFilter) return false;
+    if (!needle) return true;
+    return (
+      (m.name ?? '').toLocaleLowerCase('tr-TR').includes(needle) ||
+      (m.email ?? '').toLocaleLowerCase('tr-TR').includes(needle) ||
+      ROLE_LABEL[m.role].toLocaleLowerCase('tr-TR').includes(needle)
+    );
+  });
+  const roleCounts: Record<OrgRole, number> = { owner: 0, admin: 0, auditor: 0, member: 0 };
+  for (const m of params.members) roleCounts[m.role]++;
+  const privilegedCount = roleCounts.owner + roleCounts.admin;
+  const distinctRoles = (['owner', 'admin', 'auditor', 'member'] as const).filter(
+    (r) => roleCounts[r] > 0,
+  );
+  const orgStats =
+    '<div class="org-stats">' +
+    `<a class="org-stat" href="#members-heading"><span class="org-stat-label">Members</span><strong class="org-stat-value" translate="no">${String(params.members.length)}</strong></a>` +
+    `<div class="org-stat"><span class="org-stat-label">Owners and admins</span><strong class="org-stat-value" translate="no">${String(privilegedCount)}</strong></div>` +
+    (params.invitations.length > 0
+      ? `<a class="org-stat is-accent" href="#pending-heading"><span class="org-stat-label">Waiting to join</span><strong class="org-stat-value" translate="no">${String(params.invitations.length)}</strong></a>`
+      : `<div class="org-stat"><span class="org-stat-label">Waiting to join</span><strong class="org-stat-value" translate="no">0</strong></div>`) +
+    (active && role === 'owner' && params.setup
+      ? `<a class="org-stat" href="${base}/directory"><span class="org-stat-label">Company setup</span><strong class="org-stat-value" translate="no">${String(setupDone)}/5</strong></a>`
+      : `<div class="org-stat"><span class="org-stat-label">Your role</span><strong class="org-stat-value org-stat-role">${escapeHtml(ROLE_LABEL[role])}</strong></div>`) +
+    '</div>';
+  const filterUrl = (nextRole?: OrgRole) => {
+    const qs = new URLSearchParams();
+    if (query) qs.set('q', query);
+    if (nextRole) qs.set('role', nextRole);
+    const s = qs.toString();
+    return s ? `${base}?${s}#members-heading` : `${base}#members-heading`;
+  };
+  const roleFilters =
+    distinctRoles.length > 1 || roleFilter
+      ? '<nav class="role-filters" aria-label="Filter by role">' +
+        `<a href="${filterUrl()}"${!roleFilter ? ' aria-current="true"' : ''}>All <span class="count" translate="no">${String(params.members.length)}</span></a>` +
+        distinctRoles
+          .map(
+            (r) =>
+              `<a href="${filterUrl(r)}"${roleFilter === r ? ' aria-current="true"' : ''}>${escapeHtml(ROLE_LABEL[r])} <span class="count" translate="no">${String(roleCounts[r])}</span></a>`,
+          )
+          .join('') +
+        '</nav>'
+      : '';
+  const showSearch = params.members.length > 3 || query !== '' || Boolean(roleFilter);
   const searchForm = showSearch
     ? `<form method="get" action="${base}" class="search-bar" role="search">` +
+      (roleFilter ? `<input type="hidden" name="role" value="${roleFilter}">` : '') +
       '<label class="field"><span class="visually-hidden">Find a member by name, email or role</span>' +
       `<input name="q" type="search" maxlength="254" autocomplete="off" spellcheck="false" placeholder="Find by name, email or role" value="${escapeHtml(query)}"></label>` +
       '<button class="button secondary" type="submit">Find</button>' +
-      (query ? `<a class="button secondary" href="${base}">Show all</a>` : '') +
+      (query || roleFilter ? `<a class="button secondary" href="${base}">Show all</a>` : '') +
       '</form>'
     : '';
+  const setupCallout =
+    active && role === 'owner' && params.setup && setupDone < 5
+      ? '<aside class="setup-callout" aria-labelledby="setup-callout-heading">' +
+        '<div class="setup-callout-top">' +
+        `<div><h2 id="setup-callout-heading">Set up ${escapeHtml(org.name)} for your company</h2>` +
+        `<p>Verify your domain, manage your people’s accounts, connect your single sign-on and directory, and set security rules. ${String(setupDone)} of 5 done.</p></div>` +
+        `<a class="button primary" href="${base}/directory">${setupDone === 0 ? 'Start' : 'Continue'}</a>` +
+        '</div>' +
+        `<div class="setup-progress" aria-hidden="true"><span style="width:${String(Math.round((setupDone / 5) * 100))}%"></span></div>` +
+        '<ul class="setup-steps-mini">' +
+        stepsList
+          .map(
+            (st) =>
+              `<li class="${st.done ? 'is-done' : ''}"><a href="${base}/directory#${st.anchor}"><span class="setup-dot" aria-hidden="true">${st.done ? '✓' : ''}</span><span>${escapeHtml(st.title)}</span></a></li>`,
+          )
+          .join('') +
+        '</ul></aside>'
+      : '';
   return page(
     org.name,
     orgHeader(org, role, 'members') +
       flash(params) +
-      (active && role === 'owner' && params.setup && setupDone < 5
-        ? '<aside class="setup-callout" aria-labelledby="setup-callout-heading">' +
-          `<h2 id="setup-callout-heading">Set up ${escapeHtml(org.name)} for your company</h2>` +
-          `<p>Verify your domain, manage your people’s accounts, connect your single sign-on and directory, and set security rules. ${String(setupDone)} of 5 done.</p>` +
-          `<a class="button primary" href="${base}/directory">${setupDone === 0 ? 'Start' : 'Continue'}</a>` +
-          '</aside>'
-        : '') +
+      orgStats +
+      setupCallout +
       (inviting
         ? '<section class="section section-first invite-panel" aria-labelledby="invite-heading">' +
           '<h2 id="invite-heading">Invite people</h2>' +
@@ -477,8 +543,9 @@ export function orgPage(params: {
       '<section class="section' +
       (inviting ? '' : ' section-first') +
       '" aria-labelledby="members-heading">' +
-      `<h2 id="members-heading">Members <span class="count">${query ? `${String(shown.length)} of ${String(params.members.length)}` : String(params.members.length)}</span></h2>` +
+      `<h2 id="members-heading">Members <span class="count">${query || roleFilter ? `${String(shown.length)} of ${String(params.members.length)}` : String(params.members.length)}</span></h2>` +
       `<p class="section-text">${escapeHtml(ROLE_HELP[role])} Everyone here sees each member’s name and email address.</p>` +
+      roleFilters +
       searchForm +
       (shown.length > 0
         ? `<ul class="people">${shown.map((m) => memberRow(base, m, { userId: params.userId, role }, active)).join('')}</ul>`
@@ -487,7 +554,7 @@ export function orgPage(params: {
       (params.invitations.length > 0
         ? '<section class="section" aria-labelledby="pending-heading">' +
           `<h2 id="pending-heading">Waiting to join <span class="count">${String(params.invitations.length)}</span></h2>` +
-          `<ul class="people">${params.invitations.map((i) => invitationRow(base, i, inviting)).join('')}</ul>` +
+          `<ul class="people">${params.invitations.map((i, idx) => invitationRow(base, i, inviting, idx)).join('')}</ul>` +
           '</section>'
         : ''),
     { section: 'Organization' },
