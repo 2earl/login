@@ -111,15 +111,17 @@ const ACCOUNT: Guide = {
       intro:
         'The companies and teams you belong to. An organization uses 2earl’s apps together, and its people have roles in it.',
       can: [
-        'Members: invite people, change their role, remove them.',
-        'Activity: see what changed in the organization, and stream it to your own systems.',
-        'Roles in apps: give people more than their role gives in an app, for good or for some days.',
-        'Domains & SSO: verify your domain, manage your people’s accounts, connect your own sign-in and directory.',
-        'Settings: rename the organization, create API keys and service accounts, leave or delete it.',
+        'Members: invite people one by one or in bulk (paste a list or upload a CSV using the template), create managed @2earl.com login accounts with auto-generated passwords (emailed to a real address or copied once), change roles, or remove members.',
+        'Activity: see what changed in the organization, download CSV/JSON exports, or stream signed events to your SIEM with optional custom authentication headers and event category filters.',
+        'Roles in apps: give people, groups, or service accounts roles in enrolled apps, open time-limited read-only support tickets for 2earl staff, and run access reviews.',
+        'IAM policies: define org-scoped explicit Allow/Deny statements, permission boundaries, and simulate effective access for your organization’s users and service accounts.',
+        'Domains & SSO: verify your domain, connect SAML/OIDC single sign-on and SCIM directory sync, and configure Security rules (MFA, passkeys, allowed sign-in methods, session length, and IP ranges) — Security rules work right away even without a custom domain or SSO.',
+        'Settings: rename the organization, create API keys and service accounts (public key, JWKS URL, federated OIDC, or secret), leave or delete it.',
       ],
       know: [
         'Owners can do everything. Admins manage members. Members use the apps. Auditors can look at everything and change nothing.',
-        'What you can do in an app (Emanet, KYC) comes from your role here; the Roles in apps page shows exactly what.',
+        'Org-created @2earl.com login accounts are login-only (no mailbox) and managed by your organization from day one, so your Security rules apply to them automatically.',
+        '2earl support staff cannot view your organization’s app data unless an owner opens a time-limited, read-only support ticket under Roles in apps.',
       ],
     },
     {
@@ -155,7 +157,7 @@ const ACCOUNT: Guide = {
     ],
     [
       'Managed account',
-      'An account at your company’s domain that your company can require its single sign-on for, deactivate or delete.',
+      'An account managed by your organization — either a login-only @2earl.com account created by an owner, or an account at your company’s verified managed domain. Your organization’s Security rules and lifecycle controls apply to it.',
     ],
   ],
   questions: [
@@ -236,6 +238,7 @@ const ADMIN: Guide = {
       can: [
         'Invite an organization: its future owner gets an email, signs in, names it and becomes its owner.',
         'Turn an app on for an organization once its agreement is in place; suspend or turn it off later.',
+        'View open support access tickets from organization owners and create a temporary support user in one click from Temporary users.',
         'Suspend an organization (it freezes) or delete it.',
         'Make an app’s team: an organization whose members are that app’s staff.',
       ],

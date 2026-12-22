@@ -266,13 +266,17 @@ export async function requirePasswordChange(db: D1Database, userId: string): Pro
 
 /**
  * The account that signs in with this address and password, if any: an account with a verified
- * address at it (any sign-in method), or a temporary account with it (DESIGN §4.47).
+ * address at it (any sign-in method), a temporary account (DESIGN §4.47), or an organization-
+ * created managed login account (`{username}@2earl.com`).
  */
 export async function accountForPassword(db: D1Database, email: string): Promise<string | null> {
   const row = await db
     .prepare(
       `SELECT user_id FROM identities WHERE email = ?1 COLLATE NOCASE AND email_verified = 1
        UNION ALL SELECT user_id FROM temporary_users WHERE email = lower(?1)
+       UNION ALL SELECT u.id AS user_id FROM users u
+         JOIN password_credentials p ON p.user_id = u.id
+         WHERE u.primary_email = lower(?1) AND u.managed_by IS NOT NULL
        LIMIT 1`,
     )
     .bind(email)

@@ -77,7 +77,9 @@ import {
   type AppContext,
   type AppEnv,
 } from './http';
-import { invitationMail, notify, sendMail } from './mail';
+import { invitationMail, notify, orgAccountCredentialsMail, sendMail } from './mail';
+import { createOrgLoginAccount } from './org-accounts';
+import { temporaryDomain } from './temporary-users';
 import {
   deactivate,
   isManagedBy,
@@ -97,12 +99,14 @@ import {
   MAX_EXPORT,
   deleteStream,
   orgAuditEvents,
+  parseEventFilter,
   publicRecord,
   readStream,
   saveStream,
   sendTest,
   streamUrl,
   toCsv,
+  validAuthHeaderName,
 } from './org-audit';
 
 /** How far back the log goes (the security log's retention, DESIGN §4.6). */
@@ -253,6 +257,12 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
       roleFilter?: OrgRole;
       /** Lines of a bulk invitation that weren't sent, and why (DESIGN §4.53). */
       bulkSkipped?: { email: string; reason: string }[];
+      /** A just-created @2earl.com login account (shown once when not emailed). */
+      createdAccount?: {
+        email: string;
+        password: string;
+        mustChange: boolean;
+      };
     } = {},
     status: 200 | 400 | 403 | 409 | 429 = 200,
   ) {
@@ -270,6 +280,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         userId: session.user.id,
         members,
         invitations,
+        loginDomain: temporaryDomain(c.env),
         ...(setup ? { setup } : {}),
         ...flash,
       }),
@@ -849,6 +860,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
             name: sv.name,
           })),
         canGrantSupport: orgRoleCan(found.role, 'login:support.grant'),
+        isStaff: (await staffRoleOf(c.env, session.user.id)) !== null,
         ...flash,
       }),
       status,
@@ -2017,19 +2029,54 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         ctx.session,
         ctx.orgId,
         undefined,
-        { error: 'Enter an https URL.' },
+        { error: 'Enter a public https URL (private or local addresses aren’t allowed).' },
         400,
       );
     }
+    const rawHeaderName = text(ctx.form, 'auth_header_name').trim();
+    const rawHeaderValue = text(ctx.form, 'auth_header_value').trim();
+    const clearAuthHeader = ctx.form.get('clear_auth_header') === '1';
+    let authHeaderName: string | null = null;
+    if (!clearAuthHeader && (rawHeaderName || rawHeaderValue)) {
+      authHeaderName = validAuthHeaderName(rawHeaderName);
+      if (!authHeaderName) {
+        return showActivity(
+          c,
+          ctx.session,
+          ctx.orgId,
+          undefined,
+          { error: 'Enter a valid HTTP header name (for example Authorization or X-API-Key).' },
+          400,
+        );
+      }
+      if (!rawHeaderValue) {
+        return showActivity(
+          c,
+          ctx.session,
+          ctx.orgId,
+          undefined,
+          { error: 'Enter the header value (token or API key).' },
+          400,
+        );
+      }
+    }
+    const eventFilter = parseEventFilter(
+      ctx.form.getAll('categories').map((v) => (typeof v === 'string' ? v : '')),
+    );
     const secret = await saveStream(c.env, now, ctx.orgId, {
       url,
       enabled: ctx.form.get('enabled') === 'on',
       rotate: action === 'rotate',
+      authHeaderName,
+      authHeaderValue: rawHeaderValue || null,
+      clearAuthHeader,
+      eventFilter,
     });
     await record(c, ctx.session, 'org.audit_stream_changed', {
       org: ctx.orgId,
       enabled: ctx.form.get('enabled') === 'on',
       rotated: secret !== null,
+      filtered: eventFilter.length > 0,
     });
     return showActivity(
       c,
@@ -2038,6 +2085,115 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
       'Stream saved. New events go out within a minute.',
       secret ? { secret } : {},
     );
+  });
+
+  // Downloadable CSV template for bulk invitations.
+  app.get('/orgs/:org/invitations/template.csv', async (c) => {
+    const session = c.get('session');
+    if (!session) return signIn(c);
+    const found = await membership(c.env.DB, c.req.param('org'), session.user.id);
+    if (!found || !canInvite(found.role)) return c.html(notFoundPage(), 404);
+    const csv =
+      'email,role\nada@example.com,member\ngrace@example.com,admin\nlinus@example.com,auditor\n';
+    return c.body(csv, 200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="invitations-template.csv"',
+      'Cache-Control': 'no-store',
+    });
+  });
+
+  // Organization-created {username}@2earl.com login accounts: owners.
+  app.post('/orgs/:org/accounts/create', async (c) => {
+    const ctx = await ownerChange(c);
+    if (ctx instanceof Response) return ctx;
+    const now = deps.now();
+    const redirect = changeCheck(ctx.session, now, `/orgs/${ctx.orgId}`);
+    if (redirect) return c.redirect(redirect, 303);
+    const username = text(ctx.form, 'username');
+    const displayName = text(ctx.form, 'display_name');
+    const rawRole = text(ctx.form, 'role');
+    const role = rawRole === 'admin' || rawRole === 'auditor' ? rawRole : 'member';
+    const requirePasswordChange = ctx.form.get('require_change') === '1';
+    const rawDelivery = text(ctx.form, 'delivery_email').trim();
+    let deliveryEmail: string | null = null;
+    if (rawDelivery) {
+      deliveryEmail = normaliseEmail(rawDelivery);
+      if (!deliveryEmail) {
+        return showOrg(
+          c,
+          ctx.session,
+          ctx.orgId,
+          { error: 'Enter a valid email address to send the password to, or leave it blank.' },
+          400,
+        );
+      }
+    }
+    const created = await createOrgLoginAccount(c.env, now, {
+      orgId: ctx.orgId,
+      username,
+      displayName,
+      role,
+      requirePasswordChange,
+    });
+    if (!created.ok) {
+      const msg = {
+        invalid_username:
+          'Enter 3 to 50 lowercase letters, numbers, dots, hyphens or underscores for the username.',
+        reserved: 'That username is reserved. Choose another one.',
+        taken: 'That login address is already in use. Choose another username.',
+        invalid_role: 'Choose member, auditor or admin.',
+      }[created.reason];
+      return showOrg(
+        c,
+        ctx.session,
+        ctx.orgId,
+        { error: msg },
+        created.reason === 'taken' ? 409 : 400,
+      );
+    }
+    await record(c, ctx.session, 'org.account_created', {
+      org: ctx.orgId,
+      target: created.userId,
+      role,
+      emailed: deliveryEmail !== null,
+    });
+    if (deliveryEmail) {
+      const orgRow = await c.env.DB.prepare('SELECT name FROM organizations WHERE id = ?')
+        .bind(ctx.orgId)
+        .first<{ name: string }>();
+      const sent = await sendMail(
+        c.env,
+        deliveryEmail,
+        orgAccountCredentialsMail({
+          org: orgRow?.name ?? ctx.orgId,
+          loginEmail: created.email,
+          password: created.password,
+          mustChange: created.mustChange,
+          issuer: c.env.ISSUER,
+        }),
+      );
+      if (sent) {
+        return showOrg(c, ctx.session, ctx.orgId, {
+          notice: `Account created (${created.email}) and login details emailed to ${deliveryEmail}.`,
+        });
+      }
+      return showOrg(c, ctx.session, ctx.orgId, {
+        error: `Account created (${created.email}), but the email to ${deliveryEmail} couldn’t be sent. Copy the password below and share it directly.`,
+        createdAccount: {
+          email: created.email,
+          password: created.password,
+          mustChange: created.mustChange,
+        },
+      });
+    }
+    return showOrg(c, ctx.session, ctx.orgId, {
+      notice: `Account created for ${created.email}. Copy the password below now: it won’t be shown again.`,
+      createdAccount: {
+        email: created.email,
+        password: created.password,
+        mustChange: created.mustChange,
+      },
+    });
   });
 
   app.post('/orgs/:org/name', async (c) => {

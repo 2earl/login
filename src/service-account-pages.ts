@@ -29,12 +29,13 @@ export function credentialFields(issuer: string): string {
       `<option value="${escapeHtml(p.issuer)}">${escapeHtml(p.name)}: ${escapeHtml(p.issuer)}</option>`,
   ).join('');
   return (
-    '<fieldset class="field cred-kind"><legend>How the server proves who it is</legend>' +
-    '<label class="confirm"><input type="radio" name="credential_kind" value="public_key" checked><span><strong>Public key</strong> (recommended). The server signs a short JWT with its private key; 2earl keeps only the public key. PEM, certificate, JWK or JWK set.</span></label>' +
-    '<label class="confirm"><input type="radio" name="credential_kind" value="jwks_uri"><span><strong>JWK set URL</strong>. Like a public key, but 2earl reads your keys from your URL, so you rotate them without telling 2earl.</span></label>' +
-    '<label class="confirm"><input type="radio" name="credential_kind" value="federated"><span><strong>Federated identity</strong>, no secret at all. GitHub Actions, GitLab CI, Google Cloud or a Kubernetes cluster gives your workload a token; 2earl exchanges it.</span></label>' +
-    '<label class="confirm"><input type="radio" name="credential_kind" value="secret"><span><strong>Secret</strong>. Shown once. Simplest, but a secret can leak: prefer a key.</span></label>' +
-    '</fieldset>' +
+    '<fieldset class="field cred-kind"><legend>Authentication method</legend>' +
+    '<div class="cred-cards">' +
+    '<label class="cred-card"><input type="radio" name="credential_kind" value="public_key" checked><span><strong>Public key</strong> <span class="tag tag-good">Recommended</span><br><span class="hint">Your server signs a short JWT with its private key; 2earl stores only the public key (PEM, cert, or JWK).</span></span></label>' +
+    '<label class="cred-card"><input type="radio" name="credential_kind" value="jwks_uri"><span><strong>JWK set URL</strong><br><span class="hint">2earl fetches your public keys from your HTTPS URL so you can rotate keys automatically.</span></span></label>' +
+    '<label class="cred-card"><input type="radio" name="credential_kind" value="federated"><span><strong>Federated identity (OIDC)</strong><br><span class="hint">Secretless token exchange for GitHub Actions, GitLab CI, Google Cloud, or Kubernetes.</span></span></label>' +
+    '<label class="cred-card"><input type="radio" name="credential_kind" value="secret"><span><strong>Client secret</strong><br><span class="hint">Shown once. Simplest to start with, though a key or federated identity is safer.</span></span></label>' +
+    '</div></fieldset>' +
     '<div class="cred-group cred-public_key"><label class="field"><span>Public key</span>' +
     '<textarea name="public_key" rows="4" spellcheck="false" placeholder="-----BEGIN PUBLIC KEY-----&#10;MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE…&#10;-----END PUBLIC KEY-----"></textarea></label></div>' +
     '<div class="cred-group cred-jwks_uri"><label class="field"><span>JWK set URL (https)</span>' +
@@ -135,36 +136,43 @@ export function serviceAccountsSection(
     .map(
       (r) =>
         `<fieldset class="field"><legend>${escapeHtml(r.label)}</legend>` +
+        '<div class="sa-scope-grid">' +
         r.scopes
           .map(
             (scope) =>
               `<label class="confirm"><input type="checkbox" name="scope" value="${escapeHtml(`${r.resource} ${scope}`)}"><span><code>${escapeHtml(scope)}</code></span></label>`,
           )
           .join('') +
-        '</fieldset>',
+        '</div></fieldset>',
     )
     .join('');
   return (
     '<section class="section" aria-labelledby="sa-heading">' +
     '<h2 id="sa-heading">Service accounts</h2>' +
-    `<p class="section-text">For your own servers and pipelines that call a 2earl service, such as KYC’s API. They get 15-minute access tokens at <code>${escapeHtml(issuer)}/oauth/token</code>: with a key (a signed JWT), with a token from GitHub Actions, GitLab, Google Cloud or Kubernetes (no secret stored anywhere), or with a secret. An account acts for the organization, never for a person, and can do only what you tick here. Add a new credential before removing the old one, and the client ID never changes.</p>` +
+    `<p class="section-text">Machine identities for your backends and pipelines calling 2earl APIs. Tokens are issued at <code>${escapeHtml(issuer)}/oauth/token</code> (15-minute lifetime) using a key, OIDC federation, or a client secret. Add a new credential before removing an old one to rotate with zero downtime.</p>` +
     (newSecret
       ? '<div class="secret-once" role="status"><p><strong>The new secret.</strong> Copy it now: it isn’t shown again.</p>' +
-        `<p>Client ID <code>${escapeHtml(newSecret.id)}</code></p>` +
-        `<p><code class="secret">${escapeHtml(newSecret.secret)}</code></p></div>`
+        `<p>Client ID <span id="sa-new-id" translate="no"><code>${escapeHtml(newSecret.id)}</code></span> <button class="button secondary small temp-copy" type="button" data-copy="sa-new-id" hidden>Copy</button></p>` +
+        `<p><span id="sa-new-sec" translate="no"><code class="secret">${escapeHtml(newSecret.secret)}</code></span> <button class="button secondary small temp-copy" type="button" data-copy="sa-new-sec" hidden>Copy</button></p></div>`
       : '') +
     (rows ? `<ul class="admin-list">${rows}</ul>` : '') +
     (resources.length > 0
-      ? '<details class="panel"><summary>Create a service account</summary>' +
+      ? '<details class="panel"><summary class="panel-summary"><span>Create a service account</span></summary><div class="panel-body">' +
         `<form method="post" action="${base}/service-accounts" class="stack-form cred-form">` +
         hidden({ action: 'create' }) +
+        '<div class="sa-step"><p class="sa-step-title">1. Name and permissions</p>' +
         '<label class="field"><span>Name</span><input name="name" type="text" required maxlength="60" placeholder="Onboarding backend" autocomplete="off"></label>' +
         choices +
+        '</div>' +
+        '<div class="sa-step"><p class="sa-step-title">2. Authentication method</p>' +
         credentialFields(issuer) +
-        '<label class="field"><span>Only from these networks (optional, CIDR, one per line)</span><textarea name="networks" rows="2" spellcheck="false" placeholder="203.0.113.0/24"></textarea></label>' +
-        '<button class="button primary" type="submit">Create service account</button></form>' +
+        '</div>' +
+        '<div class="sa-step"><p class="sa-step-title">3. Network restrictions (optional)</p>' +
+        '<label class="field"><span>Only from these networks (CIDR, one per line)</span><textarea name="networks" rows="2" spellcheck="false" placeholder="203.0.113.0/24"></textarea></label>' +
+        '</div>' +
+        '<div class="action-row"><button class="button primary" type="submit">Create service account</button></div></form>' +
         `<p class="note">Up to ${String(setting('machines.max_service_accounts'))} accounts, each for one service, each with up to ${String(setting('machines.max_credentials'))} credentials.</p>` +
-        '</details>'
+        '</div></details>'
       : '<p class="note">No apps with API access are enabled for this organization yet. Once an app is enabled for your organization, you can create service accounts for it here.</p>') +
     '</section>'
   );

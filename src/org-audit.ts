@@ -152,6 +152,30 @@ export function toCsv(records: OrgAuditRecord[]): string {
 
 // ---- Streaming ----------------------------------------------------------------------------------
 
+export const STREAM_CATEGORIES = ['login', 'org', 'authz', 'iam', 'directory', 'machine'] as const;
+export type StreamCategory = (typeof STREAM_CATEGORIES)[number];
+
+const CATEGORY_PREFIXES: Record<StreamCategory, readonly string[]> = {
+  login: ['login.', 'mfa.', 'session.', 'password.', 'passkey.'],
+  org: ['org.', 'admin.'],
+  authz: ['authz.'],
+  iam: ['iam.'],
+  directory: ['scim.', 'saml.', 'sso.', 'oidc.'],
+  machine: ['service_account.', 'api_key.'],
+};
+
+const FORBIDDEN_HEADER_NAMES = new Set([
+  'host',
+  'content-type',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'user-agent',
+  'cookie',
+  'origin',
+  'referer',
+]);
+
 export interface AuditStream {
   orgId: string;
   url: string;
@@ -159,14 +183,51 @@ export interface AuditStream {
   failures: number;
   lastStatus: string | null;
   lastDeliveredAt: number | null;
+  authHeaderName: string | null;
+  hasAuthHeader: boolean;
+  eventFilter: StreamCategory[];
 }
 
 const streamContext = (orgId: string) => `audit-stream-secret:${orgId}`;
+const streamAuthContext = (orgId: string) => `audit-stream-auth:${orgId}`;
+
+export function parseEventFilter(
+  raw: string | readonly string[] | null | undefined,
+): StreamCategory[] {
+  const list: readonly unknown[] = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+      ? raw.split(',').map((s) => s.trim())
+      : [];
+  const valid = new Set<StreamCategory>();
+  for (const item of list) {
+    if (typeof item === 'string' && (STREAM_CATEGORIES as readonly string[]).includes(item)) {
+      valid.add(item as StreamCategory);
+    }
+  }
+  return [...valid];
+}
+
+export function validAuthHeaderName(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!/^[A-Za-z0-9-]{1,64}$/.test(trimmed)) return null;
+  const lower = trimmed.toLowerCase();
+  if (FORBIDDEN_HEADER_NAMES.has(lower) || lower.startsWith('x-2earl-')) return null;
+  return trimmed;
+}
+
+function eventMatchesFilter(event: string, filter: readonly StreamCategory[]): boolean {
+  if (filter.length === 0) return true;
+  return filter.some((cat) => CATEGORY_PREFIXES[cat].some((prefix) => event.startsWith(prefix)));
+}
 
 export async function readStream(db: D1Database, orgId: string): Promise<AuditStream | null> {
   const row = await db
     .prepare(
-      'SELECT org_id, url, enabled, failures, last_status, last_delivered_at FROM org_audit_streams WHERE org_id = ?',
+      `SELECT org_id, url, enabled, failures, last_status, last_delivered_at,
+              auth_header_name, auth_header_enc, event_filter
+       FROM org_audit_streams WHERE org_id = ?`,
     )
     .bind(orgId)
     .first<{
@@ -176,6 +237,9 @@ export async function readStream(db: D1Database, orgId: string): Promise<AuditSt
       failures: number;
       last_status: string | null;
       last_delivered_at: number | null;
+      auth_header_name: string | null;
+      auth_header_enc: string | null;
+      event_filter: string | null;
     }>();
   return row
     ? {
@@ -185,20 +249,67 @@ export async function readStream(db: D1Database, orgId: string): Promise<AuditSt
         failures: row.failures,
         lastStatus: row.last_status,
         lastDeliveredAt: row.last_delivered_at,
+        authHeaderName: row.auth_header_name,
+        hasAuthHeader: Boolean(row.auth_header_name && row.auth_header_enc),
+        eventFilter: parseEventFilter(row.event_filter),
       }
     : null;
 }
 
-/** An https URL without credentials or fragment, at most 1000 characters; else null. */
+/** Whether a hostname points to a loopback, private, link-local, or internal address (SSRF guard). */
+function isPrivateHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return true;
+  }
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    if (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 100 && b >= 64 && b <= 127)
+    ) {
+      return true;
+    }
+  }
+  if (host.includes(':')) {
+    if (
+      host === '::1' ||
+      host === '::' ||
+      host.startsWith('fe80:') ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('::ffff:127.') ||
+      host.startsWith('::ffff:10.') ||
+      host.startsWith('::ffff:169.254.') ||
+      host.startsWith('::ffff:192.168.')
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** A public https URL without credentials or fragment, at most 1000 characters; else null. */
 export function streamUrl(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const text = raw.trim();
   if (text.length > 1000) return null;
   try {
     const url = new URL(text);
-    return url.protocol === 'https:' && !url.username && !url.password && !url.hash
-      ? url.toString()
-      : null;
+    if (url.protocol !== 'https:' || url.username || url.password || url.hash) return null;
+    if (isPrivateHost(url.hostname)) return null;
+    return url.toString();
   } catch {
     return null;
   }
@@ -212,20 +323,58 @@ export async function saveStream(
   env: Env,
   now: number,
   orgId: string,
-  input: { url: string; enabled: boolean; rotate: boolean },
+  input: {
+    url: string;
+    enabled: boolean;
+    rotate: boolean;
+    authHeaderName?: string | null;
+    authHeaderValue?: string | null;
+    clearAuthHeader?: boolean;
+    eventFilter?: readonly StreamCategory[];
+  },
 ): Promise<string | null> {
   const existing = await readStream(env.DB, orgId);
   const secret = !existing || input.rotate ? `whsec_${randomToken(32)}` : null;
   const sealed = secret
     ? await encryptSecret(env.MFA_ENCRYPTION_KEY, streamContext(orgId), secret)
     : null;
+  const headerName = input.clearAuthHeader
+    ? null
+    : input.authHeaderName
+      ? validAuthHeaderName(input.authHeaderName)
+      : (existing?.authHeaderName ?? null);
+  const headerValueClean =
+    !input.clearAuthHeader && input.authHeaderValue
+      ? input.authHeaderValue
+          .replace(/[\r\n]/g, '')
+          .trim()
+          .slice(0, 500)
+      : '';
+  const sealedAuth =
+    headerName && headerValueClean
+      ? await encryptSecret(env.MFA_ENCRYPTION_KEY, streamAuthContext(orgId), headerValueClean)
+      : null;
+  const filterText = (input.eventFilter ?? existing?.eventFilter ?? []).join(',');
   await env.DB.prepare(
-    `INSERT INTO org_audit_streams (org_id, url, secret_enc, enabled, cursor_at, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?5)
+    `INSERT INTO org_audit_streams (org_id, url, secret_enc, enabled, cursor_at, created_at, updated_at, auth_header_name, auth_header_enc, event_filter)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?5, ?6, ?7, ?8)
      ON CONFLICT (org_id) DO UPDATE SET url = ?2, secret_enc = COALESCE(?3, secret_enc),
-       enabled = ?4, failures = 0, next_attempt_at = 0, updated_at = ?5`,
+       enabled = ?4, failures = 0, next_attempt_at = 0, updated_at = ?5,
+       auth_header_name = CASE WHEN ?9 = 1 THEN NULL ELSE COALESCE(?6, auth_header_name) END,
+       auth_header_enc = CASE WHEN ?9 = 1 THEN NULL ELSE COALESCE(?7, auth_header_enc) END,
+       event_filter = ?8`,
   )
-    .bind(orgId, input.url, sealed, input.enabled ? 1 : 0, now)
+    .bind(
+      orgId,
+      input.url,
+      sealed,
+      input.enabled ? 1 : 0,
+      now,
+      headerName,
+      sealedAuth,
+      filterText,
+      input.clearAuthHeader ? 1 : 0,
+    )
     .run();
   return secret;
 }
@@ -245,19 +394,27 @@ async function post(
   url: string,
   secret: string,
   now: number,
+  orgId: string,
   payload: unknown,
+  authHeader?: { name: string; value: string } | null,
 ): Promise<{ ok: boolean; status: string }> {
   const body = JSON.stringify(payload);
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'User-Agent': '2earl-audit-stream/1',
+    'X-2earl-Org': orgId,
+    'X-2earl-Timestamp': String(now),
+    'X-2earl-Delivery': crypto.randomUUID(),
+    'X-2earl-Signature': await signature(secret, now, body),
+  };
+  if (authHeader) {
+    headers[authHeader.name] = authHeader.value;
+  }
   try {
     const response = await fetcher(url, {
       method: 'POST',
       redirect: 'manual',
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': '2earl-audit-stream/1',
-        'X-2earl-Delivery': crypto.randomUUID(),
-        'X-2earl-Signature': await signature(secret, now, body),
-      },
+      headers,
       body,
       signal: AbortSignal.timeout(10_000),
     });
@@ -278,27 +435,53 @@ export async function sendTest(
   now: number,
   orgId: string,
 ): Promise<string> {
-  const row = await env.DB.prepare('SELECT url, secret_enc FROM org_audit_streams WHERE org_id = ?')
+  const row = await env.DB.prepare(
+    'SELECT url, secret_enc, auth_header_name, auth_header_enc FROM org_audit_streams WHERE org_id = ?',
+  )
     .bind(orgId)
-    .first<{ url: string; secret_enc: string }>();
+    .first<{
+      url: string;
+      secret_enc: string;
+      auth_header_name: string | null;
+      auth_header_enc: string | null;
+    }>();
   if (!row) return 'no stream';
   const secret = await decryptSecret(env.MFA_ENCRYPTION_KEY, streamContext(orgId), row.secret_enc);
-  const result = await post(fetcher, row.url, secret, now, {
-    organization: orgId,
-    test: true,
-    events: [
-      {
-        id: `test_${randomToken(8)}`,
-        time: new Date(now * 1000).toISOString(),
-        event: 'stream.test',
-        actor: null,
-        target: null,
-        client_id: null,
-        ip_prefix: null,
-        detail: {},
-      },
-    ],
-  });
+  const authHeader =
+    row.auth_header_name && row.auth_header_enc
+      ? {
+          name: row.auth_header_name,
+          value: await decryptSecret(
+            env.MFA_ENCRYPTION_KEY,
+            streamAuthContext(orgId),
+            row.auth_header_enc,
+          ),
+        }
+      : null;
+  const result = await post(
+    fetcher,
+    row.url,
+    secret,
+    now,
+    orgId,
+    {
+      organization: orgId,
+      test: true,
+      events: [
+        {
+          id: `test_${randomToken(8)}`,
+          time: new Date(now * 1000).toISOString(),
+          event: 'stream.test',
+          actor: null,
+          target: null,
+          client_id: null,
+          ip_prefix: null,
+          detail: {},
+        },
+      ],
+    },
+    authHeader,
+  );
   return result.status;
 }
 
@@ -313,7 +496,8 @@ export async function deliverStreams(
   now: number,
 ): Promise<{ delivered: number; failed: number }> {
   const { results } = await env.DB.prepare(
-    `SELECT s.org_id, s.url, s.secret_enc, s.cursor_at, s.cursor_id, s.failures
+    `SELECT s.org_id, s.url, s.secret_enc, s.cursor_at, s.cursor_id, s.failures,
+            s.auth_header_name, s.auth_header_enc, s.event_filter
      FROM org_audit_streams s JOIN organizations o ON o.id = s.org_id AND o.status = 'active'
      WHERE s.enabled = 1 AND s.next_attempt_at <= ? LIMIT 50`,
   )
@@ -325,6 +509,9 @@ export async function deliverStreams(
       cursor_at: number;
       cursor_id: string;
       failures: number;
+      auth_header_name: string | null;
+      auth_header_enc: string | null;
+      event_filter: string | null;
     }>();
   let delivered = 0;
   let failed = 0;
@@ -337,18 +524,47 @@ export async function deliverStreams(
       limit: BATCH,
     });
     if (events.length === 0) continue;
+    const last = events[events.length - 1];
+    const filter = parseEventFilter(stream.event_filter);
+    const matching = events.filter((e) => eventMatchesFilter(e.event, filter));
+    if (matching.length === 0 && last) {
+      await env.DB.prepare(
+        'UPDATE org_audit_streams SET cursor_at = ?, cursor_id = ? WHERE org_id = ?',
+      )
+        .bind(last.at, last.id, stream.org_id)
+        .run();
+      continue;
+    }
     const secret = await decryptSecret(
       env.MFA_ENCRYPTION_KEY,
       streamContext(stream.org_id),
       stream.secret_enc,
     );
-    const result = await post(fetcher, stream.url, secret, now, {
-      organization: stream.org_id,
-      events: events.map(publicRecord),
-    });
-    const last = events[events.length - 1];
+    const authHeader =
+      stream.auth_header_name && stream.auth_header_enc
+        ? {
+            name: stream.auth_header_name,
+            value: await decryptSecret(
+              env.MFA_ENCRYPTION_KEY,
+              streamAuthContext(stream.org_id),
+              stream.auth_header_enc,
+            ),
+          }
+        : null;
+    const result = await post(
+      fetcher,
+      stream.url,
+      secret,
+      now,
+      stream.org_id,
+      {
+        organization: stream.org_id,
+        events: matching.map(publicRecord),
+      },
+      authHeader,
+    );
     if (result.ok && last) {
-      delivered += events.length;
+      delivered += matching.length;
       await env.DB.prepare(
         `UPDATE org_audit_streams SET cursor_at = ?, cursor_id = ?, failures = 0, next_attempt_at = 0,
            last_status = ?, last_delivered_at = ? WHERE org_id = ?`,
