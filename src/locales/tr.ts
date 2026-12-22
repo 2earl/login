@@ -3414,6 +3414,12 @@ export const tr: Catalog = {
     'Sign in at <0/>. Expires {0} UTC.': '<0/> adresinden giriş yapılır. Bitiş: {0} UTC.',
     'Address <0>{0}</0>': 'Adres <0>{0}</0>',
     'Password <0>{0}</0>': 'Parola <0>{0}</0>',
+    Address: 'Adres',
+    Copy: 'Kopyala',
+    Total: 'Toplam',
+    'This deletes the account and its data across services.':
+      'Bu işlem hesabı ve servislerdeki verilerini siler.',
+    'Delete permanently': 'Kalıcı olarak sil',
     'New temporary user': 'Yeni geçici kullanıcı',
     'e.g. OpenAI review': 'ör. OpenAI incelemesi',
     Purpose: 'Amaç',

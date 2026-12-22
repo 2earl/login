@@ -2732,17 +2732,29 @@ export function adminTemporaryPage(
 ): string {
   const can = staffCan.manageUsers(params.role);
   const soon = params.now + 7 * 86_400;
+  const expiringCount = params.users.filter((u) => u.expiresAt <= soon).length;
+  const unusedCount = params.users.filter((u) => !u.lastLoginAt).length;
+  const stats =
+    params.users.length > 0
+      ? '<div class="temp-stats">' +
+        `<div class="temp-stat"><span class="temp-stat-label">Total</span><strong class="temp-stat-value" translate="no">${String(params.users.length)}</strong></div>` +
+        `<div class="temp-stat${expiringCount > 0 ? ' is-warn' : ''}"><span class="temp-stat-label">Expires soon</span><strong class="temp-stat-value" translate="no">${String(expiringCount)}</strong></div>` +
+        `<div class="temp-stat"><span class="temp-stat-label">Never signed in</span><strong class="temp-stat-value" translate="no">${String(unusedCount)}</strong></div>` +
+        '</div>'
+      : '';
   const rows = params.users
-    .map((u) => {
+    .map((u, idx) => {
+      const isExpiring = u.expiresAt <= soon;
+      const emailId = `temp-email-${String(idx)}`;
       const chips =
         (u.status === 'suspended' ? chip('Suspended', 'alert') : '') +
-        (u.expiresAt <= soon ? chip('Expires soon', 'wait') : '') +
+        (isExpiring ? chip('Expires soon', 'wait') : '') +
         (u.mfaExempt ? chip('No second factor', 'muted') : '') +
         (u.captchaExempt ? chip('No captcha', 'muted') : '');
       return (
-        '<li class="admin-row"><div class="app-main">' +
+        `<li class="admin-row temp-row${isExpiring ? ' is-expiring' : ''}"><div class="app-main">` +
         `<p class="app-name"><a href="/admin/users/${escapeHtml(u.userId)}">${escapeHtml(u.label)}</a>${chip(PURPOSE_LABEL[u.purpose], 'brand')}${chips}</p>` +
-        `<p class="app-sub"><code>${escapeHtml(u.email)}</code></p>` +
+        `<div class="temp-email-row"><code id="${emailId}" translate="no">${escapeHtml(u.email)}</code><button class="button secondary small temp-copy" type="button" data-copy="${emailId}" hidden>Copy</button></div>` +
         facts([
           `Expires ${dateTime(u.expiresAt)} UTC`,
           u.lastLoginAt ? `Last sign-in ${dateTime(u.lastLoginAt)} UTC` : 'Never signed in',
@@ -2751,19 +2763,22 @@ export function adminTemporaryPage(
         ]) +
         '</div>' +
         (can
-          ? '<div class="row-actions">' +
+          ? '<div class="row-actions temp-actions">' +
             actionForm('/admin/temporary', { action: 'reset', user: u.userId }, 'New password') +
-            '<form method="post" action="/admin/temporary" class="inline-form">' +
+            '<form method="post" action="/admin/temporary" class="inline-form extend-form">' +
             '<input type="hidden" name="action" value="extend">' +
             `<input type="hidden" name="user" value="${escapeHtml(u.userId)}">` +
             `<label class="field compact"><span class="visually-hidden">Days from now</span><input name="days" type="number" min="1" max="${String(params.maxDays)}" value="${String(params.defaultDays)}" required></label>` +
             '<button class="button secondary small" type="submit">Extend</button></form>' +
+            '<details class="confirm-delete inline-confirm"><summary>Delete…</summary>' +
+            '<p class="section-text">This deletes the account and its data across services.</p>' +
             actionForm(
               '/admin/temporary',
               { action: 'delete', user: u.userId },
-              'Delete',
+              'Delete permanently',
               'danger',
             ) +
+            '</details>' +
             '</div>'
           : '') +
         '</li>'
@@ -2771,20 +2786,29 @@ export function adminTemporaryPage(
     })
     .join('');
   const made = params.made
-    ? '<div class="secret-once" role="status"><p class="section-text">Copy these now: the password isn’t shown again. Nothing is emailed: the address has no mailbox.</p>' +
-      `<p>Address <code class="secret">${escapeHtml(params.made.email)}</code></p>` +
-      `<p>Password <code class="secret">${escapeHtml(params.made.password)}</code></p>` +
-      `<p class="hint">Sign in at <code>/login/password</code>. Expires ${dateTime(params.made.expiresAt)} UTC.</p></div>`
+    ? '<div class="secret-once temp-credentials" role="status">' +
+      '<p class="section-text">Copy these now: the password isn’t shown again. Nothing is emailed: the address has no mailbox.</p>' +
+      '<div class="temp-cred-grid">' +
+      '<div class="temp-cred-row"><span class="temp-cred-label">Address</span><code id="temp-made-email" class="secret" translate="no">' +
+      escapeHtml(params.made.email) +
+      '</code><button class="button secondary small" type="button" data-copy="temp-made-email" hidden>Copy</button></div>' +
+      '<div class="temp-cred-row"><span class="temp-cred-label">Password</span><code id="temp-made-password" class="secret" translate="no">' +
+      escapeHtml(params.made.password) +
+      '</code><button class="button secondary small" type="button" data-copy="temp-made-password" hidden>Copy</button></div>' +
+      '</div>' +
+      `<p class="hint">Sign in at <a href="/login/password" translate="no">/login/password</a>. Expires ${dateTime(params.made.expiresAt)} UTC.</p></div>`
     : '';
   const orgOptions =
     '<option value="">No organization</option>' +
     params.orgs
       .map((o) => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`)
       .join('');
+  const openCreate = params.users.length === 0 || Boolean(params.error);
   const form = can
-    ? '<details class="panel"><summary>New temporary user</summary>' +
+    ? `<details class="panel temp-create"${openCreate ? ' open' : ''}><summary>New temporary user</summary>` +
       '<form method="post" action="/admin/temporary" class="stack-form">' +
       '<input type="hidden" name="action" value="create">' +
+      '<div class="temp-form-grid">' +
       '<label class="field"><span>Who it’s for</span><input name="label" type="text" required maxlength="80" autocomplete="off" placeholder="e.g. OpenAI review"></label>' +
       '<label class="field"><span>Purpose</span><select name="purpose">' +
       (Object.keys(PURPOSE_LABEL) as TemporaryPurpose[])
@@ -2793,15 +2817,19 @@ export function adminTemporaryPage(
       '</select></label>' +
       `<label class="field"><span>Days until it is deleted</span><input name="days" type="number" min="1" max="${String(params.maxDays)}" value="${String(params.defaultDays)}" required></label>` +
       `<label class="field"><span>Organization</span><select name="org">${orgOptions}</select><span class="hint">It joins as a member, to see what members see.</span></label>` +
-      '<label class="confirm"><input type="checkbox" name="mfa_exempt" value="1" checked><span>Signs in with the password alone (app directories’ reviewers can’t use a second factor)</span></label>' +
-      '<label class="confirm"><input type="checkbox" name="captcha_exempt" value="1"><span>Isn’t asked for a captcha (automated reviews)</span></label>' +
-      `<p class="hint">Its address will be at <code>${escapeHtml(params.domain)}</code>, such as <code>${escapeHtml(`calm-otter-42@${params.domain}`)}</code>. No mailbox is needed: login never sends mail there.</p>` +
-      '<button class="button primary" type="submit">Make temporary user</button></form></details>'
+      '</div>' +
+      '<div class="temp-options">' +
+      '<label class="confirm temp-option"><input type="checkbox" name="mfa_exempt" value="1" checked><span>Signs in with the password alone (app directories’ reviewers can’t use a second factor)</span></label>' +
+      '<label class="confirm temp-option"><input type="checkbox" name="captcha_exempt" value="1"><span>Isn’t asked for a captcha (automated reviews)</span></label>' +
+      '</div>' +
+      `<p class="hint temp-domain-note">Its address will be at <code>${escapeHtml(params.domain)}</code>, such as <code>${escapeHtml(`calm-otter-42@${params.domain}`)}</code>. No mailbox is needed: login never sends mail there.</p>` +
+      '<div class="temp-form-actions"><button class="button primary" type="submit">Make temporary user</button></div></form></details>'
     : '';
   return adminPage(
     'temporary',
     'Temporary users',
     made +
+      stats +
       '<section class="section" aria-labelledby="temp-list">' +
       `<h2 id="temp-list">Temporary users <span class="count">${String(params.users.length)}</span></h2>` +
       (rows ? `<ul class="admin-list">${rows}</ul>` : '<p class="empty">No temporary users.</p>') +
