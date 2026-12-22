@@ -3430,6 +3430,8 @@ export const tr: Catalog = {
     'Delete role': 'Rolü sil',
     'One or more actions aren’t available in this organization.':
       'Bir veya daha fazla işlem bu kurumda kullanılamaz.',
+    'That action isn’t available in this organization.': 'Bu işlem bu kurumda kullanılamaz.',
+    'Choose a valid principal in this organization.': 'Bu kurumdan geçerli bir hesap seçin.',
     Ticket: 'Talep',
     'Only an organization owner can let 2earl staff in.':
       '2earl personeline yalnızca bir kurum sahibi izin verebilir.',

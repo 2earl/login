@@ -253,6 +253,45 @@ export async function deleteIamPolicy(
   return res.meta.changes > 0;
 }
 
+/** Whether a principal (`user`, `group`, or `service_account`) belongs to `orgId` and is active. */
+export async function principalBelongsToOrg(
+  db: D1Database,
+  orgId: string,
+  principalType: IamPrincipalType,
+  principalId: string,
+): Promise<boolean> {
+  if (principalType === 'user') {
+    const row = await db
+      .prepare(
+        `SELECT 1 AS ok FROM org_members m
+         JOIN users u ON u.id = m.user_id AND u.status = 'active'
+         WHERE m.org_id = ? AND m.user_id = ?`,
+      )
+      .bind(orgId, principalId)
+      .first<{ ok: number }>();
+    return row !== null;
+  }
+  if (principalType === 'group') {
+    const row = await db
+      .prepare(
+        `SELECT 1 AS ok FROM org_groups WHERE org_id = ? AND id = ?
+         UNION ALL
+         SELECT 1 AS ok FROM scim_groups WHERE org_id = ? AND id = ?
+         LIMIT 1`,
+      )
+      .bind(orgId, principalId, orgId, principalId)
+      .first<{ ok: number }>();
+    return row !== null;
+  }
+  const row = await db
+    .prepare(
+      "SELECT 1 AS ok FROM service_accounts WHERE org_id = ? AND id = ? AND status = 'active'",
+    )
+    .bind(orgId, principalId)
+    .first<{ ok: number }>();
+  return row !== null;
+}
+
 export async function attachIamPolicy(
   db: D1Database,
   now: number,
@@ -276,6 +315,35 @@ export async function attachIamPolicy(
   const isBoundary = input.isBoundary ? 1 : 0;
   if (isBoundary === 1 && policy.effect === 'deny') {
     return { ok: false, reason: 'not_found' };
+  }
+
+  const existing = await db
+    .prepare(
+      `SELECT 1 AS ok FROM iam_policy_attachments
+       WHERE policy_id = ? AND principal_type = ? AND principal_id = ? AND is_boundary = ?`,
+    )
+    .bind(input.policyId, input.principalType, input.principalId, isBoundary)
+    .first<{ ok: number }>();
+  if (!existing) {
+    const countRow =
+      input.orgId === null
+        ? await db
+            .prepare(
+              `SELECT COUNT(*) AS n FROM iam_policy_attachments
+               WHERE org_id IS NULL AND principal_type = ? AND principal_id = ?`,
+            )
+            .bind(input.principalType, input.principalId)
+            .first<{ n: number }>()
+        : await db
+            .prepare(
+              `SELECT COUNT(*) AS n FROM iam_policy_attachments
+               WHERE org_id = ? AND principal_type = ? AND principal_id = ?`,
+            )
+            .bind(input.orgId, input.principalType, input.principalId)
+            .first<{ n: number }>();
+    if ((countRow?.n ?? 0) >= MAX_IAM_ATTACHMENTS) {
+      return { ok: false, reason: 'too_many' };
+    }
   }
 
   const id = `att_${randomToken(12)}`;
@@ -393,7 +461,11 @@ export async function evaluateIamDecision(
       .prepare(
         `SELECT ogm.group_id FROM org_group_members ogm
          JOIN org_groups og ON og.id = ogm.group_id
-         WHERE og.org_id = ? AND ogm.user_id = ?`,
+         WHERE og.org_id = ?1 AND ogm.user_id = ?2
+         UNION
+         SELECT gm.group_id FROM scim_group_members gm
+         JOIN scim_users su ON su.id = gm.scim_user_id
+         WHERE su.org_id = ?1 AND su.user_id = ?2 AND su.active = 1`,
       )
       .bind(query.orgId, query.subject.id)
       .all<{ group_id: string }>();

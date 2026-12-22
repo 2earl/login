@@ -337,6 +337,53 @@ async function effectiveRbac(
   return limitToScopes(result, manifest.scopeGrants, query.context);
 }
 
+/**
+ * Whether `subject` is an active member / active service account of active `orgId`, and (for
+ * non-login services) whether `orgId` is actively enrolled in `service`. IAM `allow` policies
+ * never bypass organization status, service enrollment, user status, or membership.
+ */
+async function subjectEligibleInOrg(
+  env: Env,
+  query: { subject: Subject; service: string; orgId: string },
+): Promise<boolean> {
+  const db = env.DB;
+  if (query.service !== 'login') {
+    const enrolled = await db
+      .prepare(
+        `SELECT 1 AS ok FROM org_services s
+         JOIN organizations o ON o.id = s.org_id AND o.status = 'active'
+         WHERE s.org_id = ? AND s.service = ? AND s.status = 'active'`,
+      )
+      .bind(query.orgId, query.service)
+      .first<{ ok: number }>();
+    if (!enrolled) return false;
+  } else {
+    const activeOrg = await db
+      .prepare("SELECT 1 AS ok FROM organizations WHERE id = ? AND status = 'active'")
+      .bind(query.orgId)
+      .first<{ ok: number }>();
+    if (!activeOrg) return false;
+  }
+  if (query.subject.type === 'service_account') {
+    const account = await db
+      .prepare(
+        "SELECT 1 AS ok FROM service_accounts WHERE id = ? AND org_id = ? AND status = 'active'",
+      )
+      .bind(query.subject.id, query.orgId)
+      .first<{ ok: number }>();
+    return account !== null;
+  }
+  const member = await db
+    .prepare(
+      `SELECT 1 AS ok FROM org_members m
+       JOIN users u ON u.id = m.user_id AND u.status = 'active'
+       WHERE m.org_id = ? AND m.user_id = ?`,
+    )
+    .bind(query.orgId, query.subject.id)
+    .first<{ ok: number }>();
+  return member !== null;
+}
+
 /** Everything `subject` may do in `service` (RBAC/ABAC + IAM policies/boundaries), in `orgId` or across 2earl. */
 export async function effective(
   env: Env,
@@ -345,6 +392,12 @@ export async function effective(
   const rbac = await effectiveRbac(env, query);
   const orgId = query.orgId ?? null;
   if (orgId === null) return rbac;
+  const eligible = await subjectEligibleInOrg(env, {
+    subject: query.subject,
+    service: query.service,
+    orgId,
+  });
+  if (!eligible) return rbac;
   const hasIam = await env.DB.prepare(
     'SELECT 1 AS ok FROM iam_policy_attachments WHERE org_id = ? LIMIT 1',
   )
@@ -382,6 +435,7 @@ export async function effective(
       rbac.scoped.delete(permission);
     } else if (
       iam.decision === 'allow' &&
+      query.service !== 'login' &&
       orgAllowed.has(permission) &&
       !NEVER_ASSIGNABLE.has(permission)
     ) {
@@ -541,13 +595,24 @@ export async function explainCheck(
       roles: found.roles,
     };
   }
-  if (
+  const canIamAllow =
     iam.decision === 'allow' &&
-    (orgId === null ||
-      (manifest !== undefined &&
+    service !== 'login' &&
+    !NEVER_ASSIGNABLE.has(query.action) &&
+    (orgId === null
+      ? query.subject.type === 'user'
+        ? (await env.DB.prepare("SELECT 1 AS ok FROM users WHERE id = ? AND status = 'active'")
+            .bind(query.subject.id)
+            .first<{ ok: number }>()) !== null
+        : (await env.DB.prepare(
+            "SELECT 1 AS ok FROM service_accounts WHERE id = ? AND status = 'active'",
+          )
+            .bind(query.subject.id)
+            .first<{ ok: number }>()) !== null
+      : manifest !== undefined &&
         scopedPermissions(manifest, 'org').has(query.action) &&
-        !NEVER_ASSIGNABLE.has(query.action)))
-  ) {
+        (await subjectEligibleInOrg(env, { subject: query.subject, service, orgId })));
+  if (canIamAllow) {
     return {
       allowed: true,
       reason: 'iam_allow',
@@ -595,6 +660,14 @@ export async function subjectsWith(
   const manifest = await resolveAuthzOf(env, service);
   if (!manifest || !Object.hasOwn(manifest.permissions, query.action)) {
     throw new AuthzError(`unknown permission: ${query.action}`);
+  }
+  if (service !== 'login') {
+    const enrolled = await env.DB.prepare(
+      "SELECT 1 AS ok FROM org_services WHERE org_id = ? AND service = ? AND status = 'active'",
+    )
+      .bind(query.orgId, service)
+      .first<{ ok: number }>();
+    if (!enrolled) return [];
   }
   const now = query.context?.now ?? Math.floor(Date.now() / 1000);
   const holding = (role: string) =>
