@@ -4,6 +4,7 @@
  * Styles, font and icon are static assets in /public; the mark is inline markup.
  */
 
+import { currentAppBrand } from './app-brand';
 import { clientIconPath, serviceIconPath } from './app-icons';
 import { groupApps } from './app-groups';
 import { ASSET_URLS } from './assets.generated';
@@ -43,7 +44,7 @@ export function escapeHtml(value: string): string {
 /** Legal links and the language switcher (DESIGN §4.31), under every page. */
 const legalLinks = () =>
   '<footer class="legal">' +
-  '<a href="https://2earl.com">How 2earl works</a>' +
+  `<a href="${currentAppBrand()?.site ?? 'https://2earl.com'}">How 2earl works</a>` +
   '<a href="https://2earl.com/privacy">Privacy</a>' +
   '<a href="https://2earl.com/terms">Terms</a>' +
   '<a href="https://2earl.com/imprint">Imprint</a>' +
@@ -59,13 +60,14 @@ const GOOGLE_G =
   '<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>' +
   '</svg>';
 
-/** The 2earl mark (the same geometry as public/favicon.svg). */
-const MARK =
+/** The 2earl mark (the same geometry as public/favicon.svg), or the product's (§4.59). */
+const mark = () =>
   '<svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">' +
   '<path fill="#F15A24" d="M0 0 50 50V100L0 50Z"/>' +
   '<path fill="#F7931E" d="M100 0 50 50V100L100 50Z"/>' +
   '<path fill="#ED1C24" d="M0 50 50 100H15A15 15 0 0 1 0 85Z"/>' +
   '<path fill="#FBB03B" d="M100 50V85A15 15 0 0 1 85 100H50Z"/>' +
+  (currentAppBrand()?.markExtra ?? '') +
   '</svg>';
 
 export function page(
@@ -101,12 +103,12 @@ export function page(
       head +
       '<body class="hero-body"><div class="hero">' +
       '<aside class="hero-panel" aria-hidden="true">' +
-      `<div class="hero-mark">${MARK}</div>` +
+      `<div class="hero-mark">${mark()}</div>` +
       '<p class="hero-line">One account for every 2earl service.</p>' +
       '<p class="hero-sub">Sign in once. Decide which apps may act for you, and take it back at any time.</p>' +
       '</aside>' +
       '<div class="hero-main">' +
-      `<header class="site"><a class="brand" href="/">${MARK}<span class="brand-name">2earl</span><span class="brand-sub">${escapeHtml(options.section ?? 'Account')}</span></a></header>` +
+      `<header class="site"><a class="brand" href="/">${mark()}<span class="brand-name">2earl</span><span class="brand-sub">${escapeHtml(options.section ?? 'Account')}</span></a></header>` +
       `<main class="main">${main}</main>` +
       legalLinks() +
       '</div></div></body></html>'
@@ -115,7 +117,7 @@ export function page(
   return (
     head +
     `<body><div class="page${options.wide ? ' page-wide' : ''}">` +
-    `<header class="site"><a class="brand" href="/">${MARK}<span class="brand-name">2earl</span><span class="brand-sub">${escapeHtml(options.section ?? 'Account')}</span></a></header>` +
+    `<header class="site"><a class="brand" href="/">${mark()}<span class="brand-name">2earl</span><span class="brand-sub">${escapeHtml(options.section ?? 'Account')}</span></a></header>` +
     `<main class="main${options.wide ? ' main-wide' : ''}">${main}</main>` +
     legalLinks() +
     '</div></body></html>'
@@ -158,7 +160,7 @@ function appShell(shell: ShellContext, main: string): string {
       : '';
   const who = viewer.name ?? viewer.email ?? 'Your account';
   const named = (viewer.name ?? viewer.email) ? ' translate="no"' : '';
-  const brand = `<a class="brand" href="${home}">${MARK}<span class="brand-name">2earl</span><span class="brand-sub">${area}</span></a>`;
+  const brand = `<a class="brand" href="${home}">${mark()}<span class="brand-name">2earl</span><span class="brand-sub">${area}</span></a>`;
   return (
     '<body class="app-body"><a class="skip-link" href="#main">Skip to content</a><div class="dash">' +
     `<aside class="rail">${brand}${switcher}` +
@@ -1285,7 +1287,7 @@ export function consentPage(view: ConsentView): string {
       '<div class="consent-pair" aria-hidden="true">' +
       appIcon(clientIconPath(view.clientId), 'lg', 'consent-app') +
       `<span class="consent-link">${icon('link')}</span>` +
-      `<span class="consent-mark">${MARK}</span>` +
+      `<span class="consent-mark">${mark()}</span>` +
       '</div>' +
       `<h1 id="consent-heading">Allow <span class="client">${name}</span> to use your 2earl account?</h1>` +
       origin +

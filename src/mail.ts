@@ -11,6 +11,7 @@
 
 import { recordMail } from './mail-health';
 import { DEFAULT_LOCALE, currentLocale, isLocale, translate, type Locale } from './i18n';
+import { brandText, currentAppBrand } from './app-brand';
 import { instance, rebrand } from './instance';
 
 const ISSUER = 'https://login.2earl.com';
@@ -271,13 +272,14 @@ export async function sendMail(
     .catch(() => null);
   if (noMailbox) return true;
   const localized = localizeMail(mail, locale);
-  const brand = (text: string) => rebrand(text, env);
+  // Sent on the way into a product with its own name: in that name (DESIGN §4.59).
+  const brand = (text: string) => brandText(rebrand(text, env));
   // Who it seems to come from and where replies go (DESIGN §4.44, /admin/settings → Mail).
   const { mail: sender } = instance(env);
   try {
     await env.MAILER.send({
       to,
-      from: { email: sender.fromAddress, name: sender.fromName },
+      from: { email: sender.fromAddress, name: currentAppBrand()?.name ?? sender.fromName },
       replyTo: sender.replyTo,
       subject: brand(localized.subject),
       text: brand(mailText(localized, locale)),
