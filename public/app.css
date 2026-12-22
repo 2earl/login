@@ -5971,13 +5971,48 @@ details.bulk-invite[open] {
   margin-top: 0.85rem;
 }
 
+.create-account-panel .stack-form,
+.support-grant .stack-form {
+  max-width: none;
+  margin-top: 0.85rem;
+}
+
+.create-account-panel .section-text {
+  max-width: 48rem;
+}
+
+.field-row {
+  display: grid;
+  gap: 0.85rem 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  margin: 0 0 1rem;
+}
+
+.field-row > .field {
+  min-width: 0;
+  margin: 0;
+  align-content: start;
+}
+
+.field select {
+  min-height: 2.75rem;
+  box-sizing: border-box;
+}
+
 .input-suffix {
   display: flex;
   align-items: stretch;
+  min-height: 2.75rem;
+  box-sizing: border-box;
   border: 1px solid var(--field);
-  border-radius: 0.5rem;
+  border-radius: 0.625rem;
   background: var(--surface);
   overflow: hidden;
+}
+
+.input-suffix:hover {
+  border-color: var(--muted);
 }
 
 .input-suffix:focus-within {
@@ -5985,15 +6020,18 @@ details.bulk-invite[open] {
   outline-offset: 1px;
 }
 
-.input-suffix input {
+.field .input-suffix input {
   flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
+  height: auto;
   border: 0;
   border-radius: 0;
   background: transparent;
+  box-shadow: none;
 }
 
-.input-suffix input:focus {
+.field .input-suffix input:focus {
   outline: none;
 }
 
@@ -6108,6 +6146,7 @@ details.bulk-invite[open] {
 }
 
 @media (max-width: 48rem) {
+  .field-row,
   .bulk-grid,
   .stream-auth-grid,
   .cred-cards {
