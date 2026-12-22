@@ -97,6 +97,14 @@ export function orgIamPage(params: {
   const principalOptions = params.principals
     .map((p) => `<option value="${escapeHtml(p.value)}">${escapeHtml(p.label)}</option>`)
     .join('');
+  const sim = params.simulation;
+  const simPrincipalOptions = params.principals
+    .filter((p) => p.value.startsWith('user:') || p.value.startsWith('service_account:'))
+    .map(
+      (p) =>
+        `<option value="${escapeHtml(p.value)}"${sim?.principal === p.value ? ' selected' : ''}>${escapeHtml(p.label)}</option>`,
+    )
+    .join('');
   const policyOptions = params.policies
     .map(
       (p) =>
@@ -107,10 +115,12 @@ export function orgIamPage(params: {
     .map((a) => `<option value="${escapeHtml(a)}"></option>`)
     .join('');
 
-  const sim = params.simulation;
   const simResult = sim
     ? `<div class="${sim.result.allowed ? 'notice' : 'warning'}" role="status">` +
-      `<p><strong>${sim.result.allowed ? 'Allowed' : 'Denied'}</strong> (<code>${escapeHtml(sim.result.reason)}</code>) for <code>${escapeHtml(sim.action)}</code> on <code>${escapeHtml(sim.resource)}</code>.</p>` +
+      `<p><strong>${sim.result.allowed ? 'Allowed' : 'Denied'}</strong> (<code>${escapeHtml(sim.result.reason)}</code>) — ${escapeHtml(labelOf.get(sim.principal) ?? sim.principal)} — <code>${escapeHtml(sim.action)}</code> on <code>${escapeHtml(sim.resource)}</code>.</p>` +
+      (sim.result.roles.length > 0
+        ? `<p>Roles: ${sim.result.roles.map((r) => `<code>${escapeHtml(r)}</code>`).join(', ')}</p>`
+        : '') +
       (sim.result.matchedPolicies.length > 0
         ? `<p>Matched policies: ${sim.result.matchedPolicies
             .map(
@@ -159,7 +169,7 @@ export function orgIamPage(params: {
       simResult +
       `<form method="post" action="${actionUrl}" class="stack-form">` +
       hidden({ action: 'simulate' }) +
-      `<label class="field"><span>Principal</span><select name="principal" required>${principalOptions}</select></label>` +
+      `<label class="field"><span>Principal</span><select name="principal" required>${simPrincipalOptions}</select></label>` +
       `<label class="field"><span>Action</span><input name="sim_action" type="text" list="iam-actions" required spellcheck="false" placeholder="kyc:sessions.read" value="${escapeHtml(sim?.action ?? '')}"></label>` +
       `<datalist id="iam-actions">${actionOptions}</datalist>` +
       '<div class="field-row">' +

@@ -329,4 +329,164 @@ describe('Full IAM Policy Engine', () => {
     expect(forgedAllow.status).toBe(400);
     expect(await forgedAllow.text()).toContain('aren’t available in this organization');
   });
+
+  it('blocks login:* actions, wildcards, unenrolled services, non-members, and cross-tenant IDOR on /orgs/:org/iam', async () => {
+    await env.DB.prepare("UPDATE sessions SET aal = 'aal2', aal2_at = ?").bind(now).run();
+
+    // 1. /orgs/:org/iam never exposes login:* permissions (e.g. login:owners.manage).
+    const iamHtml = await (
+      await call(app, `/orgs/${orgId}/iam`, {
+        cookies: { '__Host-session': session },
+        ip: freshIp(),
+      })
+    ).text();
+    expect(iamHtml).not.toContain('login:owners.manage');
+    expect(iamHtml).not.toContain('login:members.manage');
+
+    // 2. Wildcard *, login:*, and platform prefix allow policies are rejected by create_policy.
+    for (const badAction of ['*', 'login:*', 'login:owners.manage', 'emanet:control.*']) {
+      const res = await call(app, `/orgs/${orgId}/iam`, {
+        method: 'POST',
+        headers: FORM,
+        cookies: { '__Host-session': session },
+        body: new URLSearchParams({
+          action: 'create_policy',
+          name: `Bad ${badAction}`,
+          effect: 'allow',
+          actions: badAction,
+          resources: '*',
+        }),
+        ip: freshIp(),
+      });
+      expect(res.status).toBe(400);
+    }
+
+    // Valid enrolled-service wildcard allow policy is still accepted.
+    const goodWild = await call(app, `/orgs/${orgId}/iam`, {
+      method: 'POST',
+      headers: FORM,
+      cookies: { '__Host-session': session },
+      body: new URLSearchParams({
+        action: 'create_policy',
+        name: 'KYC Sessions',
+        effect: 'allow',
+        actions: 'kyc:sessions.*',
+        resources: '*',
+      }),
+      ip: freshIp(),
+    });
+    expect(goodWild.status).toBe(200);
+
+    // 3. Even if a wildcard Allow policy is attached directly in DB to an outsider (non-member),
+    //    or to a member for login:* or an unenrolled service, engine.ts NEVER grants access.
+    const outsiderId = 'usr_outsider_test';
+    await env.DB.prepare(
+      `INSERT INTO users (id, primary_email, status, created_at, updated_at)
+       VALUES (?, 'outsider@example.com', 'active', ?, ?)`,
+    )
+      .bind(outsiderId, now, now)
+      .run();
+
+    const wild = await createIamPolicy(env.DB, now, {
+      orgId,
+      name: 'Wildcard DB',
+      effect: 'allow',
+      actions: ['*'],
+      resources: ['*'],
+      createdBy: userId,
+    });
+    if (!wild.ok) throw new Error(wild.reason);
+    await attachIamPolicy(env.DB, now, {
+      orgId,
+      policyId: wild.policy.id,
+      principalType: 'user',
+      principalId: outsiderId,
+    });
+
+    // Outsider (not a member of orgId) gets NOTHING from IAM allow.
+    expect(
+      await check(env, {
+        subject: { type: 'user', id: outsiderId },
+        action: 'kyc:sessions.read',
+        orgId,
+        context: { now },
+      }),
+    ).toBe(false);
+    expect(
+      await check(env, {
+        subject: { type: 'user', id: outsiderId },
+        action: 'login:owners.manage',
+        orgId,
+        context: { now },
+      }),
+    ).toBe(false);
+    const outsiderEff = await effective(env, {
+      subject: { type: 'user', id: outsiderId },
+      service: 'kyc',
+      orgId,
+      context: { now },
+    });
+    expect(outsiderEff.permissions.size).toBe(0);
+
+    // Unenrolled service (suspend kyc in org_services) also gets NOTHING even for an active member.
+    await env.DB.prepare(
+      "UPDATE org_services SET status = 'suspended' WHERE org_id = ? AND service = 'kyc'",
+    )
+      .bind(orgId)
+      .run();
+    await attachIamPolicy(env.DB, now, {
+      orgId,
+      policyId: wild.policy.id,
+      principalType: 'user',
+      principalId: userId,
+    });
+    expect(
+      await check(env, {
+        subject: { type: 'user', id: userId },
+        action: 'kyc:sessions.read',
+        orgId,
+        context: { now },
+      }),
+    ).toBe(false);
+
+    // 4. attach_policy and simulate reject outsiders (cross-tenant IDOR) and login:* actions.
+    const badAttach = await call(app, `/orgs/${orgId}/iam`, {
+      method: 'POST',
+      headers: FORM,
+      cookies: { '__Host-session': session },
+      body: new URLSearchParams({
+        action: 'attach_policy',
+        policy_id: wild.policy.id,
+        principal: `user:${outsiderId}`,
+      }),
+      ip: freshIp(),
+    });
+    expect(badAttach.status).toBe(400);
+
+    const badSimUser = await call(app, `/orgs/${orgId}/iam`, {
+      method: 'POST',
+      headers: FORM,
+      cookies: { '__Host-session': session },
+      body: new URLSearchParams({
+        action: 'simulate',
+        principal: `user:${outsiderId}`,
+        sim_action: 'emanet:cases.read',
+      }),
+      ip: freshIp(),
+    });
+    expect(badSimUser.status).toBe(400);
+
+    const badSimLogin = await call(app, `/orgs/${orgId}/iam`, {
+      method: 'POST',
+      headers: FORM,
+      cookies: { '__Host-session': session },
+      body: new URLSearchParams({
+        action: 'simulate',
+        principal: `user:${userId}`,
+        sim_action: 'login:owners.manage',
+      }),
+      ip: freshIp(),
+    });
+    expect(badSimLogin.status).toBe(400);
+  });
 });

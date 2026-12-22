@@ -17,6 +17,8 @@ import {
   detachIamPolicy,
   listIamAttachments,
   listIamPolicies,
+  matchPattern,
+  principalBelongsToOrg,
 } from './authz/iam';
 import { orgIamPage, type IamPrincipalOption } from './iam-pages';
 import {
@@ -899,6 +901,35 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     return parseCondition(raw) ?? false;
   }
 
+  /**
+   * Non-login services and permissions available to IAM policies and the simulator in `orgId`:
+   * customer organizations only see org-scoped permissions of actively enrolled services; internal
+   * teams see their own service's platform permissions. `login:*` permissions are governed solely
+   * by base organization roles and never granted via IAM policies.
+   */
+  async function orgIamScope(
+    env: Env,
+    orgId: string,
+  ): Promise<{ services: Set<string>; actions: Set<string> }> {
+    const team = await teamOf(env.DB, orgId);
+    const active = team === null ? await activeServicesOf(env.DB, orgId) : new Set<string>();
+    const authzServices = await resolveAuthzServices(env);
+    const visibleAuthz = authzServices.filter(
+      (s) => s.id !== 'login' && (team !== null ? s.id === team : active.has(s.id)),
+    );
+    const scope = team === null ? 'org' : 'platform';
+    const services = new Set(visibleAuthz.map((s) => s.id));
+    const actions = new Set(
+      visibleAuthz.flatMap((s) => {
+        const allowed = scopedPermissions(s.authz, scope);
+        return Object.keys(s.authz.permissions).filter(
+          (id) => allowed.has(id) && !NEVER_ASSIGNABLE.has(id),
+        );
+      }),
+    );
+    return { services, actions };
+  }
+
   async function showIam(
     c: AppContext,
     session: Session,
@@ -913,7 +944,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const found = await membership(c.env.DB, orgId, session.user.id);
     if (!found || found.role !== 'owner') return c.html(notFoundPage(), 404);
     const now = deps.now();
-    const [policies, attachments, membersRes, groups, serviceAccounts] = await Promise.all([
+    const [policies, attachments, membersRes, groups, serviceAccounts, scope] = await Promise.all([
       listIamPolicies(c.env.DB, orgId),
       listIamAttachments(c.env.DB, orgId, now),
       c.env.DB.prepare(
@@ -925,6 +956,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         .all<{ id: string; primary_email: string | null; display_name: string | null }>(),
       listOrgGroups(c.env.DB, orgId),
       listServiceAccounts(c.env.DB, orgId),
+      orgIamScope(c.env, orgId),
     ]);
     const principals: IamPrincipalOption[] = [
       ...membersRes.results.map((m) => ({
@@ -940,19 +972,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         label: `Service account: ${sa.name}`,
       })),
     ];
-    const team = await teamOf(c.env.DB, orgId);
-    const active = team === null ? await activeServicesOf(c.env.DB, orgId) : new Set<string>();
-    const authzServices = await resolveAuthzServices(c.env);
-    const visibleAuthz = authzServices.filter(
-      (s) => s.id === 'login' || (team !== null ? s.id === team : active.has(s.id)),
-    );
-    const iamScope = team === null ? 'org' : 'platform';
-    const actions = visibleAuthz.flatMap((s) => {
-      const allowed = scopedPermissions(s.authz, s.id === 'login' ? 'org' : iamScope);
-      return Object.keys(s.authz.permissions).filter(
-        (id) => allowed.has(id) && !NEVER_ASSIGNABLE.has(id),
-      );
-    });
+    const actions = [...scope.actions];
     return c.html(
       orgIamPage({
         org: found.org,
@@ -994,27 +1014,24 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         .filter(Boolean);
       const requireAal2 = ctx.form.get('require_aal2') === '1';
       if (effect === 'allow') {
-        const team = await teamOf(c.env.DB, ctx.orgId);
-        if (team === null) {
-          const active = await activeServicesOf(c.env.DB, ctx.orgId);
-          const allServices = await resolveAuthzServices(c.env);
-          const allowedActions = new Set(
-            allServices
-              .filter((s) => s.id === 'login' || active.has(s.id))
-              .flatMap((s) =>
-                [...scopedPermissions(s.authz, 'org')].filter((p) => !NEVER_ASSIGNABLE.has(p)),
-              ),
+        const scope = await orgIamScope(c.env, ctx.orgId);
+        const allowedList = [...scope.actions];
+        const forbidden = actions.some((pattern) => {
+          const colon = pattern.indexOf(':');
+          if (colon <= 0) return true;
+          const svc = pattern.slice(0, colon);
+          if (!scope.services.has(svc)) return true;
+          if (!pattern.includes('*')) return !scope.actions.has(pattern);
+          return !allowedList.some((perm) => matchPattern(pattern, perm));
+        });
+        if (forbidden) {
+          return showIam(
+            c,
+            ctx.session,
+            ctx.orgId,
+            { error: 'One or more actions aren’t available in this organization.' },
+            400,
           );
-          const forbidden = actions.some((a) => !a.includes('*') && !allowedActions.has(a));
-          if (forbidden) {
-            return showIam(
-              c,
-              ctx.session,
-              ctx.orgId,
-              { error: 'One or more actions aren’t available in this organization.' },
-              400,
-            );
-          }
         }
       }
       const created = await createIamPolicy(c.env.DB, now, {
@@ -1060,6 +1077,15 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
       const pId = colon > 0 ? principalRaw.slice(colon + 1) : '';
       if (pType !== 'user' && pType !== 'group' && pType !== 'service_account') {
         return showIam(c, ctx.session, ctx.orgId, { error: 'Choose a valid principal.' }, 400);
+      }
+      if (!(await principalBelongsToOrg(c.env.DB, ctx.orgId, pType, pId))) {
+        return showIam(
+          c,
+          ctx.session,
+          ctx.orgId,
+          { error: 'Choose a valid principal in this organization.' },
+          400,
+        );
       }
       const ttlRaw = text(ctx.form, 'ttl_minutes');
       const ttlMin = ttlRaw ? Number(ttlRaw) : null;
@@ -1124,13 +1150,37 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
           400,
         );
       }
+      if (!(await principalBelongsToOrg(c.env.DB, ctx.orgId, pType, pId))) {
+        return showIam(
+          c,
+          ctx.session,
+          ctx.orgId,
+          { error: 'Choose a valid principal in this organization.' },
+          400,
+        );
+      }
+      const scope = await orgIamScope(c.env, ctx.orgId);
+      if (!scope.actions.has(simAction)) {
+        return showIam(
+          c,
+          ctx.session,
+          ctx.orgId,
+          { error: 'That action isn’t available in this organization.' },
+          400,
+        );
+      }
+      const isSelf = pType === 'user' && pId === ctx.session.user.id;
       try {
         const result = await explainCheck(c.env, {
           subject: { type: pType, id: pId },
           action: simAction,
           orgId: ctx.orgId,
           ...(rType && rId ? { resource: { type: rType, id: rId } } : {}),
-          context: { now, aal2At: ctx.session.aal2At, ip: clientIp(c) },
+          context: {
+            now,
+            aal2At: isSelf ? ctx.session.aal2At : null,
+            ip: isSelf ? clientIp(c) : null,
+          },
         });
         return await showIam(c, ctx.session, ctx.orgId, {
           simulation: {
