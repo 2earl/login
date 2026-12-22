@@ -136,6 +136,10 @@ export interface AdminOverview {
   mail?: MailHealth;
   /** Account events given up, across services (DESIGN §4.51). */
   deadEvents?: number;
+  /** Active temporary users. */
+  tempUsers?: number;
+  /** Open support help requests across active organizations. */
+  openSupport?: number;
 }
 
 function tile(label: string, value: number, href: string, note?: string): string {
@@ -199,6 +203,12 @@ export function adminOverviewPage(params: AdminView & AdminOverview): string {
       `<li><a href="/admin/services">${String(params.deadEvents)} account events given up: a service didn’t take them for two weeks</a></li>`,
     );
   }
+  if ((params.openSupport ?? 0) > 0) {
+    const n = params.openSupport ?? 0;
+    todo.push(
+      `<li><a href="/admin/temporary#temp-support-heading">${String(n)} open support ${n === 1 ? 'help request' : 'help requests'}</a></li>`,
+    );
+  }
   if (params.scopePolicy === 'report' && staffCan.manageApps(role)) {
     todo.push(
       `<li><a href="/admin/apps">First-party permissions are only reported${params.scopeReports > 0 ? ` (${String(params.scopeReports)} reports this week)` : ''}: enforce them when only strangers are listed</a></li>`,
@@ -207,13 +217,27 @@ export function adminOverviewPage(params: AdminView & AdminOverview): string {
   const apps = params.apps
     .map(
       (a) =>
-        '<li class="admin-row"><div class="app-main">' +
+        '<li class="admin-app-card">' +
+        '<div class="admin-app-head">' +
+        appIcon(serviceIconPath(a.service)) +
+        '<div class="admin-app-title">' +
         `<p class="app-name">${escapeHtml(a.name)}</p>` +
-        facts([
-          `${String(a.active)} ${a.active === 1 ? 'customer' : 'customers'}`,
-          a.suspended > 0 ? `<span class="warn">${String(a.suspended)} suspended</span>` : null,
-          a.team ? `<a href="/admin/orgs/${escapeHtml(a.team)}">Its team</a>` : 'No team yet',
-        ]) +
+        `<p class="app-meta"><code translate="no">${escapeHtml(a.service)}</code></p>` +
+        '</div>' +
+        '</div>' +
+        '<div class="admin-app-metrics">' +
+        `<span class="admin-app-metric"><strong>${String(a.active)}</strong> ${a.active === 1 ? 'customer' : 'customers'}</span>` +
+        (a.suspended > 0
+          ? `<span class="admin-app-metric warn"><strong>${String(a.suspended)}</strong> suspended</span>`
+          : '') +
+        '</div>' +
+        '<div class="admin-app-links">' +
+        (a.team
+          ? `<a class="button secondary small" href="/admin/orgs/${escapeHtml(a.team)}">Its team</a>`
+          : '<span class="note">No team yet</span>') +
+        (staffCan.manageStaff(role)
+          ? `<a class="button secondary small" href="/admin/services/${escapeHtml(a.service)}/people">People</a>`
+          : '') +
         '</div></li>',
     )
     .join('');
@@ -235,6 +259,9 @@ export function adminOverviewPage(params: AdminView & AdminOverview): string {
       '<a class="button secondary small" href="/admin/orgs">Invite organization</a>',
     );
   }
+  quickActions.push(
+    '<a class="button secondary small" href="/admin/temporary">Temporary users</a>',
+  );
   if (staffCan.manageStaff(role)) {
     quickActions.push(
       '<a class="button secondary small" href="/admin/services">Manage services</a>',
@@ -252,7 +279,7 @@ export function adminOverviewPage(params: AdminView & AdminOverview): string {
       ? `<section class="callout" aria-labelledby="todo-heading"><h2 id="todo-heading">Needs attention</h2><ul>${todo.join('')}</ul></section>`
       : '<p class="message message-good" role="status">Nothing needs attention.</p>') +
       `<div class="quick-actions" aria-label="Quick actions">${quickActions.join('')}</div>` +
-      '<div class="stats">' +
+      '<div class="stats stats-4">' +
       tile(
         'Accounts',
         params.users,
@@ -266,14 +293,23 @@ export function adminOverviewPage(params: AdminView & AdminOverview): string {
         params.suspendedOrgs > 0 ? `${String(params.suspendedOrgs)} suspended` : undefined,
       ) +
       (staffCan.manageStaff(role) ? tile('Staff', params.staff, '/admin/team') : '') +
+      tile(
+        'Temporary users',
+        params.tempUsers ?? 0,
+        '/admin/temporary',
+        (params.openSupport ?? 0) > 0 ? `${String(params.openSupport)} open help` : undefined,
+      ) +
       '</div>' +
       '<section class="section" aria-labelledby="apps-heading">' +
-      '<h2 id="apps-heading">2earl’s apps</h2>' +
-      `<ul class="admin-list">${apps}</ul>` +
+      '<div class="section-head">' +
+      `<h2 id="apps-heading">2earl’s apps <span class="count">${String(params.apps.length)}</span></h2>` +
       (staffCan.manageStaff(role)
-        ? '<p><a href="/admin/services">Register or configure services</a></p>'
+        ? '<a class="button secondary small" href="/admin/services">Register or configure services</a>'
         : '') +
+      '</div>' +
+      `<ul class="admin-app-grid">${apps}</ul>` +
       '</section>' +
+      '<div class="overview-split">' +
       '<section class="section" aria-labelledby="settings-heading">' +
       '<h2 id="settings-heading">Settings</h2>' +
       '<ul class="admin-list">' +
@@ -282,9 +318,9 @@ export function adminOverviewPage(params: AdminView & AdminOverview): string {
       (params.mail ? mailRow(params.mail) : '') +
       '</ul></section>' +
       '<section class="section" aria-labelledby="recent-heading">' +
-      '<h2 id="recent-heading">Latest in the security log</h2>' +
+      '<div class="section-head"><h2 id="recent-heading">Latest in the security log</h2><a class="button secondary small" href="/admin/log">The whole log</a></div>' +
       (recent ? `<ul class="activity-lines">${recent}</ul>` : '<p class="empty">No events.</p>') +
-      '<p><a href="/admin/log">The whole log</a></p></section>',
+      '</section></div>',
     params,
     { lead: 'What needs you now, and 2earl at a glance.' },
   );
@@ -636,6 +672,9 @@ export function adminUsersPage(
     users: AdminUser[];
     pending: PendingNotices[];
     query?: string;
+    filter?: 'all' | 'active' | 'suspended' | 'staff' | 'managed' | 'no_mfa';
+    sort?: 'newest' | 'oldest';
+    limit?: number;
     /** Every account that matches, on all pages (DESIGN §4.52). */
     total?: number;
     /** The cursor of the next page. */
@@ -645,21 +684,71 @@ export function adminUsersPage(
   },
 ): string {
   const query = params.query ?? '';
+  const filter = params.filter ?? 'all';
+  const sort = params.sort ?? 'newest';
+  const limit = params.limit ?? 100;
   const total = params.total ?? params.users.length;
+  const keep: Record<string, string> = {
+    ...(query ? { q: query } : {}),
+    ...(filter !== 'all' ? { filter } : {}),
+    ...(sort !== 'newest' ? { sort } : {}),
+    ...(limit !== 100 ? { limit: String(limit) } : {}),
+  };
+  const filterHref = (f: string) => {
+    const qs = new URLSearchParams();
+    if (query) qs.set('q', query);
+    if (f !== 'all') qs.set('filter', f);
+    if (sort !== 'newest') qs.set('sort', sort);
+    if (limit !== 100) qs.set('limit', String(limit));
+    const s = qs.toString();
+    return escapeHtml(s ? `/admin/users?${s}` : '/admin/users');
+  };
+  const filterPills = (
+    [
+      ['all', 'All'],
+      ['active', 'Active'],
+      ['suspended', 'Suspended'],
+      ['staff', 'Staff'],
+      ['managed', 'Managed'],
+      ['no_mfa', 'No second factor'],
+    ] as const
+  )
+    .map(
+      ([key, label]) =>
+        `<a class="filter" href="${filterHref(key)}"${filter === key ? ' aria-current="true"' : ''}>${escapeHtml(label)}</a>`,
+    )
+    .join('');
   return adminPage(
     'users',
     'Users',
-    '<form method="get" action="/admin/users" class="search-bar" role="search">' +
-      '<label class="field"><span class="visually-hidden">Find by email address or name</span>' +
-      `<input name="q" type="search" maxlength="254" autocomplete="off" spellcheck="false" placeholder="Find by email address or name" value="${escapeHtml(query)}"></label>` +
-      '<button class="button secondary" type="submit">Find</button>' +
-      (query ? '<a class="button secondary" href="/admin/users">Show all</a>' : '') +
+    '<form method="get" action="/admin/users" class="search-bar search-bar-wrap" role="search">' +
+      (filter !== 'all'
+        ? `<input type="hidden" name="filter" value="${escapeHtml(filter)}">`
+        : '') +
+      '<label class="field search-grow"><span class="visually-hidden">Find by email address, name or user ID</span>' +
+      `<input name="q" type="search" maxlength="254" autocomplete="off" spellcheck="false" placeholder="Find by email, name or user ID" value="${escapeHtml(query)}"></label>` +
+      '<label class="field field-compact"><span class="visually-hidden">Sort order</span>' +
+      '<select name="sort">' +
+      `<option value="newest"${sort === 'newest' ? ' selected' : ''}>Newest first</option>` +
+      `<option value="oldest"${sort === 'oldest' ? ' selected' : ''}>Oldest first</option>` +
+      '</select></label>' +
+      '<label class="field field-compact"><span class="visually-hidden">Per page</span>' +
+      '<select name="limit">' +
+      `<option value="25"${limit === 25 ? ' selected' : ''}>25 / page</option>` +
+      `<option value="50"${limit === 50 ? ' selected' : ''}>50 / page</option>` +
+      `<option value="100"${limit === 100 ? ' selected' : ''}>100 / page</option>` +
+      '</select></label>' +
+      '<button class="button primary" type="submit">Find</button>' +
+      (query || filter !== 'all' || sort !== 'newest' || limit !== 100
+        ? '<a class="button secondary" href="/admin/users">Reset</a>'
+        : '') +
       '</form>' +
+      `<nav class="filters" aria-label="Filter accounts">${filterPills}</nav>` +
       `<p class="list-count">${String(total)} ${total === 1 ? 'account' : 'accounts'}${query ? ` matching “${escapeHtml(query)}”` : ''}</p>` +
       (params.users.length > 0
         ? `<ul class="admin-list">${params.users.map((u) => userRow(u, params.role)).join('')}</ul>`
         : '<p class="empty">No account matches.</p>') +
-      pager('/admin/users', { q: query }, params.next ?? null, params.paged ?? false) +
+      pager('/admin/users', keep, params.next ?? null, params.paged ?? false) +
       pendingSection(params.pending),
     params,
     {
@@ -1486,7 +1575,7 @@ export function adminTeamPage(
     .map(
       (m) =>
         '<li class="admin-row"><div class="app-main">' +
-        `<p class="app-name">${escapeHtml(m.name ?? m.email ?? m.userId)}${chip(STAFF_LABEL[m.role], 'brand')}</p>` +
+        `<p class="app-name"><a href="/admin/users/${escapeHtml(m.userId)}">${escapeHtml(m.name ?? m.email ?? m.userId)}</a>${chip(STAFF_LABEL[m.role], 'brand')}</p>` +
         (m.name && m.email ? `<p class="app-sub">${escapeHtml(m.email)}</p>` : '') +
         facts([
           `Since ${formatDate(m.grantedAt)}`,
@@ -1808,6 +1897,7 @@ export function adminAppsPage(
 export interface AdminLogEvent {
   at: number;
   event: string;
+  actorUserId?: string | null;
   account: string | null;
   clientId: string | null;
   ipPrefix: string | null;
@@ -2062,11 +2152,36 @@ function detailCell(detail: string | null): string {
 }
 
 export function adminLogPage(
-  params: AdminView & { events: AdminLogEvent[]; filter: string; limit: number },
+  params: AdminView & {
+    events: AdminLogEvent[];
+    filter: string;
+    query?: string;
+    range?: 'all' | '24h' | '7d' | '30d';
+    limit: number;
+    next?: string | null;
+    paged?: boolean;
+  },
 ): string {
+  const query = params.query ?? '';
+  const range = params.range ?? 'all';
+  const keep: Record<string, string> = {
+    ...(params.filter ? { event: params.filter } : {}),
+    ...(query ? { q: query } : {}),
+    ...(range !== 'all' ? { range } : {}),
+    ...(params.limit !== 200 ? { limit: String(params.limit) } : {}),
+  };
+  const filterHref = (ev: string) => {
+    const qs = new URLSearchParams();
+    if (ev) qs.set('event', ev);
+    if (query) qs.set('q', query);
+    if (range !== 'all') qs.set('range', range);
+    if (params.limit !== 200) qs.set('limit', String(params.limit));
+    const s = qs.toString();
+    return escapeHtml(s ? `/admin/log?${s}` : '/admin/log');
+  };
   const filters = LOG_FILTERS.map(
     ([value, label]) =>
-      `<a class="filter" href="/admin/log${value ? `?event=${encodeURIComponent(value)}` : ''}"${value === params.filter ? ' aria-current="true"' : ''}>${escapeHtml(label)}</a>`,
+      `<a class="filter" href="${filterHref(value)}"${value === params.filter ? ' aria-current="true"' : ''}>${escapeHtml(label)}</a>`,
   ).join('');
   const rows = params.events
     .map(
@@ -2074,7 +2189,11 @@ export function adminLogPage(
         '<tr>' +
         `<td class="nowrap" data-label="Time">${dateTime(e.at)}</td>` +
         `<td data-label="Event">${eventCell(e.event)}</td>` +
-        `<td data-label="Account">${escapeHtml(e.account ?? '–')}</td>` +
+        `<td data-label="Account">${
+          e.actorUserId
+            ? `<a href="/admin/users/${escapeHtml(e.actorUserId)}">${escapeHtml(e.account ?? e.actorUserId)}</a>`
+            : escapeHtml(e.account ?? '–')
+        }</td>` +
         `<td class="clip" data-label="App">${appCell(e.clientId)}</td>` +
         `<td class="nowrap" data-label="Network">${escapeHtml(e.ipPrefix ?? '–')}</td>` +
         `<td class="clip" data-label="Detail">${detailCell(e.detail)}</td>` +
@@ -2084,14 +2203,39 @@ export function adminLogPage(
   return adminPage(
     'log',
     'Security log',
-    `<nav class="filters" aria-label="Show">${filters}</nav>` +
-      `<p class="list-count">The latest ${String(params.events.length)} of at most ${String(params.limit)} events, times in UTC</p>` +
+    '<form method="get" action="/admin/log" class="search-bar search-bar-wrap" role="search">' +
+      (params.filter
+        ? `<input type="hidden" name="event" value="${escapeHtml(params.filter)}">`
+        : '') +
+      '<label class="field search-grow"><span class="visually-hidden">Search events by email, user ID, IP, app or detail</span>' +
+      `<input name="q" type="search" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Search email, user ID, IP, org or detail" value="${escapeHtml(query)}"></label>` +
+      '<label class="field field-compact"><span class="visually-hidden">Time range</span>' +
+      '<select name="range">' +
+      `<option value="all"${range === 'all' ? ' selected' : ''}>All (90 days)</option>` +
+      `<option value="24h"${range === '24h' ? ' selected' : ''}>Last 24 hours</option>` +
+      `<option value="7d"${range === '7d' ? ' selected' : ''}>Last 7 days</option>` +
+      `<option value="30d"${range === '30d' ? ' selected' : ''}>Last 30 days</option>` +
+      '</select></label>' +
+      '<label class="field field-compact"><span class="visually-hidden">Per page</span>' +
+      '<select name="limit">' +
+      `<option value="50"${params.limit === 50 ? ' selected' : ''}>50 / page</option>` +
+      `<option value="100"${params.limit === 100 ? ' selected' : ''}>100 / page</option>` +
+      `<option value="200"${params.limit === 200 ? ' selected' : ''}>200 / page</option>` +
+      '</select></label>' +
+      '<button class="button primary" type="submit">Filter</button>' +
+      (query || params.filter || range !== 'all' || params.limit !== 200
+        ? '<a class="button secondary" href="/admin/log">Reset</a>'
+        : '') +
+      '</form>' +
+      `<nav class="filters" aria-label="Show">${filters}</nav>` +
+      `<p class="list-count">Showing ${String(params.events.length)} events (up to ${String(params.limit)} per page, times in UTC)</p>` +
       (params.events.length === 0
         ? '<p class="empty">No events.</p>'
         : '<div class="table-wrap"><table class="log log-cards"><thead><tr>' +
           '<th scope="col">Time</th><th scope="col">Event</th><th scope="col">Account</th>' +
           '<th scope="col">App</th><th scope="col">Network</th><th scope="col">Detail</th>' +
-          `</tr></thead><tbody>${rows}</tbody></table></div>`),
+          `</tr></thead><tbody>${rows}</tbody></table></div>`) +
+      pager('/admin/log', keep, params.next ?? null, params.paged ?? false),
     params,
     {
       lead: 'Sign-ins, changes to accounts and organizations, and what staff did. Kept for 90 days.',
@@ -2154,12 +2298,16 @@ function serviceFields(s: RegisteredServiceRecord | null): string {
     : '';
   const json = (value: unknown, empty: boolean) => (empty ? '' : JSON.stringify(value, null, 2));
   return (
+    '<div class="field-row">' +
     (s
       ? `<input type="hidden" name="id" value="${escapeHtml(s.id)}">`
       : '<label class="field"><span>Service ID (lowercase, e.g. billing; never changes)</span><input name="id" type="text" required pattern="[a-z][a-z0-9_-]{1,30}" maxlength="31" placeholder="billing" autocomplete="off" spellcheck="false"></label>') +
     `<label class="field"><span>Display name</span><input name="name" type="text" required maxlength="80" value="${escapeHtml(s?.name ?? '')}" placeholder="2earl Billing" autocomplete="off"></label>` +
+    '</div>' +
+    '<div class="field-row">' +
     `<label class="field"><span>Canonical resource URL (https): the audience of its tokens</span><input name="resource" type="url" required value="${escapeHtml(s?.resource ?? '')}" placeholder="https://billing.2earl.com" autocomplete="off"></label>` +
     `<label class="field"><span>Icon URL (optional, https: PNG, JPEG, WebP, ICO or SVG; empty uses the site’s own icon)</span><input name="icon_url" type="url" maxlength="500" value="${escapeHtml(s?.iconUrl ?? '')}" placeholder="https://billing.2earl.com/icon.png" autocomplete="off"></label>` +
+    '</div>' +
     `<label class="field"><span>Scopes (one per line: <code>${escapeHtml(id)}:&lt;scope&gt; = Consent description</code>)</span>` +
     `<textarea name="scopes" rows="${String(Math.max(3, Object.keys(s?.scopes ?? {}).length + 1))}" required spellcheck="false" placeholder="billing:invoices.read = Read your organization’s invoices">${escapeHtml(scopesText)}</textarea></label>` +
     '<label class="field"><span>Endpoints (optional JSON): narrower addresses of the service, each with some of its scopes</span>' +
@@ -2388,10 +2536,10 @@ export function adminServicesPage(
                 : '') +
               (params.newSecret?.service === s.id
                 ? '<div class="secret-once" role="status"><p class="section-text">The webhook’s signing secret, shown once. Give it to the service: it checks <code>X-2earl-Signature</code> (<code>t=…,v1=</code> HMAC-SHA-256 of <code>t.body</code>).</p>' +
-                  `<p><code class="secret">${escapeHtml(params.newSecret.secret)}</code></p></div>`
+                  `<p><span id="svc-new-sec" translate="no"><code class="secret">${escapeHtml(params.newSecret.secret)}</code></span> <button class="button secondary small temp-copy" type="button" data-copy="svc-new-sec" hidden>Copy</button></p></div>`
                 : '') +
-              '<details class="panel"><summary class="panel-summary"><span>Edit service</span></summary><div class="panel-body">' +
-              '<form method="post" action="/admin/services" class="stack-form">' +
+              '<details class="panel service-edit-panel"><summary class="panel-summary"><span>Edit service</span></summary><div class="panel-body">' +
+              '<form method="post" action="/admin/services" class="stack-form service-form">' +
               '<input type="hidden" name="action" value="register">' +
               serviceFields(s) +
               '<button class="button primary small" type="submit">Save changes</button></form></div></details>' +
@@ -2429,18 +2577,31 @@ export function adminServicesPage(
           })
           .join('')}</ul>`;
 
+  const enabledCount = params.services.filter((s) => s.enabled).length;
+  const customerAppCount = params.services.filter((s) => s.authz?.customers).length;
+  const totalOrgsEnabled = params.services.reduce((n, s) => n + s.use.organizations, 0);
+  const serviceStats =
+    params.services.length > 0
+      ? '<div class="temp-stats">' +
+        `<div class="temp-stat"><span class="temp-stat-label">Total services</span><strong class="temp-stat-value" translate="no">${String(params.services.length)}</strong></div>` +
+        `<div class="temp-stat"><span class="temp-stat-label">Enabled</span><strong class="temp-stat-value" translate="no">${String(enabledCount)}</strong></div>` +
+        `<div class="temp-stat"><span class="temp-stat-label">Customer apps</span><strong class="temp-stat-value" translate="no">${String(customerAppCount)}</strong></div>` +
+        `<div class="temp-stat"><span class="temp-stat-label">Org enrollments</span><strong class="temp-stat-value" translate="no">${String(totalOrgsEnabled)}</strong></div>` +
+        '</div>'
+      : '';
   return adminPage(
     'services',
     'Services',
-    '<section class="section section-first" aria-labelledby="services-h">' +
+    serviceStats +
+      '<section class="section section-first" aria-labelledby="services-h">' +
       `<h2 id="services-h">Services <span class="count">${String(params.services.length)}</span></h2>` +
       '<p class="section-text">Every 2earl service is defined here, not in login’s code: its address, scopes, permissions and roles. A service is then turned on for each organization that uses it, on the organization’s page under Organizations. Disabling a service stops it for everyone at once and keeps what organizations set up.</p>' +
       rows +
-      '<details class="panel"><summary class="panel-summary"><span>Register a new service</span></summary><div class="panel-body">' +
-      '<form method="post" action="/admin/services" class="stack-form">' +
+      '<details class="panel service-edit-panel"><summary class="panel-summary"><span>Register a new service</span></summary><div class="panel-body">' +
+      '<form method="post" action="/admin/services" class="stack-form service-form">' +
       '<input type="hidden" name="action" value="register">' +
       serviceFields(null) +
-      '<button class="button primary" type="submit">Register service</button></form></div></details>' +
+      '<div class="action-row"><button class="button primary" type="submit">Register service</button></div></form></div></details>' +
       '</section>',
     params,
     {
@@ -2575,13 +2736,16 @@ export function adminSettingsPage(
           })
           .join('');
       if (!fields) return '';
+      const changedCount =
+        (params.texts ?? []).filter((s) => TEXT_ITEMS[s.key].group === groupId && s.set).length +
+        params.settings.filter((s) => ITEMS[s.key].group === groupId && s.set).length;
       navLinks.push(`<a href="#set-${groupId}">${escapeHtml(group.name)}</a>`);
       return (
-        `<section class="section" aria-labelledby="set-${groupId}"><h2 id="set-${groupId}">${escapeHtml(group.name)}</h2>` +
+        `<section class="section" aria-labelledby="set-${groupId}"><h2 id="set-${groupId}">${escapeHtml(group.name)}${changedCount > 0 ? chip(`${String(changedCount)} changed`, 'brand') : ''}</h2>` +
         `<p class="section-text">${escapeHtml(group.about)}</p>` +
-        '<form method="post" action="/admin/settings" class="stack-form">' +
+        '<form method="post" action="/admin/settings" class="stack-form settings-form">' +
         `<input type="hidden" name="group" value="${groupId}">` +
-        fields +
+        `<div class="settings-grid">${fields}</div>` +
         (can
           ? '<div class="row-actions"><button class="button primary" type="submit" name="action" value="save">Save</button>' +
             '<details class="confirm-delete inline-confirm"><summary>Reset group…</summary>' +
@@ -2711,10 +2875,23 @@ export function adminDeletionsPage(
         '</li>',
     )
     .join('');
+  const activeDeletions = params.deletions.filter(
+    (d) => d.state === 'scheduled' || d.state === 'running',
+  ).length;
+  const failedDeletions = params.deletions.filter((d) => d.state === 'failed').length;
+  const pendingNoticeCount = params.pending.reduce((sum, p) => sum + p.count, 0);
+  const deletionStats =
+    '<div class="temp-stats">' +
+    `<div class="temp-stat"><span class="temp-stat-label">Shown</span><strong class="temp-stat-value" translate="no">${String(params.deletions.length)}</strong></div>` +
+    `<div class="temp-stat"><span class="temp-stat-label">Scheduled / running</span><strong class="temp-stat-value" translate="no">${String(activeDeletions)}</strong></div>` +
+    `<div class="temp-stat${failedDeletions > 0 ? ' is-warn' : ''}"><span class="temp-stat-label">Failed</span><strong class="temp-stat-value" translate="no">${String(failedDeletions)}</strong></div>` +
+    `<div class="temp-stat${pendingNoticeCount > 0 ? ' is-warn' : ''}"><span class="temp-stat-label">Pending notices</span><strong class="temp-stat-value" translate="no">${String(pendingNoticeCount)}</strong></div>` +
+    '</div>';
   return adminPage(
     'deletions',
     'Deletions',
-    filters +
+    deletionStats +
+      filters +
       '<section class="section" aria-labelledby="del-heading">' +
       '<h2 id="del-heading">Deletions</h2>' +
       '<p class="section-text">Access is taken away first, then the data. A step that fails is tried again on its own every 15 minutes; after eight tries it waits here.</p>' +
@@ -2848,10 +3025,10 @@ export function adminTemporaryPage(
       .join('');
   const openCreate = params.users.length === 0 || Boolean(params.error) || Boolean(prefill);
   const form = can
-    ? `<details id="temp-create" class="panel temp-create"${openCreate ? ' open' : ''}><summary>New temporary user</summary>` +
+    ? `<details id="temp-create" class="panel temp-create"${openCreate ? ' open' : ''}><summary class="panel-summary"><span>New temporary user</span></summary><div class="panel-body">` +
       '<form method="post" action="/admin/temporary" class="stack-form">' +
       '<input type="hidden" name="action" value="create">' +
-      '<div class="temp-form-grid">' +
+      '<div class="field-row">' +
       `<label class="field"><span>Who it’s for</span><input name="label" type="text" required maxlength="80" autocomplete="off" placeholder="e.g. OpenAI review" value="${escapeHtml(prefill?.label ?? '')}"></label>` +
       '<label class="field"><span>Purpose</span><select name="purpose">' +
       (Object.keys(PURPOSE_LABEL) as TemporaryPurpose[])
@@ -2861,6 +3038,8 @@ export function adminTemporaryPage(
         )
         .join('') +
       '</select></label>' +
+      '</div>' +
+      '<div class="field-row">' +
       `<label class="field"><span>Days until it is deleted</span><input name="days" type="number" min="1" max="${String(params.maxDays)}" value="${String(params.defaultDays)}" required></label>` +
       `<label class="field"><span>Organization</span><select name="org">${orgOptions}</select><span class="hint">It joins as a member, to see what members see.</span></label>` +
       '</div>' +
@@ -2869,7 +3048,7 @@ export function adminTemporaryPage(
       '<label class="confirm temp-option"><input type="checkbox" name="captcha_exempt" value="1"><span>Isn’t asked for a captcha (automated reviews)</span></label>' +
       '</div>' +
       `<p class="hint temp-domain-note">Its address will be at <code>${escapeHtml(params.domain)}</code>, such as <code>${escapeHtml(`calm-otter-42@${params.domain}`)}</code>. No mailbox is needed: login never sends mail there.</p>` +
-      '<div class="temp-form-actions"><button class="button primary" type="submit">Make temporary user</button></div></form></details>'
+      '<div class="temp-form-actions"><button class="button primary" type="submit">Make temporary user</button></div></form></div></details>'
     : '';
   const tickets = params.supportTickets ?? [];
   const supportTicketsSection =
@@ -2947,18 +3126,20 @@ export function adminApiKeysPage(
     'Platform API',
     (params.made
       ? '<div class="secret-once" role="status"><p class="section-text">Copy the key now: it isn’t shown again.</p>' +
-        `<p><code class="secret">${escapeHtml(params.made.key)}</code></p></div>`
+        `<p><span id="api-key-new" translate="no"><code class="secret">${escapeHtml(params.made.key)}</code></span> <button class="button secondary small temp-copy" type="button" data-copy="api-key-new" hidden>Copy</button></p></div>`
       : '') +
       '<section class="section" aria-labelledby="key-list">' +
       `<h2 id="key-list">Keys <span class="count">${String(params.keys.length)}</span></h2>` +
       (rows ? `<ul class="admin-list">${rows}</ul>` : '<p class="empty">No keys.</p>') +
-      '<details class="panel"><summary>New key</summary>' +
+      '<details class="panel api-key-panel"><summary class="panel-summary"><span>New key</span></summary><div class="panel-body">' +
       '<form method="post" action="/admin/api-keys" class="stack-form">' +
       '<input type="hidden" name="action" value="create">' +
+      '<div class="field-row">' +
       '<label class="field"><span>Name</span><input name="name" type="text" required maxlength="80" autocomplete="off" placeholder="e.g. Support desk sync"></label>' +
-      '<label class="field"><span>Role</span><select name="role"><option value="support">Support: read, and sign people out</option><option value="admin">Admin: users, organizations, sign-up, apps</option></select></label>' +
       '<label class="field"><span>Days until it expires</span><input name="days" type="number" min="1" max="730" placeholder="Never"></label>' +
-      '<button class="button primary" type="submit">Make key</button></form></details>' +
+      '</div>' +
+      '<label class="field"><span>Role</span><select name="role"><option value="support">Support: read, and sign people out</option><option value="admin">Admin: users, organizations, sign-up, apps</option></select></label>' +
+      '<div class="action-row"><button class="button primary" type="submit">Make key</button></div></form></div></details>' +
       `<p class="hint">Base URL <code>${escapeHtml(params.issuer)}/api/v1/admin</code>, with <code>Authorization: Bearer</code> and the key. The reference is at <a href="/docs/api">/docs/api</a>, the OpenAPI document at <a href="/docs/openapi.json">/docs/openapi.json</a>.</p>` +
       '</section>',
     params,

@@ -3577,6 +3577,58 @@ export const tr: Catalog = {
     'Bearer … or Splunk …': 'Bearer … veya Splunk …',
     'View open support access tickets from organization owners and create a temporary support user in one click from Temporary users.':
       'Kurum sahiplerinin açtığı destek erişim taleplerini görüntüleyin ve Geçici kullanıcılar sayfasından tek tıkla geçici destek kullanıcısı oluşturun.',
+    'Find by email address, name or user ID': 'E-posta, ad veya kullanıcı kimliğiyle ara',
+    'Find by email, name or user ID': 'E-posta, ad veya kullanıcı kimliğiyle ara',
+    'Sort order': 'Sıralama',
+    'Newest first': 'Önce en yeni',
+    'Oldest first': 'Önce en eski',
+    'Per page': 'Sayfa başına',
+    '25 / page': '25 / sayfa',
+    '50 / page': '50 / sayfa',
+    '100 / page': '100 / sayfa',
+    '200 / page': '200 / sayfa',
+    Reset: 'Sıfırla',
+    'Filter accounts': 'Hesapları filtrele',
+    Active: 'Aktif',
+    'Customer apps': 'Müşteri uygulamaları',
+    'Search events by email, user ID, IP, app or detail':
+      'Olayları e-posta, kullanıcı kimliği, IP, uygulama veya ayrıntıya göre ara',
+    'Search email, user ID, IP, org or detail':
+      'E-posta, kullanıcı kimliği, IP, kurum veya ayrıntı ara',
+    'Time range': 'Zaman aralığı',
+    'All (90 days)': 'Tümü (90 gün)',
+    'Last 24 hours': 'Son 24 saat',
+    'Showing {0} events (up to {1} per page, times in UTC)':
+      '{0} olay gösteriliyor (sayfa başına en fazla {1}, saatler UTC)',
+    'Total services': 'Toplam hizmet',
+    'Org enrollments': 'Kurum kayıtları',
+    Shown: 'Gösterilen',
+    'Scheduled / running': 'Planlanan / süren',
+    'Pending notices': 'Bekleyen bildirimler',
+    '{0} changed': '{0} değiştirildi',
+    '{0} open help': '{0} açık yardım',
+    '{0} open support help request': '{0} açık destek yardım talebi',
+    '{0} open support help requests': '{0} açık destek yardım talebi',
+    'Find someone by email address, name or user ID, filter by status (active, suspended, staff, managed, no second factor), and switch sort order or page size.':
+      'Bir kişiyi e-posta adresi, ad veya kullanıcı kimliğiyle bulun; duruma göre (aktif, askıda, personel, yönetilen, ikinci doğrulamasız) filtreleyin ve sıralama veya sayfa boyutunu değiştirin.',
+    'Short-lived accounts for app directory reviewers, demos, pilots, or troubleshooting open organization help requests.':
+      'Uygulama dizini inceleyicileri, demolar, pilotlar veya açık kurum yardım taleplerini incelemek için kısa süreli hesaplar.',
+    'View open support help requests from customer organizations and spin up a temporary user for that organization in one click.':
+      'Müşteri kurumların açık destek yardım taleplerini görün ve tek tıkla o kurum için geçici kullanıcı oluşturun.',
+    'Create a temporary user with a generated @2earl.com address and password, rotate its password, extend its expiry, or delete it early.':
+      'Otomatik @2earl.com adresi ve parolasıyla geçici kullanıcı oluşturun, parolasını yenileyin, süresini uzatın veya erken silin.',
+    'Temporary addresses have no mailbox; copy the password when shown.':
+      'Geçici adreslerin posta kutusu yoktur; parola gösterildiğinde kopyalayın.',
+    'Expired temporary users and their data across services are deleted automatically.':
+      'Süresi dolan geçici kullanıcılar ve hizmetlerdeki verileri otomatik olarak silinir.',
+    'API keys for automation and support tooling calling /api/v1/admin.':
+      '/api/v1/admin uç noktasını çağıran otomasyon ve destek araçları için API anahtarları.',
+    'Create scoped Admin or Support API keys with optional expiry dates and revoke them immediately.':
+      'İsteğe bağlı son kullanma tarihli Yönetici veya Destek API anahtarları oluşturun ve istediğiniz an iptal edin.',
+    'Keys never act on the owner or other staff and cannot change settings or staff roles.':
+      'Anahtarlar hiçbir zaman sahip veya diğer personel üzerinde işlem yapamaz; ayarları veya personel rollerini değiştiremez.',
+    'Search by email, user ID, IP network, app, or event detail, filter by event category and time range (24h, 7d, 30d, 90d), and page through results.':
+      'E-posta, kullanıcı kimliği, IP ağı, uygulama veya olay ayrıntısına göre arayın; olay kategorisi ve zaman aralığına (24s, 7g, 30g, 90g) göre filtreleyip sayfalar arasında gezinin.',
     Ticket: 'Talep',
     'Only an organization owner can let 2earl staff in.':
       '2earl personeline yalnızca bir kurum sahibi izin verebilir.',
