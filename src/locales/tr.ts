@@ -3462,7 +3462,8 @@ export const tr: Catalog = {
     'Columns:': 'Sütunlar:',
     'UTF-8 text or CSV, up to 100 rows per batch.':
       'UTF-8 metin veya CSV, tek seferde en fazla 100 satır.',
-    'Default role when omitted': 'Belirtilmediğinde varsayılan rol',
+    'Default when omitted': 'Belirtilmediğinde varsayılan',
+    'Organization access': 'Kurum yetkisi',
     'Active · Read-only': 'Aktif · Salt okunur',
     'Share this ticket ID with 2earl support. They can inspect read-only data or spin up a temporary support user if needed.':
       'Bu talep kimliğini 2earl desteğiyle paylaşın. Gerekirse salt okunur verileri inceleyebilir veya geçici destek kullanıcısı oluşturabilirler.',

@@ -543,7 +543,7 @@ export function orgPage(params: {
         '<input name="display_name" type="text" maxlength="80" autocomplete="off" placeholder="Ali Yılmaz"></label>' +
         '</div>' +
         '<div class="field-row">' +
-        '<label class="field"><span>Role</span><select name="role">' +
+        '<label class="field"><span>Organization access</span><select name="role">' +
         '<option value="member">Member</option><option value="auditor">Auditor (read-only)</option><option value="admin">Admin</option></select></label>' +
         '<label class="field"><span>Send password to email <span class="optional">(optional)</span></span>' +
         '<input name="delivery_email" type="email" maxlength="254" autocomplete="off" spellcheck="false" placeholder="person@company.com">' +
@@ -588,7 +588,7 @@ export function orgPage(params: {
           '<p class="hint">Columns: <code>email,role</code>. UTF-8 text or CSV, up to 100 rows per batch.</p>' +
           '</div>' +
           '</div>' +
-          '<div class="bulk-actions"><label class="field invite-role"><span>Default role when omitted</span><select name="role">' +
+          '<div class="bulk-actions"><label class="field invite-role"><span>Default when omitted</span><select name="role">' +
           '<option value="member">Member</option><option value="auditor">Auditor (read-only)</option><option value="admin">Admin</option></select></label>' +
           '<button class="button primary" type="submit">Send invitations</button></div>' +
           '</form></div></details>' +
