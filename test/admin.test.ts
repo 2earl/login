@@ -494,6 +494,39 @@ describe('long lists in /admin (DESIGN §4.52)', () => {
     ).text();
     expect(found).toContain('1 account matching');
     expect(found).toContain('bulk104@example.com');
+
+    // Status filter + custom page size work together with keyset pagination.
+    const suspendedOnly = await (
+      await call(app, '/admin/users?filter=suspended&limit=25', { cookies: as(owner) })
+    ).text();
+    expect(suspendedOnly).toContain('0 accounts');
+  });
+
+  it('searches, filters by time range, and keyset-pages /admin/log', async () => {
+    await giveOwnerAFactor();
+    await env.DB.batch(
+      Array.from({ length: 55 }, (_, i) =>
+        env.DB.prepare(
+          `INSERT INTO audit_events (id, at, event, ip_prefix, detail)
+           VALUES (?, ?, 'login.succeeded', '203.0.113.0/24', ?)`,
+        ).bind(`ev-${String(i).padStart(3, '0')}`, NOW - i * 10, JSON.stringify({ seq: i })),
+      ),
+    );
+    const page1 = await (
+      await call(app, '/admin/log?limit=50&range=24h', { cookies: as(owner) })
+    ).text();
+    expect(page1).toContain('Showing 50 events');
+    const nextHref = /href="(\/admin\/log\?[^"]*after=[^"]+)">Next page/.exec(page1)?.[1] ?? '';
+    expect(nextHref).not.toBe('');
+    const page2 = await (
+      await call(app, nextHref.replaceAll('&amp;', '&'), { cookies: as(owner) })
+    ).text();
+    expect(page2).toContain('First page');
+
+    const searched = await (
+      await call(app, '/admin/log?q=203.0.113.0', { cookies: as(owner) })
+    ).text();
+    expect(searched).toContain('203.0.113.0/24');
   });
 
   it('page organizations, filtered and searched in the database', async () => {

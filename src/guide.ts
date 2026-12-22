@@ -204,7 +204,7 @@ const ADMIN: Guide = {
       href: '/admin/users',
       intro: 'Everyone with a 2earl account.',
       can: [
-        'Find someone by email address or name.',
+        'Find someone by email address, name or user ID, filter by status (active, suspended, staff, managed, no second factor), and switch sort order or page size.',
         'Sign someone out everywhere: their sessions end and their apps are disconnected; they can sign in again.',
         'Suspend an account so it can’t sign in, reactivate it, reset its second factor or delete it.',
       ],
@@ -338,13 +338,44 @@ const ADMIN: Guide = {
       ],
     },
     {
+      id: 'temporary',
+      icon: 'users',
+      title: 'Temporary users',
+      href: '/admin/temporary',
+      intro:
+        'Short-lived accounts for app directory reviewers, demos, pilots, or troubleshooting open organization help requests.',
+      can: [
+        'View open support help requests from customer organizations and spin up a temporary user for that organization in one click.',
+        'Create a temporary user with a generated @2earl.com address and password, rotate its password, extend its expiry, or delete it early.',
+      ],
+      know: [
+        'Temporary addresses have no mailbox; copy the password when shown.',
+        'Expired temporary users and their data across services are deleted automatically.',
+      ],
+    },
+    {
+      id: 'apikeys',
+      icon: 'key',
+      title: 'Platform API',
+      href: '/admin/api-keys',
+      intro: 'API keys for automation and support tooling calling /api/v1/admin.',
+      can: [
+        'Create scoped Admin or Support API keys with optional expiry dates and revoke them immediately.',
+      ],
+      know: [
+        'Keys never act on the owner or other staff and cannot change settings or staff roles.',
+      ],
+    },
+    {
       id: 'log',
       icon: 'log',
       title: 'Security log',
       href: '/admin/log',
       intro:
         'Sign-ins, changes to accounts and organizations, and what staff did, for the last 90 days.',
-      can: ['Filter by kind of event, and open the person or organization an event is about.'],
+      can: [
+        'Search by email, user ID, IP network, app, or event detail, filter by event category and time range (24h, 7d, 30d, 90d), and page through results.',
+      ],
       know: ['Times are in UTC. Addresses are shortened to their network, not kept whole.'],
     },
   ],

@@ -129,7 +129,7 @@ import {
 import { notFoundPage } from './pages';
 import { deliverAccountEvents, eventBacklog, retryDeadEvents } from './account-events';
 import { mailHealth } from './mail-health';
-import { ADMIN_PAGE, pageOf, parseCursor } from './paging';
+import { ADMIN_PAGE, cursorOf, pageOf, parseCursor } from './paging';
 import { createPlatformKey, listPlatformKeys, revokePlatformKey } from './platform-api';
 import { passwordState, requirePasswordChange, unlockPassword } from './passwords';
 import { captchaSecretSet, clearCaptchaSecret, saveCaptchaSecret } from './captcha';
@@ -325,8 +325,12 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
                   (SELECT COUNT(*) FROM organizations WHERE kind = 'customer' AND status = 'suspended') AS suspended_orgs,
                   (SELECT COUNT(*) FROM organizations o WHERE o.kind = 'customer'
                      AND NOT EXISTS (SELECT 1 FROM org_services s WHERE s.org_id = o.id)) AS unused,
-                  (SELECT COUNT(*) FROM staff) AS staff`,
+                  (SELECT COUNT(*) FROM staff) AS staff,
+                  (SELECT COUNT(*) FROM temporary_users WHERE expires_at > ?1) AS temp_users,
+                  (SELECT COUNT(*) FROM support_access s JOIN organizations o ON o.id = s.org_id AND o.status = 'active'
+                     WHERE s.ended_at IS NULL AND s.expires_at > ?1) AS open_support`,
           )
+          .bind(now)
           .first<{
             users: number;
             suspended: number;
@@ -334,6 +338,8 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
             suspended_orgs: number;
             unused: number;
             staff: number;
+            temp_users: number;
+            open_support: number;
           }>(),
         db
           .prepare(
@@ -379,6 +385,8 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         suspendedOrgs: counts?.suspended_orgs ?? 0,
         unusedOrgs: counts?.unused ?? 0,
         staff: counts?.staff ?? 0,
+        tempUsers: counts?.temp_users ?? 0,
+        openSupport: counts?.open_support ?? 0,
         apps: (await resolveAllServices(c.env)).map((service) => {
           const row = perApp.results.find((r) => r.service === service.id);
           return {
@@ -412,22 +420,39 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
 
   // ---- Users --------------------------------------------------------------------------------
 
+  type UserFilter = 'all' | 'active' | 'suspended' | 'staff' | 'managed' | 'no_mfa';
+  type UserSort = 'newest' | 'oldest';
+
   const USERS_WHERE = `(?1 = '' OR u.primary_email LIKE ?2 ESCAPE '\\' OR u.display_name LIKE ?2 ESCAPE '\\'
           OR u.id = ?1
-          OR u.id IN (SELECT user_id FROM identities WHERE email LIKE ?2 ESCAPE '\\'))`;
+          OR u.id IN (SELECT user_id FROM identities WHERE email LIKE ?2 ESCAPE '\\'))
+        AND (?6 = 'all'
+          OR (?6 = 'active' AND u.status = 'active')
+          OR (?6 = 'suspended' AND u.status = 'suspended')
+          OR (?6 = 'staff' AND EXISTS (SELECT 1 FROM staff s WHERE s.user_id = u.id))
+          OR (?6 = 'managed' AND u.managed_by IS NOT NULL)
+          OR (?6 = 'no_mfa' AND NOT EXISTS (SELECT 1 FROM mfa_factors f WHERE f.user_id = u.id)))`;
   const likeOf = (query: string) => `%${query.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
 
   /**
-   * Accounts, oldest first; with `query`, those whose address or name contains it. A page of
-   * `limit` after `after` (DESIGN §4.52), and the cursor of the next.
+   * Accounts with keyset pagination, status/attribute filter, and sort order (built for millions
+   * of users via composite indexes on `users(created_at, id)` and `users(status, created_at, id)`).
    */
   async function listUsers(
     c: AppContext,
     query = '',
     after: { at: number; id: string } | null = null,
     limit = ADMIN_PAGE,
+    filter: UserFilter = 'all',
+    sort: UserSort = 'newest',
   ): Promise<{ users: AdminUser[]; next: string | null }> {
     const like = likeOf(query);
+    const cursorClause =
+      sort === 'oldest'
+        ? '(?3 IS NULL OR u.created_at > ?3 OR (u.created_at = ?3 AND u.id > ?4))'
+        : '(?3 IS NULL OR u.created_at < ?3 OR (u.created_at = ?3 AND u.id < ?4))';
+    const orderClause =
+      sort === 'oldest' ? 'u.created_at ASC, u.id ASC' : 'u.created_at DESC, u.id DESC';
     const { results } = await c.env.DB.prepare(
       `SELECT u.id, u.status, u.display_name, u.primary_email, u.created_at,
               (SELECT subject FROM identities WHERE user_id = u.id AND provider = 'google') AS subject,
@@ -439,10 +464,10 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
               (SELECT role FROM staff s WHERE s.user_id = u.id) AS staff_role
        FROM users u
        WHERE ${USERS_WHERE}
-         AND (?3 IS NULL OR u.created_at > ?3 OR (u.created_at = ?3 AND u.id > ?4))
-       ORDER BY u.created_at, u.id LIMIT ?5`,
+         AND ${cursorClause}
+       ORDER BY ${orderClause} LIMIT ?5`,
     )
-      .bind(query, like, after?.at ?? null, after?.id ?? '', limit + 1)
+      .bind(query, like, after?.at ?? null, after?.id ?? '', limit + 1, filter)
       .all<{
         id: string;
         status: string;
@@ -477,23 +502,38 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     return { users, next };
   }
 
-  /** How many accounts match `query`, for the count above the list. */
-  async function countUsers(c: AppContext, query = ''): Promise<number> {
-    const row = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM users u WHERE ${USERS_WHERE}`)
-      .bind(query, likeOf(query))
+  /** How many accounts match `query` and `filter`, for the count above the list. */
+  async function countUsers(
+    c: AppContext,
+    query = '',
+    filter: UserFilter = 'all',
+  ): Promise<number> {
+    const row = await c.env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM users u WHERE ${USERS_WHERE.replaceAll('?6', '?3')}`,
+    )
+      .bind(query, likeOf(query), filter)
       .first<{ n: number }>();
     return row?.n ?? 0;
   }
 
-  /** One page of /admin/users, from the request's `q` and `after`. */
+  /** One page of /admin/users, from the request's `q`, `filter`, `sort`, `limit`, and `after`. */
   async function usersView(c: AppContext) {
     const query = (c.req.query('q') ?? '').trim().slice(0, 254);
     const after = parseCursor(c.req.query('after'));
+    const rawFilter = c.req.query('filter') ?? 'all';
+    const filter: UserFilter = (
+      ['all', 'active', 'suspended', 'staff', 'managed', 'no_mfa'] as const
+    ).includes(rawFilter as UserFilter)
+      ? (rawFilter as UserFilter)
+      : 'all';
+    const sort: UserSort = c.req.query('sort') === 'oldest' ? 'oldest' : 'newest';
+    const rawLimit = Number(c.req.query('limit') ?? ADMIN_PAGE);
+    const limit = rawLimit === 25 || rawLimit === 50 || rawLimit === 100 ? rawLimit : ADMIN_PAGE;
     const [{ users, next }, total] = await Promise.all([
-      listUsers(c, query, after),
-      countUsers(c, query),
+      listUsers(c, query, after, limit, filter, sort),
+      countUsers(c, query, filter),
     ]);
-    return { users, next, total, query, paged: after !== null };
+    return { users, next, total, query, filter, sort, limit, paged: after !== null };
   }
 
   app.get('/admin/users', async (c) => {
@@ -1874,15 +1914,43 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
   app.get('/admin/log', async (c) => {
     const who = await staff(c);
     if (who instanceof Response) return who;
+    const now = deps.now();
     const requested = c.req.query('event') ?? '';
     const filter = LOG_FILTERS.some(([value]) => value === requested) ? requested : '';
+    const query = (c.req.query('q') ?? '').trim().slice(0, 200);
+    const rawRange = c.req.query('range') ?? 'all';
+    const range: 'all' | '24h' | '7d' | '30d' =
+      rawRange === '24h' || rawRange === '7d' || rawRange === '30d' ? rawRange : 'all';
+    const since =
+      range === '24h'
+        ? now - 86_400
+        : range === '7d'
+          ? now - 7 * 86_400
+          : range === '30d'
+            ? now - 30 * 86_400
+            : 0;
+    const rawLimit = Number(c.req.query('limit') ?? LOG_LIMIT);
+    const limit = rawLimit === 50 || rawLimit === 100 || rawLimit === 200 ? rawLimit : LOG_LIMIT;
+    const after = parseCursor(c.req.query('after'));
+    const like = likeOf(query);
     const { results } = await c.env.DB.prepare(
-      `SELECT e.at, e.event, e.client_id, e.ip_prefix, e.detail, e.actor_user_id, u.primary_email
+      `SELECT e.id, e.at, e.event, e.client_id, e.ip_prefix, e.detail, e.actor_user_id, u.primary_email
        FROM audit_events e LEFT JOIN users u ON u.id = e.actor_user_id
-       WHERE e.event LIKE ? ORDER BY e.at DESC, e.id LIMIT ?`,
+       WHERE e.event LIKE ?1
+         AND e.at >= ?2
+         AND (?3 = ''
+           OR e.event LIKE ?4 ESCAPE '\\'
+           OR u.primary_email LIKE ?4 ESCAPE '\\'
+           OR e.actor_user_id = ?3
+           OR e.client_id LIKE ?4 ESCAPE '\\'
+           OR e.ip_prefix LIKE ?4 ESCAPE '\\'
+           OR e.detail LIKE ?4 ESCAPE '\\')
+         AND (?5 IS NULL OR e.at < ?5 OR (e.at = ?5 AND e.id < ?6))
+       ORDER BY e.at DESC, e.id DESC LIMIT ?7`,
     )
-      .bind(`${filter}%`, LOG_LIMIT)
+      .bind(`${filter}%`, since, query, like, after?.at ?? null, after?.id ?? '', limit + 1)
       .all<{
+        id: string;
         at: number;
         event: string;
         client_id: string | null;
@@ -1891,14 +1959,26 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         actor_user_id: string | null;
         primary_email: string | null;
       }>();
+    const hasMore = results.length > limit;
+    const slice = hasMore ? results.slice(0, limit) : results;
+    const last = slice[slice.length - 1];
+    const next = hasMore && last ? cursorOf(last.at, last.id) : null;
     return c.html(
       adminLogPage({
         role: who.role,
         filter,
-        limit: LOG_LIMIT,
-        events: results.map((row) => ({
+        query,
+        range,
+        limit,
+        next,
+        paged: after !== null,
+        events: slice.map((row) => ({
           at: row.at,
           event: row.event,
+          actorUserId:
+            row.actor_user_id && !row.actor_user_id.startsWith('deleted:')
+              ? row.actor_user_id
+              : null,
           account:
             row.primary_email ??
             (row.actor_user_id?.startsWith('deleted:') ? 'deleted account' : row.actor_user_id),
