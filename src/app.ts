@@ -114,6 +114,14 @@ import { registerOrgApiRoutes } from './org-api';
 import { registerPasskeyRoutes } from './passkey-routes';
 import { registerPasswordRoutes } from './password-routes';
 import { registerPlatformApiRoutes } from './platform-api';
+import {
+  APP_BRAND_COOKIE,
+  APP_BRAND_COOKIE_MAX_AGE,
+  brandText,
+  flowClientId,
+  pickAppBrand,
+  withAppBrand,
+} from './app-brand';
 import { rebrand, rebranded, setInstanceEnv } from './instance';
 import { passwordState } from './passwords';
 import { captchaFor } from './captcha';
@@ -429,7 +437,25 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       await saveAccountLocale(c.env.DB, deps.now(), session.user.id, locale);
       session.user.locale = locale;
     }
-    await withLocale({ locale, url: new URL(c.req.url) }, () => next());
+    // The product whose app sent the person here (DESIGN §4.59): its name on the sign-in pages and
+    // emails. Not in the signed-in account, which is everyone's, nor where an authenticator app is
+    // added, which lists the account under 2earl's name.
+    const url = new URL(c.req.url);
+    const clientId = flowClientId(url);
+    const rememberedApp = readCookie(c.req.header('Cookie'), APP_BRAND_COOKIE) ?? null;
+    const flowApp = pickAppBrand(clientId, rememberedApp);
+    const inAccount = session !== null && isShellPath(c.req.path) && !mfaGate(c.env, session);
+    const app = inAccount || c.req.path === '/account/security/totp' ? null : flowApp;
+    await withLocale({ locale, url }, () => withAppBrand(app, () => next()));
+    if (c.req.method === 'GET' && clientId) {
+      if (flowApp) {
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-argument -- Hono types a '*' middleware's context as any
+        setCookie(c, APP_BRAND_COOKIE, flowApp.id, APP_BRAND_COOKIE_MAX_AGE);
+      } else if (rememberedApp) {
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-argument -- as above
+        clearCookie(c, APP_BRAND_COOKIE);
+      }
+    }
     // After the route: a cookie set before it can be lost when the route builds its own response.
     // Signed in, the cookie follows the account, whose language another app may have changed.
     const remembered = readCookie(c.req.header('Cookie'), LOCALE_COOKIE);
@@ -454,13 +480,16 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     const type = c.res.headers.get('Content-Type') ?? '';
     if (locale === DEFAULT_LOCALE) {
       // Another company's instance (DESIGN §4.48): its name and links, in English too.
-      if (type.startsWith('text/html') && rebranded(c.env)) {
+      if (type.startsWith('text/html') && (app || rebranded(c.env))) {
         const html = await c.res.text();
         const headers = new Headers(c.res.headers);
         headers.delete('Content-Length');
-        c.res = new Response(rebrand(html, c.env), { status: c.res.status, headers });
+        c.res = new Response(brandText(rebrand(html, c.env), app), {
+          status: c.res.status,
+          headers,
+        });
       }
-      return;
+      if (!app || !type.startsWith('application/json')) return;
     }
     // Messages written for people in JSON answers to our own pages (passkeys).
     if (type.startsWith('application/json') && !c.req.path.startsWith('/oauth/')) {
@@ -469,7 +498,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
       try {
         const data = JSON.parse(text) as Record<string, unknown>;
         if (typeof data.message !== 'string') return;
-        data.message = translate(data.message, locale);
+        data.message = brandText(translate(data.message, locale), app);
         const headers = new Headers(c.res.headers);
         headers.delete('Content-Length');
         c.res = new Response(JSON.stringify(data), { status: c.res.status, headers });
@@ -482,7 +511,7 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     const html = await c.res.text();
     const headers = new Headers(c.res.headers);
     headers.delete('Content-Length');
-    c.res = new Response(rebrand(localizeHtml(html, locale), c.env), {
+    c.res = new Response(brandText(rebrand(localizeHtml(html, locale), c.env), app), {
       status: c.res.status,
       headers,
     });

@@ -2302,6 +2302,25 @@ list says so.
 
 Service accounts are not people on a team: a team-only service gives them nothing.
 
+### 4.59 A product's own name on the way in (2026-12-22)
+
+Asked for by the owner on 2026-12-22: people who use Emanet should read as little about 2earl as
+possible, sign-in included. Nothing changes for the other apps.
+
+- **Who gets it.** `src/app-brand.ts` lists products with their own name and the exact client IDs
+  of their apps (Emanet: Kurumsal, Saha, Merkez). The client on the request decides: `client_id`
+  on `/authorize` and `/oidc/logout`, or inside `/login`'s `return_to`. `__Host-flow-app` keeps it
+  for 30 minutes, for the pages without a `return_to` (code, second factor); a request that names
+  another client drops it. An unknown client never gets a name: the page keeps 2earl's.
+- **What changes.** The name and the mark in the header, the title, the sentences, and the emails
+  sent on the way (subject, text and sender name). `brandText` rewrites the finished page after
+  translation, like `rebrand` (§4.48), with Turkish suffixes. Where the product's name would be
+  untrue (signing out ends every app's session), the sentence speaks of "your account".
+- **What stays 2earl's.** The address `login.2earl.com`, the sending address, the terms, privacy
+  policy and imprint (2earl is who processes the account), the signed-in account pages, which are
+  the same for every app, and `/account/security/totp`, because authenticator apps list the
+  account as 2earl.
+
 ## 5. Protocol surface
 
 ### 5.1 Endpoints
