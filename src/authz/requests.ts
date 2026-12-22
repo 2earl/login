@@ -265,6 +265,50 @@ export async function openSupport(
   }));
 }
 
+export interface OpenSupportTicket extends SupportAccess {
+  orgId: string;
+  orgName: string;
+  grantedBy: string | null;
+}
+
+export async function listAllOpenSupport(
+  db: D1Database,
+  now: number,
+): Promise<OpenSupportTicket[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT s.id, s.org_id, o.name AS org_name, s.service, s.reason,
+              u.primary_email AS granted_by, s.created_at, s.expires_at
+       FROM support_access s
+       JOIN organizations o ON o.id = s.org_id AND o.status = 'active'
+       LEFT JOIN users u ON u.id = s.granted_by
+       WHERE s.ended_at IS NULL AND s.expires_at > ?
+       ORDER BY s.created_at DESC
+       LIMIT 100`,
+    )
+    .bind(now)
+    .all<{
+      id: string;
+      org_id: string;
+      org_name: string;
+      service: string;
+      reason: string;
+      granted_by: string | null;
+      created_at: number;
+      expires_at: number;
+    }>();
+  return results.map((r) => ({
+    id: r.id,
+    orgId: r.org_id,
+    orgName: r.org_name,
+    service: r.service,
+    reason: r.reason,
+    grantedBy: r.granted_by,
+    createdAt: r.created_at,
+    expiresAt: r.expires_at,
+  }));
+}
+
 /**
  * Daily clean-up: requests decided, withdrawn or lapsed, and support grants ended or run out,
  * more than {@link ACCESS_HISTORY_SECONDS} ago. They hold the reason someone typed.

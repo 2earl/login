@@ -943,10 +943,11 @@ export function orgAccessPage(params: {
         '<p class="section-text">2earl staff can’t see your organization’s data in an app unless an owner lets them in, for a few hours, to help. They can then read and change nothing. Each time they look is in the activity.</p>' +
         ((params.support ?? []).length
           ? `<ul class="admin-list">${(params.support ?? [])
-              .map(
-                (g) =>
+              .map((g, idx) => {
+                const codeId = `sup-id-${String(idx)}`;
+                return (
                   '<li class="admin-row"><div class="app-main">' +
-                  `<p class="app-name">${escapeHtml(g.service)}</p>` +
+                  `<p class="app-name">${escapeHtml(g.service)} <span class="tag tag-muted">Ticket</span> <code id="${codeId}" translate="no">${escapeHtml(g.id)}</code> <button class="button secondary small temp-copy" type="button" data-copy="${codeId}" hidden>Copy</button></p>` +
                   `<p class="app-meta">until ${formatDate(g.expiresAt)} · ${escapeHtml(g.reason)}</p></div>` +
                   (active && params.canGrantSupport
                     ? '<div class="row-actions">' +
@@ -954,12 +955,13 @@ export function orgAccessPage(params: {
                       hidden({ action: 'end', id: g.id }) +
                       '<button class="button secondary small" type="submit">End now</button></form></div>'
                     : '') +
-                  '</li>',
-              )
+                  '</li>'
+                );
+              })
               .join('')}</ul>`
           : '<p class="empty">Nobody from 2earl can see your data now.</p>') +
         (active && params.canGrantSupport
-          ? '<details class="panel"><summary class="panel-summary"><span>Let 2earl in</span></summary><div class="panel-body">' +
+          ? `<details class="panel support-grant"${(params.support ?? []).length === 0 ? ' open' : ''}><summary class="panel-summary"><span>Let 2earl in</span></summary><div class="panel-body">` +
             `<form method="post" action="${base}/access/support" class="stack-form">` +
             hidden({ action: 'grant' }) +
             `<label class="field"><span>App</span><select name="service">${(
@@ -970,7 +972,9 @@ export function orgAccessPage(params: {
             '<label class="field"><span>For how many hours (1 to 72)</span><input name="hours" type="number" min="1" max="72" value="24" required></label>' +
             '<label class="field"><span>What they should help with</span><input name="reason" type="text" required minlength="3" maxlength="300"></label>' +
             '<div class="action-row"><button class="button primary" type="submit">Let 2earl in</button></div></form></div></details>'
-          : '') +
+          : active
+            ? '<p class="note">Only an organization owner can let 2earl staff in.</p>'
+            : '') +
         '</section>';
   return page(
     `${org.name}: roles in apps`,

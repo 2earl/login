@@ -1,4 +1,5 @@
 import { NEVER_ASSIGNABLE } from './authz/login-manifest';
+import { listAllOpenSupport, openSupport } from './authz/requests';
 import { assignRole, listAssignments, revokeAssignment } from './authz/store';
 import type { Hono } from 'hono';
 import { revokeAllGrants } from './account';
@@ -1379,71 +1380,73 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     if (!org) return c.html(notFoundPage(), 404);
     const now = deps.now();
     const db = c.env.DB;
-    const [members, invitations, domains, activity, origin, enrolments] = await Promise.all([
-      db
-        .prepare(
-          `SELECT m.user_id, m.role, m.joined_at, u.primary_email, u.display_name, u.managed_by
+    const [members, invitations, domains, activity, origin, enrolments, support] =
+      await Promise.all([
+        db
+          .prepare(
+            `SELECT m.user_id, m.role, m.joined_at, u.primary_email, u.display_name, u.managed_by
            FROM org_members m JOIN users u ON u.id = m.user_id WHERE m.org_id = ?
            ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'auditor' THEN 2 ELSE 3 END,
                     m.joined_at LIMIT 1000`,
-        )
-        .bind(orgId)
-        .all<{
-          user_id: string;
-          role: string;
-          joined_at: number;
-          primary_email: string | null;
-          display_name: string | null;
-          managed_by: string | null;
-        }>(),
-      db
-        .prepare(
-          `SELECT email, role, expires_at FROM org_invitations
+          )
+          .bind(orgId)
+          .all<{
+            user_id: string;
+            role: string;
+            joined_at: number;
+            primary_email: string | null;
+            display_name: string | null;
+            managed_by: string | null;
+          }>(),
+        db
+          .prepare(
+            `SELECT email, role, expires_at FROM org_invitations
            WHERE org_id = ? AND expires_at > ? ORDER BY created_at LIMIT 100`,
-        )
-        .bind(orgId, now)
-        .all<{ email: string; role: string; expires_at: number }>(),
-      db
-        .prepare(
-          `SELECT domain, verified_at, managed_at FROM org_domains WHERE org_id = ? ORDER BY domain`,
-        )
-        .bind(orgId)
-        .all<{ domain: string; verified_at: number | null; managed_at: number | null }>(),
-      db
-        .prepare(
-          `SELECT e.at, e.event, u.primary_email FROM audit_events e
+          )
+          .bind(orgId, now)
+          .all<{ email: string; role: string; expires_at: number }>(),
+        db
+          .prepare(
+            `SELECT domain, verified_at, managed_at FROM org_domains WHERE org_id = ? ORDER BY domain`,
+          )
+          .bind(orgId)
+          .all<{ domain: string; verified_at: number | null; managed_at: number | null }>(),
+        db
+          .prepare(
+            `SELECT e.at, e.event, u.primary_email FROM audit_events e
            LEFT JOIN users u ON u.id = e.actor_user_id
            WHERE json_extract(e.detail, '$.org') = ? ORDER BY e.at DESC, e.id LIMIT 50`,
-        )
-        .bind(orgId)
-        .all<{ at: number; event: string; primary_email: string | null }>(),
-      db
-        .prepare(
-          `SELECT e.at, json_extract(e.detail, '$.via') AS via, u.primary_email FROM audit_events e
+          )
+          .bind(orgId)
+          .all<{ at: number; event: string; primary_email: string | null }>(),
+        db
+          .prepare(
+            `SELECT e.at, json_extract(e.detail, '$.via') AS via, u.primary_email FROM audit_events e
            LEFT JOIN users u ON u.id = e.actor_user_id
            WHERE e.event = 'org.created' AND json_extract(e.detail, '$.org') = ?
            ORDER BY e.at LIMIT 1`,
-        )
-        .bind(orgId)
-        .first<{ at: number; via: string | null; primary_email: string | null }>(),
-      db
-        .prepare(
-          `SELECT s.service, s.enrolled_at, u.primary_email,
+          )
+          .bind(orgId)
+          .first<{ at: number; via: string | null; primary_email: string | null }>(),
+        db
+          .prepare(
+            `SELECT s.service, s.enrolled_at, u.primary_email,
                   (SELECT json_extract(e.detail, '$.via') FROM audit_events e
                     WHERE e.event = 'admin.org_app_enrolled'
                       AND json_extract(e.detail, '$.org') = s.org_id
                       AND json_extract(e.detail, '$.service') = s.service
                     ORDER BY e.at DESC LIMIT 1) AS via
            FROM org_services s LEFT JOIN users u ON u.id = s.enrolled_by WHERE s.org_id = ?`,
-        )
-        .bind(orgId)
-        .all<{
-          service: string;
-          enrolled_at: number;
-          primary_email: string | null;
-          via: string | null;
-        }>(),
-    ]);
+          )
+          .bind(orgId)
+          .all<{
+            service: string;
+            enrolled_at: number;
+            primary_email: string | null;
+            via: string | null;
+          }>(),
+        openSupport(db, orgId, now),
+      ]);
     // The organization sees that 2earl looked, at most once an hour per staff member (§4.29).
     const seen = await db
       .prepare(
@@ -1485,6 +1488,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
         by: e.primary_email,
         via: e.via,
       })),
+      support,
     };
     return c.html(
       adminOrgPage({
@@ -2255,18 +2259,26 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
     c: AppContext,
     view: AdminView,
     made: { email: string; password: string; expiresAt: number } | null = null,
+    prefill?: { org?: string; purpose?: TemporaryPurpose; label?: string },
   ) => {
-    const { results: orgs } = await c.env.DB.prepare(
-      "SELECT id, name FROM organizations WHERE status = 'active' ORDER BY name COLLATE NOCASE LIMIT 500",
-    ).all<{ id: string; name: string }>();
+    const now = deps.now();
+    const [{ results: orgs }, users, supportTickets] = await Promise.all([
+      c.env.DB.prepare(
+        "SELECT id, name FROM organizations WHERE status = 'active' ORDER BY name COLLATE NOCASE LIMIT 500",
+      ).all<{ id: string; name: string }>(),
+      listTemporaryUsers(c.env.DB),
+      listAllOpenSupport(c.env.DB, now),
+    ]);
     return adminTemporaryPage({
-      users: await listTemporaryUsers(c.env.DB),
+      users,
       orgs,
+      supportTickets,
       domain: temporaryDomain(c.env),
       defaultDays: setting('temp_users.default_days') / 86_400,
       maxDays: setting('temp_users.max_days') / 86_400,
-      now: deps.now(),
+      now,
       made,
+      ...(prefill ? { prefill } : {}),
       ...view,
     });
   };
@@ -2274,7 +2286,18 @@ export function registerAdminRoutes(app: Hono<AppEnv>, deps: Deps): void {
   app.get('/admin/temporary', async (c) => {
     const who = await staff(c);
     if (who instanceof Response) return who;
-    return c.html(await temporaryHtml(c, flash(c, who.role)));
+    const rawPurpose = c.req.query('purpose') as TemporaryPurpose | undefined;
+    const org = c.req.query('org')?.trim();
+    const label = c.req.query('label')?.trim().slice(0, 80);
+    const prefill =
+      org || label || (rawPurpose && PURPOSES.includes(rawPurpose))
+        ? {
+            ...(org ? { org } : {}),
+            ...(label ? { label } : {}),
+            ...(rawPurpose && PURPOSES.includes(rawPurpose) ? { purpose: rawPurpose } : {}),
+          }
+        : undefined;
+    return c.html(await temporaryHtml(c, flash(c, who.role), null, prefill));
   });
 
   app.post('/admin/temporary', async (c) => {

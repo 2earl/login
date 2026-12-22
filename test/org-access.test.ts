@@ -6,6 +6,7 @@ import { check } from '../src/authz/engine';
 import { mayDefineRole, mayGrant } from '../src/authz/grant';
 import { createApp } from '../src/app';
 import { setOAuthClock } from '../src/oauth';
+import { totpCode, totpStep } from '../src/totp';
 import {
   FakeGoogle,
   NOW,
@@ -442,6 +443,61 @@ describe('help from 2earl (phase 13e)', () => {
     ).toBe(false);
     const grant =
       (await env.DB.prepare('SELECT id FROM support_access').first<{ id: string }>())?.id ?? '';
+    // The open support grant is visible to 2earl staff on /admin/temporary and /admin/orgs/:id
+    // with a one-click link to create a temporary support user for the organization.
+    const totpPage = await (
+      await call(app, '/account/security/totp', {
+        cookies: { '__Host-session': sam.session },
+        ip: freshIp(),
+      })
+    ).text();
+    const secret = (/<code class="secret">([A-Z2-7 ]+)<\/code>/.exec(totpPage)?.[1] ?? '').replace(
+      / /g,
+      '',
+    );
+    await post(sam, '/account/security/totp', { code: await totpCode(secret, totpStep(NOW)) });
+    const adminTemp = await (
+      await call(app, '/admin/temporary', {
+        cookies: { '__Host-session': sam.session },
+        ip: freshIp(),
+      })
+    ).text();
+    expect(adminTemp).toContain('Open help requests');
+    expect(adminTemp).toContain('Import help');
+    expect(adminTemp).toContain(grant);
+    const adminOrg = await (
+      await call(app, `/admin/orgs/${orgId}`, {
+        cookies: { '__Host-session': sam.session },
+        ip: freshIp(),
+      })
+    ).text();
+    expect(adminOrg).toContain('Open help requests');
+    expect(adminOrg).toContain(grant);
+    // A 2earl admin (with write access) also gets the one-click prefill link to create a temporary
+    // support user for the organization.
+    const adm = await person('adm');
+    await makeStaff(adm.session, 'admin');
+    const admTotp = await (
+      await call(app, '/account/security/totp', {
+        cookies: { '__Host-session': adm.session },
+        ip: freshIp(),
+      })
+    ).text();
+    const admSecret = (
+      /<code class="secret">([A-Z2-7 ]+)<\/code>/.exec(admTotp)?.[1] ?? ''
+    ).replace(/ /g, '');
+    await post(adm, '/account/security/totp', {
+      code: await totpCode(admSecret, totpStep(NOW)),
+    });
+    const adminPrefill = await (
+      await call(app, `/admin/temporary?org=${orgId}&purpose=support&label=Support%3A+Acme`, {
+        cookies: { '__Host-session': adm.session },
+        ip: freshIp(),
+      })
+    ).text();
+    expect(adminPrefill).toContain('Make temporary user');
+    expect(adminPrefill).toContain('Support: Acme');
+    expect(adminPrefill).toContain('id="temp-create" class="panel temp-create" open>');
     await post(ada, `/orgs/${orgId}/access/support`, { action: 'end', id: grant });
     expect(await staffCan('emanet:cases.read')).toBe(false);
   });

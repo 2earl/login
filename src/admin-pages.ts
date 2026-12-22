@@ -1174,6 +1174,8 @@ export interface AdminOrgDetail {
   origin: { at: number; via: string | null; by: string | null } | null;
   /** When and how each app was turned on. */
   enrolments: { service: string; at: number; by: string | null; via: string | null }[];
+  /** Open "Help from 2earl" grants (support_access) for this organization. */
+  support?: { id: string; service: string; reason: string; createdAt: number; expiresAt: number }[];
 }
 
 /** Where an organization came from, in words, from org.created's `via`. */
@@ -1282,6 +1284,29 @@ export function adminOrgPage(
     )
     .join('');
   const manage = staffCan.manageOrgs(params.role);
+  const canMakeTemp = staffCan.manageUsers(params.role) && d.org.status === 'active';
+  const supportList = d.support ?? [];
+  const supportSection =
+    supportList.length > 0
+      ? '<section class="section" aria-labelledby="org-support-heading">' +
+        `<h2 id="org-support-heading">Open help requests <span class="count">${String(supportList.length)}</span></h2>` +
+        `<ul class="admin-list">${supportList
+          .map((s) => {
+            const tempHref = `/admin/temporary?org=${encodeURIComponent(d.org.id)}&purpose=support&label=${encodeURIComponent(`Support: ${d.org.name}`)}#temp-create`;
+            return (
+              '<li class="admin-row"><div class="app-main">' +
+              `<p class="app-name">${escapeHtml(s.service)}${chip('Ticket', 'brand')} <code translate="no">${escapeHtml(s.id)}</code></p>` +
+              `<p class="app-sub">${escapeHtml(s.reason)}</p>` +
+              facts([`Expires ${dateTime(s.expiresAt)} UTC`, `Made ${formatDate(s.createdAt)}`]) +
+              '</div>' +
+              (canMakeTemp
+                ? `<div class="row-actions"><a class="button primary small" href="${tempHref}">Make temporary user</a></div>`
+                : '') +
+              '</li>'
+            );
+          })
+          .join('')}</ul></section>`
+      : '';
   return adminPage(
     'orgs',
     d.org.name,
@@ -1298,6 +1323,7 @@ export function adminOrgPage(
       (manage ? `<div class="action-row">${orgManageForms(d.org)}</div>` : '') +
       '</div>' +
       '<p class="note">Opening this page shows in the organization’s activity as 2earl staff (not who).</p>' +
+      supportSection +
       appsSection(d.org, params.role, d.enrolments, params.customerServices) +
       '<section class="section" aria-labelledby="members-heading">' +
       `<h2 id="members-heading">Members <span class="count">${String(d.members.length)}</span></h2>` +
@@ -2722,12 +2748,24 @@ export function adminTemporaryPage(
   params: AdminView & {
     users: TemporaryUser[];
     orgs: { id: string; name: string }[];
+    supportTickets?: {
+      id: string;
+      orgId: string;
+      orgName: string;
+      service: string;
+      reason: string;
+      grantedBy: string | null;
+      createdAt: number;
+      expiresAt: number;
+    }[];
     domain: string;
     defaultDays: number;
     maxDays: number;
     now: number;
     /** Just made, or a new password: shown once. */
     made?: { email: string; password: string; expiresAt: number } | null;
+    /** Pre-filled from an open support ticket or link. */
+    prefill?: { org?: string; purpose?: TemporaryPurpose; label?: string };
   },
 ): string {
   const can = staffCan.manageUsers(params.role);
@@ -2798,21 +2836,28 @@ export function adminTemporaryPage(
       '</div>' +
       `<p class="hint">Sign in at <a href="/login/password" translate="no">/login/password</a>. Expires ${dateTime(params.made.expiresAt)} UTC.</p></div>`
     : '';
+  const prefill = params.prefill;
   const orgOptions =
     '<option value="">No organization</option>' +
     params.orgs
-      .map((o) => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.name)}</option>`)
+      .map(
+        (o) =>
+          `<option value="${escapeHtml(o.id)}"${prefill?.org === o.id ? ' selected' : ''}>${escapeHtml(o.name)}</option>`,
+      )
       .join('');
-  const openCreate = params.users.length === 0 || Boolean(params.error);
+  const openCreate = params.users.length === 0 || Boolean(params.error) || Boolean(prefill);
   const form = can
-    ? `<details class="panel temp-create"${openCreate ? ' open' : ''}><summary>New temporary user</summary>` +
+    ? `<details id="temp-create" class="panel temp-create"${openCreate ? ' open' : ''}><summary>New temporary user</summary>` +
       '<form method="post" action="/admin/temporary" class="stack-form">' +
       '<input type="hidden" name="action" value="create">' +
       '<div class="temp-form-grid">' +
-      '<label class="field"><span>Who it’s for</span><input name="label" type="text" required maxlength="80" autocomplete="off" placeholder="e.g. OpenAI review"></label>' +
+      `<label class="field"><span>Who it’s for</span><input name="label" type="text" required maxlength="80" autocomplete="off" placeholder="e.g. OpenAI review" value="${escapeHtml(prefill?.label ?? '')}"></label>` +
       '<label class="field"><span>Purpose</span><select name="purpose">' +
       (Object.keys(PURPOSE_LABEL) as TemporaryPurpose[])
-        .map((p) => `<option value="${p}">${escapeHtml(PURPOSE_LABEL[p])}</option>`)
+        .map(
+          (p) =>
+            `<option value="${p}"${prefill?.purpose === p ? ' selected' : ''}>${escapeHtml(PURPOSE_LABEL[p])}</option>`,
+        )
         .join('') +
       '</select></label>' +
       `<label class="field"><span>Days until it is deleted</span><input name="days" type="number" min="1" max="${String(params.maxDays)}" value="${String(params.defaultDays)}" required></label>` +
@@ -2825,11 +2870,39 @@ export function adminTemporaryPage(
       `<p class="hint temp-domain-note">Its address will be at <code>${escapeHtml(params.domain)}</code>, such as <code>${escapeHtml(`calm-otter-42@${params.domain}`)}</code>. No mailbox is needed: login never sends mail there.</p>` +
       '<div class="temp-form-actions"><button class="button primary" type="submit">Make temporary user</button></div></form></details>'
     : '';
+  const tickets = params.supportTickets ?? [];
+  const supportTicketsSection =
+    tickets.length > 0
+      ? '<section class="section" aria-labelledby="temp-support-heading">' +
+        `<h2 id="temp-support-heading">Open help requests <span class="count">${String(tickets.length)}</span></h2>` +
+        '<p class="section-text">Organizations that let 2earl staff in to help. Create a temporary user for the organization if you need to sign in and assist them.</p>' +
+        `<ul class="admin-list">${tickets
+          .map((t) => {
+            const href = `/admin/temporary?org=${encodeURIComponent(t.orgId)}&purpose=support&label=${encodeURIComponent(`Support: ${t.orgName}`)}#temp-create`;
+            return (
+              '<li class="admin-row"><div class="app-main">' +
+              `<p class="app-name"><a href="/admin/orgs/${escapeHtml(t.orgId)}">${escapeHtml(t.orgName)}</a>${chip(t.service, 'brand')} <code translate="no">${escapeHtml(t.id)}</code></p>` +
+              `<p class="app-sub">${escapeHtml(t.reason)}</p>` +
+              facts([
+                `Expires ${dateTime(t.expiresAt)} UTC`,
+                t.grantedBy ? escapeHtml(t.grantedBy) : null,
+                `Made ${formatDate(t.createdAt)}`,
+              ]) +
+              '</div>' +
+              (can
+                ? `<div class="row-actions"><a class="button primary small" href="${href}">Make temporary user</a></div>`
+                : '') +
+              '</li>'
+            );
+          })
+          .join('')}</ul></section>`
+      : '';
   return adminPage(
     'temporary',
     'Temporary users',
     made +
       stats +
+      supportTicketsSection +
       '<section class="section" aria-labelledby="temp-list">' +
       `<h2 id="temp-list">Temporary users <span class="count">${String(params.users.length)}</span></h2>` +
       (rows ? `<ul class="admin-list">${rows}</ul>` : '<p class="empty">No temporary users.</p>') +

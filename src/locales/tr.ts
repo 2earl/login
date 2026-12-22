@@ -3430,6 +3430,12 @@ export const tr: Catalog = {
     'Delete role': 'Rolü sil',
     'One or more actions aren’t available in this organization.':
       'Bir veya daha fazla işlem bu kurumda kullanılamaz.',
+    Ticket: 'Talep',
+    'Only an organization owner can let 2earl staff in.':
+      '2earl personeline yalnızca bir kurum sahibi izin verebilir.',
+    'Open help requests': 'Açık yardım talepleri',
+    'Organizations that let 2earl staff in to help. Create a temporary user for the organization if you need to sign in and assist them.':
+      '2earl personeline yardım için izin veren kurumlar. Giriş yapıp destek vermeniz gerekiyorsa kurum için geçici kullanıcı oluşturun.',
     'This deletes the account and its data across services.':
       'Bu işlem hesabı ve servislerdeki verilerini siler.',
     'Delete permanently': 'Kalıcı olarak sil',
