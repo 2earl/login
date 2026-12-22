@@ -5,7 +5,7 @@ import { resolveService, resolveAuthzOfDb, resolveSystemRoleDb } from '../servic
 import { parseCondition, type Condition } from './conditions';
 import { effective, resourceKey } from './engine';
 import { NEVER_ASSIGNABLE } from './login-manifest';
-import { CUSTOM_ROLE_PATTERN, serviceOf } from './types';
+import { CUSTOM_ROLE_PATTERN, scopedPermissions, serviceOf } from './types';
 import { setting } from '../config';
 
 /**
@@ -42,7 +42,7 @@ export type RoleResult =
         | 'not_found';
     };
 
-/** The permissions a custom role may hold: the service's own, never the ones that make owners. */
+/** The permissions a custom role may hold: only the service's org-scoped ones, never platform-only or owner-making ones. */
 async function validPermissions(
   db: D1Database,
   service: string,
@@ -50,10 +50,12 @@ async function validPermissions(
 ): Promise<string[] | null> {
   const manifest = await resolveAuthzOfDb(db, service);
   if (!manifest) return null;
+  const orgAllowed = scopedPermissions(manifest, 'org');
   const unique = [...new Set(permissions)].sort();
   if (unique.length === 0 || unique.length > MAX_ROLE_PERMISSIONS) return null;
   for (const permission of unique) {
     if (!Object.hasOwn(manifest.permissions, permission)) return null;
+    if (!orgAllowed.has(permission)) return null;
     if (NEVER_ASSIGNABLE.has(permission)) return null;
   }
   return unique;

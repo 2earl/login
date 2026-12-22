@@ -5934,3 +5934,33 @@ details.bulk-invite[open] {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---- Organization access permission picker (/orgs/:org/access) ------------------------------- */
+
+.perm-grid {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.perm-option {
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--surface);
+  transition: border-color 120ms ease;
+}
+
+.perm-option:has(input:checked) {
+  border-color: color-mix(in srgb, var(--link) 45%, var(--rule));
+  background: color-mix(in srgb, var(--brand-tint) 55%, var(--surface));
+}
+
+.perm-copy {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.perm-id {
+  font-size: 0.75rem;
+  color: var(--muted);
+}

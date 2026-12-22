@@ -3427,6 +3427,9 @@ export const tr: Catalog = {
     'Remove from organization': 'Kurumdan çıkar',
     'Deactivate…': 'Devre dışı bırak…',
     'Deactivate account': 'Hesabı devre dışı bırak',
+    'Delete role': 'Rolü sil',
+    'One or more actions aren’t available in this organization.':
+      'Bir veya daha fazla işlem bu kurumda kullanılamaz.',
     'This deletes the account and its data across services.':
       'Bu işlem hesabı ve servislerdeki verilerini siler.',
     'Delete permanently': 'Kalıcı olarak sil',

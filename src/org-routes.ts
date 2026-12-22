@@ -37,6 +37,8 @@ import {
   removeFromGroup,
 } from './authz/groups';
 import { mayDefineRole, mayGrant, mayRevoke } from './authz/grant';
+import { NEVER_ASSIGNABLE } from './authz/login-manifest';
+import { scopedPermissions } from './authz/types';
 import {
   assignRole,
   createCustomRole,
@@ -750,17 +752,29 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const accountLabel = new Map(accounts.map((a) => [a.id, a.name]));
     const roleName = (id: string) =>
       sysRoles.get(id)?.name ?? custom.find((r) => r.id === id)?.name ?? id;
-    return c.html(
-      orgAccessPage({
-        org: found.org,
-        role: found.role,
-        services: visible.map((service) => ({
+    const canManageRoles = team === null && orgRoleCan(found.role, 'login:roles.manage');
+    const servicesView = await Promise.all(
+      visible.map(async (service) => {
+        // Only expose permissions belonging to this organization's scope (never platform/staff
+        // permissions like Emanet Merkez in a customer organization).
+        const allowed = scopedPermissions(service.authz, scope);
+        const visiblePerms = Object.entries(service.authz.permissions)
+          .filter(([id]) => allowed.has(id) && !NEVER_ASSIGNABLE.has(id))
+          .map(([id, label]) => ({ id, label }));
+        let creatablePermissions: { id: string; label: string }[] = [];
+        if (canManageRoles && found.org.status === 'active') {
+          const held = await effective(c.env, {
+            subject: { type: 'user', id: session.user.id },
+            service: service.id,
+            orgId,
+          });
+          creatablePermissions = visiblePerms.filter((p) => held.permissions.has(p.id));
+        }
+        return {
           id: service.id,
           name: service.name,
-          permissions: Object.entries(service.authz.permissions).map(([id, label]) => ({
-            id,
-            label,
-          })),
+          permissions: visiblePerms,
+          creatablePermissions,
           systemRoles: Object.entries(service.authz.roles)
             .filter(([, r]) => r.assignable === scope)
             .map(([id, r]) => ({
@@ -776,7 +790,14 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
             base: ROLE_LABEL[base as OrgRole].toLowerCase(),
             role: roleName(roleId),
           })),
-        })),
+        };
+      }),
+    );
+    return c.html(
+      orgAccessPage({
+        org: found.org,
+        role: found.role,
+        services: servicesView,
         assignments: assignments.map((a) => ({
           id: a.id,
           service: a.service,
@@ -804,7 +825,7 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         })),
         serviceAccounts: accounts.map((a) => ({ id: a.id, label: a.name })),
         canAssign: orgRoleCan(found.role, 'login:access.assign'),
-        canManageRoles: team === null && orgRoleCan(found.role, 'login:roles.manage'),
+        canManageRoles,
         requests: requests.map((r) => ({
           id: r.id,
           who: memberLabel.get(r.requester) ?? r.requester,
@@ -925,7 +946,13 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
     const visibleAuthz = authzServices.filter(
       (s) => s.id === 'login' || (team !== null ? s.id === team : active.has(s.id)),
     );
-    const actions = visibleAuthz.flatMap((s) => Object.keys(s.authz.permissions));
+    const iamScope = team === null ? 'org' : 'platform';
+    const actions = visibleAuthz.flatMap((s) => {
+      const allowed = scopedPermissions(s.authz, s.id === 'login' ? 'org' : iamScope);
+      return Object.keys(s.authz.permissions).filter(
+        (id) => allowed.has(id) && !NEVER_ASSIGNABLE.has(id),
+      );
+    });
     return c.html(
       orgIamPage({
         org: found.org,
@@ -966,6 +993,30 @@ export function registerOrgRoutes(app: Hono<AppEnv>, deps: Deps): void {
         .map((s) => s.trim())
         .filter(Boolean);
       const requireAal2 = ctx.form.get('require_aal2') === '1';
+      if (effect === 'allow') {
+        const team = await teamOf(c.env.DB, ctx.orgId);
+        if (team === null) {
+          const active = await activeServicesOf(c.env.DB, ctx.orgId);
+          const allServices = await resolveAuthzServices(c.env);
+          const allowedActions = new Set(
+            allServices
+              .filter((s) => s.id === 'login' || active.has(s.id))
+              .flatMap((s) =>
+                [...scopedPermissions(s.authz, 'org')].filter((p) => !NEVER_ASSIGNABLE.has(p)),
+              ),
+          );
+          const forbidden = actions.some((a) => !a.includes('*') && !allowedActions.has(a));
+          if (forbidden) {
+            return showIam(
+              c,
+              ctx.session,
+              ctx.orgId,
+              { error: 'One or more actions aren’t available in this organization.' },
+              400,
+            );
+          }
+        }
+      }
       const created = await createIamPolicy(c.env.DB, now, {
         orgId: ctx.orgId,
         name: text(ctx.form, 'name'),

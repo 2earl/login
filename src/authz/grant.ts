@@ -3,7 +3,7 @@ import { resolveAuthzOf, resolveAuthzServices, resolveSystemRole } from '../serv
 import { effective } from './engine';
 import { NEVER_ASSIGNABLE } from './login-manifest';
 import { customRole, teamServiceOf, type Principal } from './store';
-import { CUSTOM_ROLE_PATTERN, serviceOf } from './types';
+import { CUSTOM_ROLE_PATTERN, scopedPermissions, serviceOf } from './types';
 
 /**
  * Who may give what (DESIGN §4.32). One place, asked by every route and the API before they
@@ -96,8 +96,14 @@ export async function mayDefineRole(
   if (!orgRoleCan(actor.role, 'login:roles.manage')) return { ok: false, reason: 'not_allowed' };
   // A team gives its app's built-in platform roles only; it defines none of its own.
   if ((await teamServiceOf(env.DB, orgId)) !== null) return { ok: false, reason: 'unknown_role' };
-  if (!(await isAssignableService(env, service)) || !(await resolveAuthzOf(env, service))) {
+  if (!(await isAssignableService(env, service))) {
     return { ok: false, reason: 'unknown_role' };
+  }
+  const manifest = await resolveAuthzOf(env, service);
+  if (!manifest) return { ok: false, reason: 'unknown_role' };
+  const orgAllowed = scopedPermissions(manifest, 'org');
+  if (permissions.some((p) => NEVER_ASSIGNABLE.has(p) || !orgAllowed.has(p))) {
+    return { ok: false, reason: 'privileged' };
   }
   if (!(await holdsAll(env, actor.userId, orgId, service, permissions))) {
     return { ok: false, reason: 'exceeds' };

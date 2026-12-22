@@ -87,3 +87,19 @@ export function serviceOf(name: string): string {
   const colon = name.indexOf(':');
   return colon > 0 ? name.slice(0, colon) : '';
 }
+
+/**
+ * Permissions that belong to at least one system role of the given scope ('org' or 'platform').
+ * Keeps platform/staff-only permissions (e.g. Emanet Merkez) out of customer organizations'
+ * custom roles, IAM allow policies, and UI pickers.
+ */
+export function scopedPermissions(manifest: ServiceAuthz, scope: 'org' | 'platform'): Set<string> {
+  const allowed = new Set<string>();
+  for (const role of Object.values(manifest.roles)) {
+    if (role.assignable !== scope) continue;
+    for (const permission of role.permissions) {
+      if (Object.hasOwn(manifest.permissions, permission)) allowed.add(permission);
+    }
+  }
+  return allowed;
+}

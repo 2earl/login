@@ -515,3 +515,40 @@ describe('access reviews and why (phase 13e)', () => {
     ).toBe(404);
   });
 });
+
+describe('permission scoping security', () => {
+  it('never shows or accepts platform/Merkez permissions on a customer org access page', async () => {
+    const html = await (
+      await call(app, `/orgs/${orgId}/access`, {
+        cookies: { '__Host-session': ada.session },
+      })
+    ).text();
+    // Org-scoped Emanet permissions are shown to the org owner.
+    expect(html).toContain('emanet:cases.read');
+    expect(html).toContain('emanet:cases.write');
+    expect(html).toContain('emanet:integrations.manage');
+    // Platform/Merkez permissions must never appear on a customer org's role creator.
+    expect(html).not.toContain('emanet:control.review');
+    expect(html).not.toContain('emanet:control.partners');
+    expect(html).not.toContain('emanet:control.money');
+    expect(html).not.toContain('emanet:control.settings');
+    expect(html).not.toContain('emanet:control.privacy');
+
+    // Direct POST attempting to define a custom role with a platform permission is refused.
+    const forged = await post(ada, `/orgs/${orgId}/access/roles`, {
+      action: 'create',
+      service: 'emanet',
+      name: 'Fake Merkez',
+      permission: 'emanet:control.money',
+    });
+    expect(forged.status).toBe(403);
+    expect(await count('authz_roles', 'org_id = ?', orgId)).toBe(0);
+
+    // mayDefineRole rejects platform-only permissions even if checked directly.
+    expect(
+      await mayDefineRole(env, { userId: ada.id, role: 'owner' }, orgId, 'emanet', [
+        'emanet:control.review',
+      ]),
+    ).toEqual({ ok: false, reason: 'privileged' });
+  });
+});
