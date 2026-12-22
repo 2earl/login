@@ -283,8 +283,11 @@ export function releaseStatements(
            all
              ? ''
              : `AND NOT EXISTS (SELECT 1 FROM identities i
-                                WHERE i.user_id = users.id AND i.email_verified = 1
-                                  AND ${AT_MANAGED_DOMAIN('?1')})`
+                               WHERE i.user_id = users.id AND i.email_verified = 1
+                                 AND ${AT_MANAGED_DOMAIN('?1')})
+               AND NOT (EXISTS (SELECT 1 FROM password_credentials p WHERE p.user_id = users.id)
+                        AND NOT EXISTS (SELECT 1 FROM identities i
+                                        WHERE i.user_id = users.id AND i.email_verified = 1))`
          }`,
       )
       .bind(orgId, now),

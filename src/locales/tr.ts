@@ -3432,6 +3432,151 @@ export const tr: Catalog = {
       'Bir veya daha fazla işlem bu kurumda kullanılamaz.',
     'That action isn’t available in this organization.': 'Bu işlem bu kurumda kullanılamaz.',
     'Choose a valid principal in this organization.': 'Bu kurumdan geçerli bir hesap seçin.',
+    'Created login account': 'Giriş hesabı oluşturuldu',
+    'New login account created.': 'Yeni giriş hesabı oluşturuldu.',
+    'Copy these details now: the password isn’t shown again.':
+      'Bu bilgileri şimdi kopyalayın: parola tekrar gösterilmez.',
+    'Login address:': 'Giriş adresi:',
+    'Password:': 'Parola:',
+    'They will be asked to choose a new password on their first sign-in.':
+      'İlk girişlerinde yeni bir parola seçmeleri istenecek.',
+    'Create a login account (@{0})': 'Giriş hesabı oluştur (@{0})',
+    'Create a managed account with a login-only':
+      'Yalnızca giriş için kullanılan yönetilen bir hesap oluşturun:',
+    'address and an auto-generated password. No custom domain or SSO is needed. If you enter a real email address below, 2earl emails the password there; otherwise the password is shown to you once to share directly.':
+      'adresi ve otomatik oluşturulan parola ile. Özel alan adı veya SSO gerekmez. Aşağıya gerçek bir e-posta adresi girerseniz 2earl parolayı oraya gönderir; boş bırakırsanız parola paylaşmanız için burada bir kez gösterilir.',
+    'Used only to sign in (does not receive email).':
+      'Yalnızca giriş yapmak için kullanılır (e-posta almaz).',
+    'Full name': 'Ad soyad',
+    'Send password to email': 'Parolayı şu e-postaya gönder',
+    'Leave blank to copy the generated password here once.':
+      'Oluşturulan parolayı burada bir kez kopyalamak için boş bırakın.',
+    'Ask them to choose a new password on first sign-in':
+      'İlk girişte yeni parola belirlemelerini iste',
+    'Create login account': 'Giriş hesabı oluştur',
+    'Download CSV template': 'CSV şablonunu indir',
+    'Add up to 100 people at once: one per line with an email address and an optional role (':
+      'Tek seferde en fazla 100 kişi ekleyin: her satıra bir e-posta adresi ve isteğe bağlı rol (',
+    'Paste email list': 'E-posta listesini yapıştırın',
+    'Or upload a CSV / TXT file': 'Veya bir CSV / TXT dosyası yükleyin',
+    'Columns:': 'Sütunlar:',
+    'UTF-8 text or CSV, up to 100 rows per batch.':
+      'UTF-8 metin veya CSV, tek seferde en fazla 100 satır.',
+    'Default when omitted': 'Belirtilmediğinde varsayılan',
+    'Organization access': 'Kurum yetkisi',
+    'Active · Read-only': 'Aktif · Salt okunur',
+    'Share this ticket ID with 2earl support. They can inspect read-only data or spin up a temporary support user if needed.':
+      'Bu talep kimliğini 2earl desteğiyle paylaşın. Gerekirse salt okunur verileri inceleyebilir veya geçici destek kullanıcısı oluşturabilirler.',
+    'No active support ticket. 2earl support staff cannot view your organization’s app data right now.':
+      'Aktif destek talebi yok. 2earl destek personeli şu anda kurumunuzun uygulama verilerini göremez.',
+    '2earl support staff do not automatically have access to your organization’s app data. When you need troubleshooting help, an owner can open a time-limited, read-only support ticket below. Every view is logged in Activity, and you can end access at any time.':
+      '2earl destek personeli kurumunuzun uygulama verilerine otomatik olarak erişemez. Sorun giderme yardımına ihtiyacınız olduğunda bir sahip aşağıdan süreli ve salt okunur bir destek talebi açabilir. Her görüntüleme Etkinlik kaydına işlenir ve erişimi istediğiniz zaman sonlandırabilirsiniz.',
+    'Open a support access ticket': 'Destek erişim talebi aç',
+    Duration: 'Süre',
+    '4 hours': '4 saat',
+    '12 hours': '12 saat',
+    '24 hours': '24 saat',
+    '48 hours': '48 saat',
+    '72 hours': '72 saat',
+    'What should 2earl help with?': '2earl ne konuda yardımcı olmalı?',
+    'e.g. Check why bulk CSV import failed':
+      'ör. Toplu CSV aktarımının neden başarısız olduğunu incele',
+    'Open support ticket': 'Destek talebi aç',
+    'Only an organization owner can open a support access ticket for 2earl staff.':
+      '2earl personeli için destek erişim talebini yalnızca bir kurum sahibi açabilir.',
+    'Sign-in & MFA': 'Giriş ve ikinci doğrulama',
+    'Organization & members': 'Kurum ve üyeler',
+    'Roles & access': 'Roller ve erişim',
+    'Directory & SSO': 'Dizin ve SSO',
+    'Service accounts & API keys': 'Hizmet hesapları ve API anahtarları',
+    'New events are sent within a minute to a public HTTPS endpoint of yours that accepts JSON (Splunk HEC, Datadog, Microsoft Sentinel, or your own webhook), in signed batches of up to 500. Failed deliveries are retried with exponential backoff until accepted.':
+      'Yeni olaylar bir dakika içinde JSON kabul eden herkese açık bir HTTPS uç noktanıza (Splunk HEC, Datadog, Microsoft Sentinel veya kendi webhook’unuz) en fazla 500’lük imzalı gruplar halinde gönderilir. Başarısız gönderimler kabul edilene kadar artan aralıklarla yeniden denenir.',
+    'Signing headers': 'İmza başlıkları',
+    'Auth header': 'Kimlik doğrulama başlığı',
+    Configured: 'Yapılandırıldı',
+    'Endpoint URL (public HTTPS only)': 'Uç nokta URL’si (yalnızca herkese açık HTTPS)',
+    'Event categories (leave all unchecked to stream everything)':
+      'Olay kategorileri (tümünü aktarmak için tümünü boş bırakın)',
+    'Custom authentication header (optional, for Splunk / Datadog / API key)':
+      'Özel kimlik doğrulama başlığı (isteğe bağlı, Splunk / Datadog / API anahtarı için)',
+    'Header name': 'Başlık adı',
+    'Header value (encrypted at rest)': 'Başlık değeri (şifrelenerek saklanır)',
+    'Leave blank to keep existing value': 'Mevcut değeri korumak için boş bırakın',
+    'Remove saved authentication header': 'Kayıtlı kimlik doğrulama başlığını kaldır',
+    'Save stream': 'Akışı kaydet',
+    'Rotate signing secret': 'İmza gizli anahtarını yenile',
+    'Email and password (including @2earl.com login accounts)':
+      'E-posta ve parola (@2earl.com giriş hesapları dahil)',
+    'You can configure these rules right away — no domain or SSO is required. They apply automatically to every @2earl.com login account you create and any managed domain you add later.':
+      'Bu kuralları hemen yapılandırabilirsiniz — özel alan adı veya SSO gerekmez. Oluşturduğunuz her @2earl.com giriş hesabına ve daha sonra ekleyeceğiniz yönetilen alan adlarına otomatik olarak uygulanır.',
+    'Applies automatically to managed-domain accounts and any @2earl.com login accounts you create.':
+      'Yönetilen alan adı hesaplarına ve oluşturduğunuz tüm @2earl.com giriş hesaplarına otomatik olarak uygulanır.',
+    'Set sign-in, second-factor, session, and network rules for the accounts your organization manages. Owners keep every sign-in method and network so you can’t lock yourself out; second-factor rules and session length apply to owners too.':
+      'Kurumunuzun yönettiği hesaplar için giriş, ikinci doğrulama, oturum ve ağ kurallarını belirleyin. Sahipler kendilerini kilitlememek için tüm giriş yöntemlerini ve ağları korur; ikinci doğrulama ve oturum süresi kuralları sahiplere de uygulanır.',
+    'Single sign-on is always allowed while it’s on. Keep “Email and password” checked if you use @2earl.com login accounts.':
+      'Tek oturum açma açıkken her zaman izin verilir. @2earl.com giriş hesapları kullanıyorsanız “E-posta ve parola” seçeneğini işaretli tutun.',
+    'Authentication method': 'Kimlik doğrulama yöntemi',
+    Recommended: 'Önerilen',
+    'Your server signs a short JWT with its private key; 2earl stores only the public key (PEM, cert, or JWK).':
+      'Sunucunuz özel anahtarıyla kısa bir JWT imzalar; 2earl yalnızca genel anahtarı saklar (PEM, sertifika veya JWK).',
+    '2earl fetches your public keys from your HTTPS URL so you can rotate keys automatically.':
+      '2earl genel anahtarlarınızı HTTPS adresinizden okur; böylece anahtarları otomatik olarak yenileyebilirsiniz.',
+    'Federated identity (OIDC)': 'Birleşik kimlik (OIDC)',
+    'Secretless token exchange for GitHub Actions, GitLab CI, Google Cloud, or Kubernetes.':
+      'GitHub Actions, GitLab CI, Google Cloud veya Kubernetes için gizli anahtarsız belirteç değişimi.',
+    'Shown once. Simplest to start with, though a key or federated identity is safer.':
+      'Yalnızca bir kez gösterilir. Başlamak için en basit yöntemdir, ancak anahtar veya birleşik kimlik daha güvenlidir.',
+    'Machine identities for your backends and pipelines calling 2earl APIs. Tokens are issued at':
+      '2earl API’lerini çağıran sunucu ve boru hatlarınız için makine kimlikleri. Belirteçler şu adresten verilir:',
+    '(15-minute lifetime) using a key, OIDC federation, or a client secret. Add a new credential before removing an old one to rotate with zero downtime.':
+      '(15 dakika geçerli) anahtar, OIDC federasyonu veya gizli anahtar ile. Kesintisiz yenileme için eskisini kaldırmadan önce yeni bir kimlik bilgisi ekleyin.',
+    '1. Name and permissions': '1. Ad ve izinler',
+    '2. Authentication method': '2. Kimlik doğrulama yöntemi',
+    '3. Network restrictions (optional)': '3. Ağ kısıtlamaları (isteğe bağlı)',
+    'Client ID:': 'İstemci kimliği:',
+    'Secret:': 'Gizli anahtar:',
+    'Enter a public https URL (private or local addresses aren’t allowed).':
+      'Herkese açık bir https URL’si girin (özel veya yerel adreslere izin verilmez).',
+    'Enter a valid HTTP header name (for example Authorization or X-API-Key).':
+      'Geçerli bir HTTP başlık adı girin (ör. Authorization veya X-API-Key).',
+    'Enter the header value (token or API key).':
+      'Başlık değerini (belirteç veya API anahtarı) girin.',
+    'Enter a valid email address to send the password to, or leave it blank.':
+      'Parolanın gönderileceği geçerli bir e-posta adresi girin veya boş bırakın.',
+    'Enter 3 to 50 lowercase letters, numbers, dots, hyphens or underscores for the username.':
+      'Kullanıcı adı için 3 ila 50 adet küçük harf, rakam, nokta, tire veya alt çizgi girin.',
+    'That username is reserved. Choose another one.':
+      'Bu kullanıcı adı ayrılmış. Başka bir ad seçin.',
+    'That login address is already in use. Choose another username.':
+      'Bu giriş adresi zaten kullanılıyor. Başka bir kullanıcı adı seçin.',
+    'Choose member, auditor or admin.': 'Üye, denetçi veya yönetici seçin.',
+    'Members: invite people one by one or in bulk (paste a list or upload a CSV using the template), create managed @2earl.com login accounts with auto-generated passwords (emailed to a real address or copied once), change roles, or remove members.':
+      'Üyeler: kişileri tek tek veya toplu olarak davet edin (liste yapıştırın veya şablonla CSV yükleyin), otomatik parolalı yönetilen @2earl.com giriş hesapları oluşturun (gerçek e-postaya gönderin veya bir kez kopyalayın), rolleri değiştirin veya üyeleri çıkarın.',
+    'Activity: see what changed in the organization, download CSV/JSON exports, or stream signed events to your SIEM with optional custom authentication headers and event category filters.':
+      'Etkinlik: kurumda nelerin değiştiğini görün, CSV/JSON dışa aktarın veya isteğe bağlı özel kimlik doğrulama başlığı ve olay filtresiyle imzalı olayları SIEM sisteminize aktarın.',
+    'Roles in apps: give people, groups, or service accounts roles in enrolled apps, open time-limited read-only support tickets for 2earl staff, and run access reviews.':
+      'Uygulamalardaki roller: kişilere, gruplara veya hizmet hesaplarına etkin uygulamalarda rol verin, 2earl personeli için süreli salt okunur destek talebi açın ve erişim incelemeleri yapın.',
+    'IAM policies: define org-scoped explicit Allow/Deny statements, permission boundaries, and simulate effective access for your organization’s users and service accounts.':
+      'IAM politikaları: kurum kapsamlı açık İzin Ver/Reddet kuralları ve izin sınırları tanımlayın, kurumunuzun kullanıcı ve hizmet hesapları için erişimi simüle edin.',
+    'Domains & SSO: verify your domain, connect SAML/OIDC single sign-on and SCIM directory sync, and configure Security rules (MFA, passkeys, allowed sign-in methods, session length, and IP ranges) — Security rules work right away even without a custom domain or SSO.':
+      'Alan adları ve SSO: alan adınızı doğrulayın, SAML/OIDC tek oturum açma ve SCIM dizin eşitleme bağlayın, Güvenlik kurallarını (ikinci doğrulama, geçiş anahtarları, giriş yöntemleri, oturum süresi ve IP aralıkları) yapılandırın — Güvenlik kuralları özel alan adı veya SSO olmadan da hemen çalışır.',
+    'Settings: rename the organization, create API keys and service accounts (public key, JWKS URL, federated OIDC, or secret), leave or delete it.':
+      'Ayarlar: kurumu yeniden adlandırın, API anahtarları ve hizmet hesapları oluşturun (genel anahtar, JWKS URL’si, birleşik OIDC veya gizli anahtar), kurumdan ayrılın veya silin.',
+    'Org-created @2earl.com login accounts are login-only (no mailbox) and managed by your organization from day one, so your Security rules apply to them automatically.':
+      'Kurum tarafından oluşturulan @2earl.com giriş hesapları yalnızca giriş içindir (posta kutusu yoktur) ve ilk günden itibaren kurumunuzca yönetilir; böylece Güvenlik kurallarınız otomatik uygulanır.',
+    '2earl support staff cannot view your organization’s app data unless an owner opens a time-limited, read-only support ticket under Roles in apps.':
+      'Bir sahip Uygulamalardaki roller altından süreli ve salt okunur bir destek talebi açmadıkça 2earl destek personeli kurumunuzun uygulama verilerini göremez.',
+    'An account managed by your organization — either a login-only @2earl.com account created by an owner, or an account at your company’s verified managed domain. Your organization’s Security rules and lifecycle controls apply to it.':
+      'Kurumunuz tarafından yönetilen bir hesap — bir sahibin oluşturduğu yalnızca giriş amaçlı @2earl.com hesabı veya şirketinizin doğrulanmış yönetilen alan adındaki bir hesap. Kurumunuzun Güvenlik kuralları ve yaşam döngüsü kontrolleri ona uygulanır.',
+    'Domains &amp; SSO: verify your domain, connect SAML/OIDC single sign-on and SCIM directory sync, and configure Security rules (MFA, passkeys, allowed sign-in methods, session length, and IP ranges) — Security rules work right away even without a custom domain or SSO.':
+      'Alan adları ve SSO: alan adınızı doğrulayın, SAML/OIDC tek oturum açma ve SCIM dizin eşitleme bağlayın, Güvenlik kurallarını (ikinci doğrulama, geçiş anahtarları, giriş yöntemleri, oturum süresi ve IP aralıkları) yapılandırın — Güvenlik kuralları özel alan adı veya SSO olmadan da hemen çalışır.',
+    'Columns: <0/>. UTF-8 text or CSV, up to 100 rows per batch.':
+      'Sütunlar: <0/>. UTF-8 metin veya CSV, tek seferde en fazla 100 satır.',
+    'Ali Yılmaz': 'Ali Yılmaz',
+    Authorization: 'Authorization',
+    'Bearer … or Splunk …': 'Bearer … veya Splunk …',
+    'View open support access tickets from organization owners and create a temporary support user in one click from Temporary users.':
+      'Kurum sahiplerinin açtığı destek erişim taleplerini görüntüleyin ve Geçici kullanıcılar sayfasından tek tıkla geçici destek kullanıcısı oluşturun.',
     Ticket: 'Talep',
     'Only an organization owner can let 2earl staff in.':
       '2earl personeline yalnızca bir kurum sahibi izin verebilir.',

@@ -31,7 +31,7 @@ import {
 import { emptyState, escapeHtml, formatDate, formatDateTime, page } from './pages';
 import type { ScimTokenInfo } from './scim';
 import type { GroupSummary } from './scim-groups';
-import type { AuditStream } from './org-audit';
+import { STREAM_CATEGORIES, type AuditStream, type StreamCategory } from './org-audit';
 import { type ApiKeyInfo } from './org-api';
 import { dateValue } from './sso-upkeep';
 import { setting } from './config';
@@ -426,6 +426,14 @@ export function orgPage(params: {
   setup?: SetupState;
   /** Lines of a bulk invitation that weren't sent, and why (DESIGN §4.53). */
   bulkSkipped?: { email: string; reason: string }[];
+  /** Domain used for org-created login-only accounts (default `2earl.com`). */
+  loginDomain?: string;
+  /** Just-created @2earl.com login account credentials (shown once when not emailed). */
+  createdAccount?: {
+    email: string;
+    password: string;
+    mustChange: boolean;
+  };
 }): string {
   const { org, role } = params;
   const base = `/orgs/${escapeHtml(org.id)}`;
@@ -509,10 +517,47 @@ export function orgPage(params: {
           .join('') +
         '</ul></aside>'
       : '';
+  const domain = params.loginDomain ?? '2earl.com';
+  const createdBanner = params.createdAccount
+    ? '<div class="secret-once" role="status">' +
+      '<p><strong>New login account created.</strong> Copy these details now: the password isn’t shown again.</p>' +
+      `<p>Login address: <code id="org-new-email" translate="no">${escapeHtml(params.createdAccount.email)}</code> <button class="button secondary small temp-copy" type="button" data-copy="org-new-email" hidden>Copy</button></p>` +
+      `<p>Password: <code id="org-new-pass" class="secret" translate="no">${escapeHtml(params.createdAccount.password)}</code> <button class="button secondary small temp-copy" type="button" data-copy="org-new-pass" hidden>Copy</button></p>` +
+      (params.createdAccount.mustChange
+        ? '<p class="note">They will be asked to choose a new password on their first sign-in.</p>'
+        : '') +
+      '</div>'
+    : '';
+  const createAccountPanel =
+    active && role === 'owner'
+      ? `<details class="panel create-account-panel"${params.createdAccount ? ' open' : ''}>` +
+        `<summary class="panel-summary"><span>Create a login account (@${escapeHtml(domain)})</span></summary>` +
+        '<div class="panel-body">' +
+        `<p class="section-text">Create a managed account with a login-only <code>@${escapeHtml(domain)}</code> address and an auto-generated password. No custom domain or SSO is needed. If you enter a real email address below, 2earl emails the password there; otherwise the password is shown to you once to share directly.</p>` +
+        `<form method="post" action="${base}/accounts/create" class="stack-form">` +
+        '<div class="field-row">' +
+        '<label class="field"><span>Username</span>' +
+        `<span class="input-suffix"><input name="username" type="text" required minlength="3" maxlength="50" pattern="[a-z0-9][a-z0-9._-]{1,48}[a-z0-9]" autocomplete="off" spellcheck="false" placeholder="ali.yilmaz"><span class="suffix" translate="no">@${escapeHtml(domain)}</span></span>` +
+        '<span class="hint">Used only to sign in (does not receive email).</span></label>' +
+        '<label class="field"><span>Full name <span class="optional">(optional)</span></span>' +
+        '<input name="display_name" type="text" maxlength="80" autocomplete="off" placeholder="Ali Yılmaz"></label>' +
+        '</div>' +
+        '<div class="field-row">' +
+        '<label class="field"><span>Organization access</span><select name="role">' +
+        '<option value="member">Member</option><option value="auditor">Auditor (read-only)</option><option value="admin">Admin</option></select></label>' +
+        '<label class="field"><span>Send password to email <span class="optional">(optional)</span></span>' +
+        '<input name="delivery_email" type="email" maxlength="254" autocomplete="off" spellcheck="false" placeholder="person@company.com">' +
+        '<span class="hint">Leave blank to copy the generated password here once.</span></label>' +
+        '</div>' +
+        '<label class="confirm"><input type="checkbox" name="require_change" value="1" checked><span>Ask them to choose a new password on first sign-in</span></label>' +
+        '<div class="action-row"><button class="button primary" type="submit">Create login account</button></div>' +
+        '</form></div></details>'
+      : '';
   return page(
     org.name,
     orgHeader(org, role, 'members') +
       flash(params) +
+      createdBanner +
       orgStats +
       setupCallout +
       (inviting
@@ -526,18 +571,28 @@ export function orgPage(params: {
           '<button class="button primary" type="submit">Send invitation</button></form>' +
           '<p class="note">The link works for 7 days, for that address only. Owners are made from members once they’ve joined.</p>' +
           bulkSkippedList(params.bulkSkipped ?? []) +
-          `<details class="bulk-invite"${params.bulkSkipped?.length ? ' open' : ''}>` +
-          '<summary>Invite many at once</summary>' +
+          `<details class="panel bulk-invite"${params.bulkSkipped?.length ? ' open' : ''}>` +
+          '<summary class="panel-summary"><span>Invite many at once</span></summary>' +
+          '<div class="panel-body">' +
           `<form method="post" action="${base}/invitations/bulk" enctype="multipart/form-data" class="bulk-form" novalidate>` +
-          '<p class="section-text">One person a line: an email address, and a role if it isn’t the one chosen below (member, admin or auditor). Paste the list or choose a CSV file; up to 100 at a time.</p>' +
-          '<label class="field"><span>People to invite</span>' +
-          '<textarea name="list" rows="6" spellcheck="false" autocomplete="off" placeholder="ada@example.com&#10;grace@example.com, admin"></textarea></label>' +
-          '<label class="field"><span>Or a CSV file <span class="optional">(optional)</span></span>' +
+          '<div class="bulk-meta-row">' +
+          '<p class="section-text">Add up to 100 people at once: one per line with an email address and an optional role (<code>member</code>, <code>admin</code>, or <code>auditor</code>).</p>' +
+          `<a class="button secondary small" href="${base}/invitations/template.csv">Download CSV template</a>` +
+          '</div>' +
+          '<div class="bulk-grid">' +
+          '<label class="field"><span>Paste email list</span>' +
+          '<textarea name="list" rows="6" spellcheck="false" autocomplete="off" placeholder="ada@example.com&#10;grace@example.com, admin&#10;linus@example.com, auditor"></textarea></label>' +
+          '<div class="bulk-upload-box">' +
+          '<label class="field"><span>Or upload a CSV / TXT file <span class="optional">(optional)</span></span>' +
           '<input name="csv" type="file" accept=".csv,.txt,text/csv,text/plain"></label>' +
-          '<div class="bulk-actions"><label class="field invite-role"><span>Unless a line says otherwise</span><select name="role">' +
+          '<p class="hint">Columns: <code>email,role</code>. UTF-8 text or CSV, up to 100 rows per batch.</p>' +
+          '</div>' +
+          '</div>' +
+          '<div class="bulk-actions"><label class="field invite-role"><span>Default when omitted</span><select name="role">' +
           '<option value="member">Member</option><option value="auditor">Auditor (read-only)</option><option value="admin">Admin</option></select></label>' +
           '<button class="button primary" type="submit">Send invitations</button></div>' +
-          '</form></details>' +
+          '</form></div></details>' +
+          createAccountPanel +
           '</section>'
         : '') +
       '<section class="section' +
@@ -721,6 +776,7 @@ export function orgAccessPage(params: {
   support?: { id: string; service: string; reason: string; expiresAt: number }[];
   supportServices?: { id: string; name: string }[];
   canGrantSupport?: boolean;
+  isStaff?: boolean;
   notice?: string | undefined;
   error?: string | undefined;
 }): string {
@@ -940,40 +996,49 @@ export function orgAccessPage(params: {
       ? ''
       : '<section class="section" aria-labelledby="support-heading">' +
         '<h2 id="support-heading">Help from 2earl</h2>' +
-        '<p class="section-text">2earl staff can’t see your organization’s data in an app unless an owner lets them in, for a few hours, to help. They can then read and change nothing. Each time they look is in the activity.</p>' +
+        '<p class="section-text">2earl support staff do not automatically have access to your organization’s app data. When you need troubleshooting help, an owner can open a time-limited, read-only support ticket below. Every view is logged in Activity, and you can end access at any time.</p>' +
         ((params.support ?? []).length
           ? `<ul class="admin-list">${(params.support ?? [])
               .map((g, idx) => {
                 const codeId = `sup-id-${String(idx)}`;
+                const tempHref = `/admin/temporary?org=${encodeURIComponent(org.id)}&purpose=support&label=${encodeURIComponent(`Support: ${org.name}`)}#temp-create`;
                 return (
                   '<li class="admin-row"><div class="app-main">' +
-                  `<p class="app-name">${escapeHtml(g.service)} <span class="tag tag-muted">Ticket</span> <code id="${codeId}" translate="no">${escapeHtml(g.id)}</code> <button class="button secondary small temp-copy" type="button" data-copy="${codeId}" hidden>Copy</button></p>` +
-                  `<p class="app-meta">until ${formatDate(g.expiresAt)} · ${escapeHtml(g.reason)}</p></div>` +
-                  (active && params.canGrantSupport
-                    ? '<div class="row-actions">' +
-                      `<form method="post" action="${base}/access/support">` +
-                      hidden({ action: 'end', id: g.id }) +
-                      '<button class="button secondary small" type="submit">End now</button></form></div>'
+                  `<p class="app-name">${escapeHtml(g.service)} <span class="tag tag-good">Active · Read-only</span> <code id="${codeId}" translate="no">${escapeHtml(g.id)}</code> <button class="button secondary small temp-copy" type="button" data-copy="${codeId}" hidden>Copy</button></p>` +
+                  `<p class="app-meta">Expires ${formatDateTime(g.expiresAt)} · ${escapeHtml(g.reason)}</p>` +
+                  '<p class="app-meta">Share this ticket ID with 2earl support. They can inspect read-only data or spin up a temporary support user if needed.</p></div>' +
+                  '<div class="row-actions">' +
+                  (params.isStaff
+                    ? `<a class="button secondary small" href="${tempHref}">Make temporary user</a>`
                     : '') +
-                  '</li>'
+                  (active && params.canGrantSupport
+                    ? `<form method="post" action="${base}/access/support">` +
+                      hidden({ action: 'end', id: g.id }) +
+                      '<button class="button secondary small" type="submit">End now</button></form>'
+                    : '') +
+                  '</div></li>'
                 );
               })
               .join('')}</ul>`
-          : '<p class="empty">Nobody from 2earl can see your data now.</p>') +
+          : '<p class="empty">No active support ticket. 2earl support staff cannot view your organization’s app data right now.</p>') +
         (active && params.canGrantSupport
-          ? `<details class="panel support-grant"${(params.support ?? []).length === 0 ? ' open' : ''}><summary class="panel-summary"><span>Let 2earl in</span></summary><div class="panel-body">` +
+          ? `<details class="panel support-grant"${(params.support ?? []).length === 0 ? ' open' : ''}><summary class="panel-summary"><span>Open a support access ticket</span></summary><div class="panel-body">` +
             `<form method="post" action="${base}/access/support" class="stack-form">` +
             hidden({ action: 'grant' }) +
+            '<div class="field-row">' +
             `<label class="field"><span>App</span><select name="service">${(
               params.supportServices ?? []
             )
               .map((sv) => `<option value="${escapeHtml(sv.id)}">${escapeHtml(sv.name)}</option>`)
               .join('')}</select></label>` +
-            '<label class="field"><span>For how many hours (1 to 72)</span><input name="hours" type="number" min="1" max="72" value="24" required></label>' +
-            '<label class="field"><span>What they should help with</span><input name="reason" type="text" required minlength="3" maxlength="300"></label>' +
-            '<div class="action-row"><button class="button primary" type="submit">Let 2earl in</button></div></form></div></details>'
+            '<label class="field"><span>Duration</span><select name="hours">' +
+            '<option value="4">4 hours</option><option value="12">12 hours</option><option value="24" selected>24 hours</option><option value="48">48 hours</option><option value="72">72 hours</option>' +
+            '</select></label>' +
+            '</div>' +
+            '<label class="field"><span>What should 2earl help with?</span><input name="reason" type="text" required minlength="3" maxlength="300" placeholder="e.g. Check why bulk CSV import failed"></label>' +
+            '<div class="action-row"><button class="button primary" type="submit">Open support ticket</button></div></form></div></details>'
           : active
-            ? '<p class="note">Only an organization owner can let 2earl staff in.</p>'
+            ? '<p class="note">Only an organization owner can open a support access ticket for 2earl staff.</p>'
             : '') +
         '</section>';
   return page(
@@ -1271,6 +1336,7 @@ const ACTIVITY: Record<string, (e: ActivityEntry) => string> = {
     `saved OpenID Connect single sign-on${e.detail.enabled ? ', on' : ', off'}`,
   'org.require_sso_changed': (e) =>
     `${e.detail.on ? 'required' : 'stopped requiring'} single sign-on for managed accounts`,
+  'org.account_created': (e) => `created a login account for ${e.target ?? 'someone'}`,
   'org.account_managed': (e) =>
     e.detail.how === 'created' ? 'got a managed account' : 'made their account a managed account',
   'org.account_kept_personal': () => 'kept their account personal',
@@ -1405,23 +1471,60 @@ function streamSection(base: string, stream: AuditStream | null): string {
         : stream.lastDeliveredAt
           ? `Working: last delivered ${formatDateTime(stream.lastDeliveredAt)}`
           : 'Waiting for the first events';
+  const statusTag = !stream
+    ? '<span class="tag tag-muted">Not set up</span>'
+    : !stream.enabled
+      ? '<span class="tag tag-muted">Paused</span>'
+      : stream.failures > 0
+        ? '<span class="tag tag-warn">Failing</span>'
+        : '<span class="tag tag-good">Active</span>';
+  const categoryLabel: Record<StreamCategory, string> = {
+    login: 'Sign-in & MFA',
+    org: 'Organization & members',
+    authz: 'Roles & access',
+    iam: 'IAM policies',
+    directory: 'Directory & SSO',
+    machine: 'Service accounts & API keys',
+  };
+  const selectedCats = new Set(stream?.eventFilter ?? []);
   return (
     '<section class="section" aria-labelledby="stream-heading">' +
-    '<h2 id="stream-heading">Stream to your security monitoring</h2>' +
-    '<p class="section-text">New events are sent within a minute to an https endpoint of yours that accepts JSON (for example a small relay in front of Splunk, Datadog or Microsoft Sentinel), in batches of up to 500, each signed. Failed deliveries are retried until they’re accepted.</p>' +
+    `<h2 id="stream-heading">Stream to your security monitoring ${statusTag}</h2>` +
+    '<p class="section-text">New events are sent within a minute to a public HTTPS endpoint of yours that accepts JSON (Splunk HEC, Datadog, Microsoft Sentinel, or your own webhook), in signed batches of up to 500. Failed deliveries are retried with exponential backoff until accepted.</p>' +
     '<dl class="details">' +
     `<dt>Status</dt><dd>${escapeHtml(status)}</dd>` +
-    '<dt>Signature</dt><dd><code>X-2earl-Signature: t=&lt;unix time&gt;,v1=&lt;hex HMAC-SHA256 of “t.body”&gt;</code></dd>' +
+    '<dt>Signing headers</dt><dd><code>X-2earl-Signature: t=&lt;unix&gt;,v1=&lt;HMAC-SHA256&gt;</code> · <code>X-2earl-Timestamp</code> · <code>X-2earl-Org</code> · <code>X-2earl-Delivery</code></dd>' +
+    (stream?.hasAuthHeader
+      ? `<dt>Auth header</dt><dd><code>${escapeHtml(stream.authHeaderName ?? '')}</code> <span class="tag tag-good">Configured</span></dd>`
+      : '') +
     '</dl>' +
     `<form method="post" action="${base}/activity/stream" class="stack-form">` +
-    '<label class="field"><span>Endpoint URL</span>' +
+    '<label class="field"><span>Endpoint URL (public HTTPS only)</span>' +
     `<input name="url" type="url" required maxlength="1000" autocomplete="off" spellcheck="false" placeholder="https://siem.example.com/2earl" value="${escapeHtml(stream?.url ?? '')}"></label>` +
+    '<fieldset class="choices"><legend>Event categories (leave all unchecked to stream everything)</legend>' +
+    '<div class="stream-filters">' +
+    STREAM_CATEGORIES.map(
+      (cat) =>
+        `<label class="confirm"><input type="checkbox" name="categories" value="${cat}"${selectedCats.has(cat) ? ' checked' : ''}><span>${categoryLabel[cat]}</span></label>`,
+    ).join('') +
+    '</div></fieldset>' +
+    '<details class="disclosure"><summary>Custom authentication header (optional, for Splunk / Datadog / API key)</summary>' +
+    '<div class="stream-auth-grid">' +
+    '<label class="field"><span>Header name</span>' +
+    `<input name="auth_header_name" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Authorization" value="${escapeHtml(stream?.authHeaderName ?? '')}"></label>` +
+    '<label class="field"><span>Header value (encrypted at rest)</span>' +
+    `<input name="auth_header_value" type="password" maxlength="500" autocomplete="new-password" placeholder="${stream?.hasAuthHeader ? 'Leave blank to keep existing value' : 'Bearer … or Splunk …'}"></label>` +
+    '</div>' +
+    (stream?.hasAuthHeader
+      ? '<label class="confirm"><input type="checkbox" name="clear_auth_header" value="1"><span>Remove saved authentication header</span></label>'
+      : '') +
+    '</details>' +
     `<label class="confirm"><input type="checkbox" name="enabled" value="on"${!stream || stream.enabled ? ' checked' : ''}><span>Send events</span></label>` +
     '<div class="consent-actions">' +
-    `<button class="button secondary" type="submit" name="action" value="save">${stream ? 'Save' : 'Create the stream'}</button>` +
+    `<button class="button primary" type="submit" name="action" value="save">${stream ? 'Save stream' : 'Create the stream'}</button>` +
     (stream
       ? '<button class="button secondary" type="submit" name="action" value="test" formnovalidate>Send a test event</button>' +
-        '<button class="button secondary" type="submit" name="action" value="rotate">New secret</button>' +
+        '<button class="button secondary" type="submit" name="action" value="rotate">Rotate signing secret</button>' +
         '<button class="button danger-outline" type="submit" name="action" value="delete" formnovalidate>Remove</button>'
       : '') +
     '</div></form></section>'
@@ -1625,6 +1728,7 @@ export function directoryPage(params: {
       policySection(
         base,
         params.policy,
+        params.managed.managed,
         params.domains.some((d) => d.managedAt !== null),
       ) +
       (params.apps
@@ -1875,8 +1979,13 @@ function groupsBlock(base: string, groups: GroupSummary[]): string {
   );
 }
 
-/** Security rules for managed accounts (DESIGN §4.19). */
-function policySection(base: string, policy: OrgPolicy, managing: boolean): string {
+/** Security rules for managed accounts (DESIGN §4.19) — works for both @2earl.com login accounts and managed domains. */
+function policySection(
+  base: string,
+  policy: OrgPolicy,
+  managedCount: number,
+  hasManagedDomain: boolean,
+): string {
   const check = (name: string, on: boolean, label: string, hint: string) =>
     `<label class="confirm"><input type="checkbox" name="${name}" value="1"${on ? ' checked' : ''}>` +
     `<span><strong>${label}</strong><br><span class="hint">${hint}</span></span></label>`;
@@ -1884,55 +1993,55 @@ function policySection(base: string, policy: OrgPolicy, managing: boolean): stri
     google: 'Google',
     email: 'A code by email',
     passkey: 'A passkey',
-    password: 'Email and password',
+    password: 'Email and password (including @2earl.com login accounts)',
   };
   const hours = (h: number) => (h < 24 ? `${String(h)} hours` : `${String(h / 24)} days`);
+  const coverageNote =
+    managedCount > 0
+      ? `<p class="note">Currently applies to <strong>${String(managedCount)}</strong> managed ${managedCount === 1 ? 'account' : 'accounts'} (both @2earl.com login accounts and managed-domain accounts).</p>`
+      : hasManagedDomain
+        ? '<p class="note">Applies automatically to managed-domain accounts and any @2earl.com login accounts you create.</p>'
+        : '<p class="note">You can configure these rules right away — no domain or SSO is required. They apply automatically to every @2earl.com login account you create and any managed domain you add later.</p>';
   return (
-    '<section class="section" aria-labelledby="rules-heading">' +
-    '<h2 id="rules-heading">Security rules</h2>' +
-    '<p class="section-text">For the accounts you manage. Owners keep every way in and every network, so a broken identity provider or a new office network can’t lock you out; the second-factor rules and the session length apply to them too.</p>' +
-    (!managing
-      ? '<p class="note">Available once you manage the accounts at a domain (step 2 above).</p>' +
-        '<details class="disclosure"><summary>What you’ll set</summary>'
-      : '') +
-    (`<form method="post" action="${base}/policy" class="stack-form">` +
-      (managing ? '' : '<fieldset class="locked" disabled>') +
-      '<fieldset class="choices"><legend>Second factor</legend>' +
-      check(
-        'require_factor',
-        policy.requireFactor,
-        'Require a second factor',
-        'People without one add a passkey or an authenticator app before going on.',
-      ) +
-      check(
-        'passkeys_only',
-        policy.passkeysOnly,
-        'Require a passkey',
-        'Phishing-resistant. Authenticator-app codes stop counting once someone has a passkey; recovery codes still work.',
-      ) +
-      '</fieldset>' +
-      '<fieldset class="choices"><legend>Ways to sign in</legend>' +
-      '<p class="hint">Single sign-on is always allowed while it’s on.</p>' +
-      POLICY_METHODS.map(
-        (m) =>
-          `<label class="confirm"><input type="checkbox" name="methods" value="${m}"${policy.methods.includes(m) ? ' checked' : ''}><span>${methodLabel[m]}</span></label>`,
-      ).join('') +
-      '</fieldset>' +
-      '<label class="field"><span>Sessions last</span>' +
-      '<select name="session_hours">' +
-      `<option value=""${policy.sessionHours === null ? ' selected' : ''}>7 days (2earl’s default)</option>` +
-      SESSION_HOURS.map(
-        (h) =>
-          `<option value="${String(h)}"${policy.sessionHours === h ? ' selected' : ''}>${hours(h)}</option>`,
-      ).join('') +
-      '</select><span class="hint">Counted from sign-in. Sessions end after 12 hours unused in any case.</span></label>' +
-      '<label class="field"><span>Allowed networks</span>' +
-      `<textarea name="ip_ranges" rows="3" spellcheck="false" placeholder="203.0.113.0/24&#10;2001:db8::/32">${escapeHtml(policy.ipRanges.join('\n'))}</textarea>` +
-      `<span class="hint">One range per line (IPv4 or IPv6, CIDR), up to ${String(MAX_RANGES)}. Empty: anywhere. Apps that people connected keep working elsewhere.</span></label>` +
-      '<div class="consent-actions"><button class="button secondary" type="submit">Save rules</button></div>' +
-      (managing ? '' : '</fieldset>') +
-      '</form>' +
-      (managing ? '' : '</details>')) +
+    '<section class="section" aria-labelledby="policy-heading">' +
+    '<h2 id="policy-heading">Security rules</h2>' +
+    '<p class="section-text">Set sign-in, second-factor, session, and network rules for the accounts your organization manages. Owners keep every sign-in method and network so you can’t lock yourself out; second-factor rules and session length apply to owners too.</p>' +
+    coverageNote +
+    `<form method="post" action="${base}/policy" class="stack-form">` +
+    '<fieldset class="choices"><legend>Second factor</legend>' +
+    check(
+      'require_factor',
+      policy.requireFactor,
+      'Require a second factor',
+      'People without one add a passkey or an authenticator app before going on.',
+    ) +
+    check(
+      'passkeys_only',
+      policy.passkeysOnly,
+      'Require a passkey',
+      'Phishing-resistant. Authenticator-app codes stop counting once someone has a passkey; recovery codes still work.',
+    ) +
+    '</fieldset>' +
+    '<fieldset class="choices"><legend>Ways to sign in</legend>' +
+    '<p class="hint">Single sign-on is always allowed while it’s on. Keep “Email and password” checked if you use @2earl.com login accounts.</p>' +
+    POLICY_METHODS.map(
+      (m) =>
+        `<label class="confirm"><input type="checkbox" name="methods" value="${m}"${policy.methods.includes(m) ? ' checked' : ''}><span>${methodLabel[m]}</span></label>`,
+    ).join('') +
+    '</fieldset>' +
+    '<label class="field"><span>Sessions last</span>' +
+    '<select name="session_hours">' +
+    `<option value=""${policy.sessionHours === null ? ' selected' : ''}>7 days (2earl’s default)</option>` +
+    SESSION_HOURS.map(
+      (h) =>
+        `<option value="${String(h)}"${policy.sessionHours === h ? ' selected' : ''}>${hours(h)}</option>`,
+    ).join('') +
+    '</select><span class="hint">Counted from sign-in. Sessions end after 12 hours unused in any case.</span></label>' +
+    '<label class="field"><span>Allowed networks</span>' +
+    `<textarea name="ip_ranges" rows="3" spellcheck="false" placeholder="203.0.113.0/24&#10;2001:db8::/32">${escapeHtml(policy.ipRanges.join('\n'))}</textarea>` +
+    `<span class="hint">One range per line (IPv4 or IPv6, CIDR), up to ${String(MAX_RANGES)}. Empty: anywhere. Apps that people connected keep working elsewhere.</span></label>` +
+    '<div class="consent-actions"><button class="button primary" type="submit">Save rules</button></div>' +
+    '</form>' +
     '</section>'
   );
 }

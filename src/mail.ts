@@ -255,13 +255,21 @@ export async function sendMail(
   mail: Mail,
   locale: Locale = currentLocale(),
 ): Promise<boolean> {
-  // A temporary user's generated address has no mailbox (DESIGN §4.47): nothing is sent there,
+  // A temporary user's or org-created login-only address has no mailbox: nothing is sent there,
   // whoever asks, and the caller sees the same as for any address.
-  const temporary = await env.DB.prepare('SELECT 1 AS x FROM temporary_users WHERE email = ?')
+  const noMailbox = await env.DB.prepare(
+    `SELECT 1 AS x FROM temporary_users WHERE email = ?1
+     UNION ALL
+     SELECT 1 AS x FROM users u
+       JOIN password_credentials p ON p.user_id = u.id
+       WHERE u.primary_email = ?1 AND u.managed_by IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM identities i WHERE i.user_id = u.id AND i.email = ?1 COLLATE NOCASE AND i.email_verified = 1)
+     LIMIT 1`,
+  )
     .bind(to.trim().toLowerCase())
     .first()
     .catch(() => null);
-  if (temporary) return true;
+  if (noMailbox) return true;
   const localized = localizeMail(mail, locale);
   const brand = (text: string) => rebrand(text, env);
   // Who it seems to come from and where replies go (DESIGN §4.44, /admin/settings → Mail).
@@ -731,6 +739,39 @@ export function orgSetupMail(params: {
     action: { label: 'Set up the organization', url: params.link, showAddress: true },
     after: [
       `The invitation works until ${until}, and only for this address. If you weren’t expecting it, you can ignore this email.`,
+    ],
+  };
+}
+
+export function orgAccountCredentialsMail(params: {
+  org: string;
+  loginEmail: string;
+  password: string;
+  mustChange: boolean;
+  issuer: string;
+}): Mail {
+  return {
+    subject: `Your 2earl login account for “${params.org}”`,
+    preview: `Sign in to “${params.org}” with ${params.loginEmail}.`,
+    heading: `Your login account for “${params.org}”`,
+    body: [
+      `An owner of “${params.org}” created a 2earl login account for you. The address below is used only to sign in (it does not receive email).`,
+      params.mustChange
+        ? 'Sign in with the login address and one-time password below; you will be asked to choose a new password right away.'
+        : 'Sign in with the login address and password below. You can change your password or add a passkey anytime in your account settings.',
+    ],
+    facts: [
+      ['Organization', params.org],
+      ['Login address', params.loginEmail],
+      ['Password', params.password],
+    ],
+    action: {
+      label: 'Sign in with password',
+      url: `${params.issuer}/login/password`,
+      showAddress: true,
+    },
+    after: [
+      'Keep this password private. If you weren’t expecting an account for this organization, you can ignore this email.',
     ],
   };
 }
