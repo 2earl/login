@@ -5758,10 +5758,31 @@ a.org-stat:hover {
 
 .setup-progress > span {
   display: block;
+  width: 0%;
   height: 100%;
   border-radius: 999px;
   background: var(--vermilion, var(--link));
   transition: width 220ms ease;
+}
+
+.setup-progress.p-1 > span {
+  width: 20%;
+}
+
+.setup-progress.p-2 > span {
+  width: 40%;
+}
+
+.setup-progress.p-3 > span {
+  width: 60%;
+}
+
+.setup-progress.p-4 > span {
+  width: 80%;
+}
+
+.setup-progress.p-5 > span {
+  width: 100%;
 }
 
 .setup-steps-mini {

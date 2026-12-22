@@ -499,7 +499,7 @@ export function orgPage(params: {
         `<p>Verify your domain, manage your people’s accounts, connect your single sign-on and directory, and set security rules. ${String(setupDone)} of 5 done.</p></div>` +
         `<a class="button primary" href="${base}/directory">${setupDone === 0 ? 'Start' : 'Continue'}</a>` +
         '</div>' +
-        `<div class="setup-progress" aria-hidden="true"><span style="width:${String(Math.round((setupDone / 5) * 100))}%"></span></div>` +
+        `<div class="setup-progress p-${String(setupDone)}" aria-hidden="true"><span></span></div>` +
         '<ul class="setup-steps-mini">' +
         stepsList
           .map(
